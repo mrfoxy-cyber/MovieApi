@@ -1,4 +1,4 @@
-﻿namespace MovieAPI.Models
+﻿namespace MovieAPI.Core.Models
 {
     public class Movie
     {

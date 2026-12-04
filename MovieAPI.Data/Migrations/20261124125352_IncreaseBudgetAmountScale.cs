@@ -2,7 +2,7 @@
 
 #nullable disable
 
-namespace MovieAPI.Migrations
+namespace MovieAPI.Data.Migrations
 {
     /// <inheritdoc />
     public partial class IncreaseBudgetAmountScale : Migration

@@ -4,7 +4,7 @@
     using Microsoft.EntityFrameworkCore;
     using MovieAPI.Data;
     using MovieAPI.DTOs;
-    using MovieAPI.Models;
+    using MovieAPI.Core.Models;
 
     [Route("api/[controller]")]
     [ApiController]

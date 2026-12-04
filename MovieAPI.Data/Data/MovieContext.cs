@@ -1,10 +1,10 @@
 using Microsoft.EntityFrameworkCore;
-using MovieAPI.Models;
+using MovieAPI.Core.Models;
 
 namespace MovieAPI.Data;
 public class MovieContext(DbContextOptions<MovieContext> options) : DbContext(options)
 {
-    public DbSet<MovieAPI.Models.Movie> Movie { get; set; } = default!;
+    public DbSet<MovieAPI.Core.Models.Movie> Movie { get; set; } = default!;
     public DbSet<Actor> Actor => Set<Actor>();
     public DbSet<Review> Review => Set<Review>();
 

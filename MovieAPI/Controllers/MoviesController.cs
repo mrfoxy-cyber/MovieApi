@@ -3,7 +3,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using MovieAPI.Data;
 using MovieAPI.DTOs;
-using MovieAPI.Models;
+using MovieAPI.Core.Models;
 
 
 // All actions in this controller start with /api/movies.

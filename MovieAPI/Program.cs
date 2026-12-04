@@ -1,7 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 
 using MovieAPI.Data;
-using MovieAPI.Extensions;
+using MovieAPI.Data.Extensions;
 
 namespace MovieAPI
 {
@@ -26,7 +26,7 @@ namespace MovieAPI
             if (app.Environment.IsDevelopment())
             {
                 app.MapOpenApi();
-                app.SeedData();
+                app.Services.SeedData();
             }
 
             app.UseHttpsRedirection();

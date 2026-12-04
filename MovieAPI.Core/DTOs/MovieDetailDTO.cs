@@ -1,6 +1,6 @@
 ﻿namespace MovieAPI.DTOs
 {
-    using MovieAPI.Models;
+    using MovieAPI.Core.Models;
 
     public class MovieDetailDTO
     {

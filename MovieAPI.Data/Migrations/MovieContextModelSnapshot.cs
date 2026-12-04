@@ -8,7 +8,7 @@ using MovieAPI.Data;
 
 #nullable disable
 
-namespace MovieAPI.Migrations
+namespace MovieAPI.Data.Migrations
 {
     [DbContext(typeof(MovieContext))]
     partial class MovieContextModelSnapshot : ModelSnapshot
