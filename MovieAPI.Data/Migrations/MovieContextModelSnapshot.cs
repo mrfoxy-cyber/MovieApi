@@ -22,7 +22,7 @@ namespace MovieAPI.Data.Migrations
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
 
-            modelBuilder.Entity("MovieAPI.Models.Actor", b =>
+            modelBuilder.Entity("MovieAPI.Core.Models.Actor", b =>
                 {
                     b.Property<int>("Id")
                         .ValueGeneratedOnAdd()
@@ -40,7 +40,7 @@ namespace MovieAPI.Data.Migrations
                     b.ToTable("Actor");
                 });
 
-            modelBuilder.Entity("MovieAPI.Models.Budget", b =>
+            modelBuilder.Entity("MovieAPI.Core.Models.Budget", b =>
                 {
                     b.Property<int>("Id")
                         .ValueGeneratedOnAdd()
@@ -61,7 +61,7 @@ namespace MovieAPI.Data.Migrations
                     b.ToTable("Budget");
                 });
 
-            modelBuilder.Entity("MovieAPI.Models.Currencies", b =>
+            modelBuilder.Entity("MovieAPI.Core.Models.Currencies", b =>
                 {
                     b.Property<int>("Id")
                         .ValueGeneratedOnAdd()
@@ -78,7 +78,7 @@ namespace MovieAPI.Data.Migrations
                     b.ToTable("Currencies");
                 });
 
-            modelBuilder.Entity("MovieAPI.Models.Genre", b =>
+            modelBuilder.Entity("MovieAPI.Core.Models.Genre", b =>
                 {
                     b.Property<int>("Id")
                         .ValueGeneratedOnAdd()
@@ -95,7 +95,7 @@ namespace MovieAPI.Data.Migrations
                     b.ToTable("Genre");
                 });
 
-            modelBuilder.Entity("MovieAPI.Models.Languages", b =>
+            modelBuilder.Entity("MovieAPI.Core.Models.Languages", b =>
                 {
                     b.Property<int>("Id")
                         .ValueGeneratedOnAdd()
@@ -112,7 +112,7 @@ namespace MovieAPI.Data.Migrations
                     b.ToTable("Languages");
                 });
 
-            modelBuilder.Entity("MovieAPI.Models.Movie", b =>
+            modelBuilder.Entity("MovieAPI.Core.Models.Movie", b =>
                 {
                     b.Property<int>("Id")
                         .ValueGeneratedOnAdd()
@@ -140,7 +140,7 @@ namespace MovieAPI.Data.Migrations
                     b.ToTable("Movie");
                 });
 
-            modelBuilder.Entity("MovieAPI.Models.MovieDetails", b =>
+            modelBuilder.Entity("MovieAPI.Core.Models.MovieDetails", b =>
                 {
                     b.Property<int>("Id")
                         .ValueGeneratedOnAdd()
@@ -173,7 +173,7 @@ namespace MovieAPI.Data.Migrations
                     b.ToTable("MovieDetails");
                 });
 
-            modelBuilder.Entity("MovieAPI.Models.Person", b =>
+            modelBuilder.Entity("MovieAPI.Core.Models.Person", b =>
                 {
                     b.Property<int>("Id")
                         .ValueGeneratedOnAdd()
@@ -197,7 +197,7 @@ namespace MovieAPI.Data.Migrations
                     b.ToTable("Person");
                 });
 
-            modelBuilder.Entity("MovieAPI.Models.Review", b =>
+            modelBuilder.Entity("MovieAPI.Core.Models.Review", b =>
                 {
                     b.Property<int>("Id")
                         .ValueGeneratedOnAdd()
@@ -241,9 +241,9 @@ namespace MovieAPI.Data.Migrations
                     b.ToTable("MovieActor");
                 });
 
-            modelBuilder.Entity("MovieAPI.Models.Actor", b =>
+            modelBuilder.Entity("MovieAPI.Core.Models.Actor", b =>
                 {
-                    b.HasOne("MovieAPI.Models.Person", "Person")
+                    b.HasOne("MovieAPI.Core.Models.Person", "Person")
                         .WithMany()
                         .HasForeignKey("PersonId")
                         .OnDelete(DeleteBehavior.Cascade)
@@ -252,9 +252,9 @@ namespace MovieAPI.Data.Migrations
                     b.Navigation("Person");
                 });
 
-            modelBuilder.Entity("MovieAPI.Models.Budget", b =>
+            modelBuilder.Entity("MovieAPI.Core.Models.Budget", b =>
                 {
-                    b.HasOne("MovieAPI.Models.Currencies", "Currency")
+                    b.HasOne("MovieAPI.Core.Models.Currencies", "Currency")
                         .WithMany()
                         .HasForeignKey("CurrencyId")
                         .OnDelete(DeleteBehavior.Cascade)
@@ -263,34 +263,34 @@ namespace MovieAPI.Data.Migrations
                     b.Navigation("Currency");
                 });
 
-            modelBuilder.Entity("MovieAPI.Models.Movie", b =>
+            modelBuilder.Entity("MovieAPI.Core.Models.Movie", b =>
                 {
-                    b.HasOne("MovieAPI.Models.Genre", "Genre")
+                    b.HasOne("MovieAPI.Core.Models.Genre", "Genre")
                         .WithMany()
                         .HasForeignKey("GenreId")
-                        .OnDelete(DeleteBehavior.Cascade)
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
                     b.Navigation("Genre");
                 });
 
-            modelBuilder.Entity("MovieAPI.Models.MovieDetails", b =>
+            modelBuilder.Entity("MovieAPI.Core.Models.MovieDetails", b =>
                 {
-                    b.HasOne("MovieAPI.Models.Budget", "Budget")
+                    b.HasOne("MovieAPI.Core.Models.Budget", "Budget")
                         .WithMany()
                         .HasForeignKey("BudgetId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
-                    b.HasOne("MovieAPI.Models.Languages", "Language")
+                    b.HasOne("MovieAPI.Core.Models.Languages", "Language")
                         .WithMany()
                         .HasForeignKey("LanguageId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
-                    b.HasOne("MovieAPI.Models.Movie", null)
+                    b.HasOne("MovieAPI.Core.Models.Movie", null)
                         .WithOne("Details")
-                        .HasForeignKey("MovieAPI.Models.MovieDetails", "MovieId")
+                        .HasForeignKey("MovieAPI.Core.Models.MovieDetails", "MovieId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
@@ -299,15 +299,15 @@ namespace MovieAPI.Data.Migrations
                     b.Navigation("Language");
                 });
 
-            modelBuilder.Entity("MovieAPI.Models.Review", b =>
+            modelBuilder.Entity("MovieAPI.Core.Models.Review", b =>
                 {
-                    b.HasOne("MovieAPI.Models.Movie", null)
+                    b.HasOne("MovieAPI.Core.Models.Movie", null)
                         .WithMany("Reviews")
                         .HasForeignKey("MovieId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
-                    b.HasOne("MovieAPI.Models.Person", "Reviewer")
+                    b.HasOne("MovieAPI.Core.Models.Person", "Reviewer")
                         .WithMany()
                         .HasForeignKey("ReviewerId")
                         .OnDelete(DeleteBehavior.Cascade)
@@ -318,20 +318,20 @@ namespace MovieAPI.Data.Migrations
 
             modelBuilder.Entity("MovieActor", b =>
                 {
-                    b.HasOne("MovieAPI.Models.Actor", null)
+                    b.HasOne("MovieAPI.Core.Models.Actor", null)
                         .WithMany()
                         .HasForeignKey("ActorId")
-                        .OnDelete(DeleteBehavior.Cascade)
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
-                    b.HasOne("MovieAPI.Models.Movie", null)
+                    b.HasOne("MovieAPI.Core.Models.Movie", null)
                         .WithMany()
                         .HasForeignKey("MovieId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
 
-            modelBuilder.Entity("MovieAPI.Models.Movie", b =>
+            modelBuilder.Entity("MovieAPI.Core.Models.Movie", b =>
                 {
                     b.Navigation("Details");
 

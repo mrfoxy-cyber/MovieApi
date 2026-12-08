@@ -2,9 +2,9 @@
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
-using MovieAPI.Data;
 using MovieAPI.DTOs;
 using MovieAPI.Core.Models;
+using MovieAPI.Data;
 
 namespace MovieAPI.Controllers
 {

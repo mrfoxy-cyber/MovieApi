@@ -46,5 +46,17 @@ namespace MovieAPI.Data.Repositories
                 _context.Genre.Remove(genre);
             }
         }
+
+        async public Task<Genre?> GetGenreByNameAsync(string name)
+        {
+            return await _context.Genre.FirstOrDefaultAsync(g => g.Name == name);
+        }
+
+        async public Task<Genre?> GetGenreWithoutMoviesAsync()
+        {
+            return await _context.Genre
+                .Where(genre => !_context.Movie.Any(m => m.GenreId == genre.Id))
+                .SingleOrDefaultAsync();
+        }
     }
 }

@@ -16,6 +16,8 @@ namespace MovieAPI.Core.DomainContracts
 
         Task<IEnumerable<Actor>> GetAllActorsAsync();
 
+        Task<IEnumerable<Actor>> GetActorsWithoutMoviesAsync();
+
         Task<IEnumerable<Actor>> GetActorsByMovieIdAsync(int movieId);
     }
 }

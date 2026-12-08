@@ -54,7 +54,7 @@ public class MovieContext(DbContextOptions<MovieContext> options) : DbContext(op
             .WithMany(actor => actor.Movies)
             .UsingEntity<Dictionary<string, object>>(
                 "MovieActor",
-                j => j.HasOne<Actor>().WithMany().HasForeignKey("ActorId"),
+                j => j.HasOne<Actor>().WithMany().HasForeignKey("ActorId").OnDelete(DeleteBehavior.Restrict),
                 j => j.HasOne<Movie>().WithMany().HasForeignKey("MovieId"),
                 j =>
                 {

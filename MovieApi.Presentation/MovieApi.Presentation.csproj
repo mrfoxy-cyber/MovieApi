@@ -6,4 +6,11 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
 
+  <ItemGroup>
+	  <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <ProjectReference Include="..\MovieAPI.Core\MovieAPI.Core.csproj" />
+    <ProjectReference Include="..\MovieAPI.Data\MovieAPI.Data.csproj" />
+    <ProjectReference Include="..\MovieAPI.Services\MovieAPI.Services.csproj" />
+  </ItemGroup>
+
 </Project>
