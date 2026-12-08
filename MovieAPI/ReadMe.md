@@ -1,8 +1,5 @@
-dotnet ef migrations add InitialCreate --project .\MovieAPI\MovieAPI.csproj
+# Movie API
 
-dotnet ef database update --project .\MovieAPI\MovieAPI.csproj
+For database changes, follow the [Database Migrations Guide](../Database-Migrations-Guide.md).
 
-
-dotnet ef migrations add IncreaseBudgetAmountScale --project .\MovieAPI\MovieAPI.csproj
-
-dotnet ef database update --project .\MovieAPI\MovieAPI.csproj
+The guide uses the current project structure: migrations live in `MovieAPI.Data`, and `MovieAPI.Exercise5` is the startup project.
