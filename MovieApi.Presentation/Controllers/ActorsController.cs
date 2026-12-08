@@ -106,7 +106,11 @@ namespace MovieAPI.Controllers
             actor.Person.BirthDate = request.BirthDate ?? default;
 
             await context.SaveChangesAsync();
-            return NoContent();
+            return Ok(new
+            {
+                message = "Actor updated successfully.",
+                actorId = actor.Id
+            });
         }
 
         // POST /api/movies/5/actors/2 adds actor 2 to movie 5's cast.

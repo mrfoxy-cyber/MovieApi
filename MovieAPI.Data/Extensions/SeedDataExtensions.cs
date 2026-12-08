@@ -18,15 +18,15 @@ namespace MovieAPI.Data.Extensions
             var context = scope.ServiceProvider.GetRequiredService<MovieContext>();
 
             var alex = new Person { Name = "Alex", LastName = "Rivera" };
-            var bella = new Person { Name = "Bella", LastName = "Chen" };
-            var carl = new Person { Name = "Carl", LastName = "Berg" };
-            var dina = new Person { Name = "Dina", LastName = "Hassan" };
-            var elias = new Person { Name = "Elias", LastName = "Lund" };
-            var freya = new Person { Name = "Freya", LastName = "Holm" };
-            var gabe = new Person { Name = "Gabe", LastName = "Martin" };
-            var hana = new Person { Name = "Hana", LastName = "Ito" };
-            var isaac = new Person { Name = "Isaac", LastName = "Lewis" };
-            var jade = new Person { Name = "Jade", LastName = "Park" };
+            var bella = new Person { Name = "Bella", LastName = "Chen", BirthDate = new DateTime(1985, 8, 20) };
+            var carl = new Person { Name = "Carl", LastName = "Berg", BirthDate = new DateTime(1990, 12, 10) };
+            var dina = new Person { Name = "Dina", LastName = "Hassan", BirthDate = new DateTime(1995, 3, 25) };
+            var elias = new Person { Name = "Elias", LastName = "Lund", BirthDate = new DateTime(2000, 7, 30) };
+            var freya = new Person { Name = "Freya", LastName = "Holm", BirthDate = new DateTime(2005, 11, 5) };
+            var gabe = new Person { Name = "Gabe", LastName = "Martin", BirthDate = new DateTime(1990, 1, 1) };
+            var hana = new Person { Name = "Hana", LastName = "Ito", BirthDate = new DateTime(1985, 6, 15) };
+            var isaac = new Person { Name = "Isaac", LastName = "Lewis", BirthDate = new DateTime(1995, 9, 10) };
+            var jade = new Person { Name = "Jade", LastName = "Park", BirthDate = new DateTime(2000, 4, 20) };
 
             var alexActor = new Actor { Person = alex };
             var bellaActor = new Actor { Person = bella };
