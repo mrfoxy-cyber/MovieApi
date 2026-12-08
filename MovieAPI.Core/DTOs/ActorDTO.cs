@@ -1,4 +1,4 @@
-﻿namespace MovieAPI.DTOs
+﻿namespace MovieAPI.Core.DTOs
 {
     public class ActorDTO
     {

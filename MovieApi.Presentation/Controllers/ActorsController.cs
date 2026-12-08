@@ -3,7 +3,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using MovieAPI.Core.DomainContracts;
-using MovieAPI.DTOs;
+using MovieAPI.Core.DTOs;
 using MovieAPI.Core.Models;
 using MovieAPI.Data;
 using MovieAPI.Data.Repositories;

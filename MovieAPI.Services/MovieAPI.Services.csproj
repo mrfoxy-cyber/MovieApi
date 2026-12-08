@@ -6,4 +6,9 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
 
+  <ItemGroup>
+    <ProjectReference Include="..\MovieAPI.Contracts\MovieAPI.Contracts.csproj" />
+    <ProjectReference Include="..\MovieAPI.Core\MovieAPI.Core.csproj" />
+  </ItemGroup>
+
 </Project>

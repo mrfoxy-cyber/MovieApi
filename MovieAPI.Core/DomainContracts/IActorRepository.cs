@@ -15,6 +15,8 @@ namespace MovieAPI.Core.DomainContracts
 
         Task<IEnumerable<Actor>> GetActorsByMovieIdAsync(int movieId);
 
+        Task<Actor?> GetActorForVerificationAsync(int actorId);
+
         // These methods only stage changes; SaveChangesAsync persists them.
         void StageActorAddition(Actor actor);
         void MarkActorForDeletion(Actor actor);

@@ -86,5 +86,13 @@ namespace MovieAPI.Data.Repositories
                 actor.Movies.Remove(assignedMovie);
             }
         }
+
+        async Task<Actor?> IActorRepository.GetActorForVerificationAsync(int actorId)
+        {
+            return await _context.Actor
+                .AsNoTracking()
+                .Include(actor => actor.Person)
+                .SingleOrDefaultAsync(actor => actor.Id == actorId);
+        }
     }
 }

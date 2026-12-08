@@ -5,7 +5,7 @@ using MovieAPI.Core.DomainContracts;
 using MovieAPI.Core.Models;
 using MovieAPI.Data;
 using MovieAPI.Data.Repositories;
-using MovieAPI.DTOs;
+using MovieAPI.Core.DTOs;
 
 
 // All actions in this controller start with /api/movies.

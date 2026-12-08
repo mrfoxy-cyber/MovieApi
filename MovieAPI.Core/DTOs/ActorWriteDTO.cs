@@ -1,6 +1,6 @@
 ﻿using System.ComponentModel.DataAnnotations;
 
-namespace MovieAPI.DTOs;
+namespace MovieAPI.Core.DTOs;
 
 public class ActorWriteDTO
 {

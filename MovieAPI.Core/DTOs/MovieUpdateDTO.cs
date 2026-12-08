@@ -1,4 +1,4 @@
-﻿namespace MovieAPI.DTOs
+﻿namespace MovieAPI.Core.DTOs
 {
     using System.ComponentModel.DataAnnotations;
 

@@ -5,7 +5,7 @@
     using MovieAPI.Core.DomainContracts;
     using MovieAPI.Data;
     using MovieAPI.Data.Repositories;
-    using MovieAPI.DTOs;
+    using MovieAPI.Core.DTOs;
     using MovieAPI.Core.Models;
 
     [Route("api/[controller]")]
