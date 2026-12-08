@@ -1,7 +1,4 @@
 ﻿using MovieAPI.Core.Models;
-using System;
-using System.Collections.Generic;
-using System.Text;
 
 namespace MovieAPI.Core.DomainContracts
 {
@@ -10,8 +7,10 @@ namespace MovieAPI.Core.DomainContracts
         Task<IEnumerable<Movie>> GetAllAsync();
         Task<Movie?> GetAsync(int id);
         Task<bool> AnyAsync(int id);
-        void Add(Movie movie);
-        void Update(Movie movie);
-        void Remove(Movie movie);
+
+        // These methods only stage changes; SaveChangesAsync persists them.
+        void StageMovieAddition(Movie movie);
+        void StageMovieUpdate(Movie movie);
+        void MarkMovieForDeletion(Movie movie);
     }
 }

@@ -13,32 +13,32 @@ namespace MovieAPI.Data.Repositories
             _context = context;
         }
 
-        public async Task<IEnumerable<Movie>> GetAllAsync()
+        async Task<IEnumerable<Movie>> IMovieRepository.GetAllAsync()
         {
             return await _context.Movie.ToListAsync();
         }
 
-        public async Task<Movie?> GetAsync(int id)
+        async Task<Movie?> IMovieRepository.GetAsync(int id)
         {
             return await _context.Movie.FindAsync(id);
         }
 
-        public async Task<bool> AnyAsync(int id)
+        async Task<bool> IMovieRepository.AnyAsync(int id)
         {
             return await _context.Movie.AnyAsync(m => m.Id == id);
         }
 
-        public void Add(Movie movie)
+        void IMovieRepository.StageMovieAddition(Movie movie)
         {
             _context.Movie.Add(movie);
         }
 
-        public void Update(Movie movie)
+        void IMovieRepository.StageMovieUpdate(Movie movie)
         {
             _context.Movie.Update(movie);
         }
 
-        public void Remove(Movie movie)
+        void IMovieRepository.MarkMovieForDeletion(Movie movie)
         {
             _context.Movie.Remove(movie);
         }

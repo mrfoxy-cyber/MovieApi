@@ -2,9 +2,6 @@
 using MovieAPI.Core.Models;
 
 using Microsoft.EntityFrameworkCore;
-using System;
-using System.Collections.Generic;
-using System.Text;
 
 namespace MovieAPI.Data.Repositories
 {
@@ -15,22 +12,22 @@ namespace MovieAPI.Data.Repositories
         {
             _context = context;
         }
-        async public Task AddGenreAsync(Genre genre)
+        void IGenreRepository.StageGenreAddition(Genre genre)
         {
-            await _context.Genre.AddAsync(genre);
+            _context.Genre.Add(genre);
         }
 
-        async public Task<IEnumerable<Genre>> GetAllGenresAsync()
+        async Task<IEnumerable<Genre>> IGenreRepository.GetAllGenresAsync()
         {
             return await _context.Set<Genre>().ToListAsync();
         }
 
-        async public Task<Genre?> GetGenreAsync(int genreId)
+        async Task<Genre?> IGenreRepository.GetGenreAsync(int genreId)
         {
             return await _context.Set<Genre>().FirstOrDefaultAsync(g => g.Id == genreId);
         }
 
-        async public Task<Genre?> GetGenreByMovieIdAsync(int movieId)
+        async Task<Genre?> IGenreRepository.GetGenreByMovieIdAsync(int movieId)
         {
             return await _context.Movie
                             .Where(movie => movie.Id == movieId)
@@ -38,25 +35,21 @@ namespace MovieAPI.Data.Repositories
                             .SingleOrDefaultAsync();
         }
 
-        async public Task RemoveGenreAsync(int genreId)
+        void IGenreRepository.MarkGenreForDeletion(Genre genre)
         {
-            var genre = await GetGenreAsync(genreId);
-            if (genre != null)
-            {
-                _context.Genre.Remove(genre);
-            }
+            _context.Genre.Remove(genre);
         }
 
-        async public Task<Genre?> GetGenreByNameAsync(string name)
+        async Task<Genre?> IGenreRepository.GetGenreByNameAsync(string name)
         {
             return await _context.Genre.FirstOrDefaultAsync(g => g.Name == name);
         }
 
-        async public Task<Genre?> GetGenreWithoutMoviesAsync()
+        async Task<IEnumerable<Genre>> IGenreRepository.GetGenresWithoutMoviesAsync()
         {
             return await _context.Genre
                 .Where(genre => !_context.Movie.Any(m => m.GenreId == genre.Id))
-                .SingleOrDefaultAsync();
+                .ToListAsync();
         }
     }
 }

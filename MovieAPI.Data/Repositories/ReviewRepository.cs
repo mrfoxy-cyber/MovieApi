@@ -1,13 +1,10 @@
 ﻿using Microsoft.EntityFrameworkCore;
 using MovieAPI.Core.DomainContracts;
 using MovieAPI.Core.Models;
-using System;
-using System.Collections.Generic;
-using System.Text;
 
 namespace MovieAPI.Data.Repositories
 {
-    public class ReviewRepository: IReviewRepository
+    public class ReviewRepository : IReviewRepository
     {
         private readonly MovieContext _context;
         public ReviewRepository(MovieContext context)
@@ -15,26 +12,26 @@ namespace MovieAPI.Data.Repositories
             _context = context;
         }
 
-        public void AddReview(Review review)
+        void IReviewRepository.StageReviewAddition(Review review)
         {
             _context.Review.Add(review);
         }
 
-        async public Task<IEnumerable<Review>> GetAllReviewsAsync()
+        async Task<IEnumerable<Review>> IReviewRepository.GetAllReviewsAsync()
         {
             return await _context.Review
                             .Include(review => review.Reviewer)
                             .ToListAsync();
         }
 
-        async public Task<Review?> GetReviewAsync(int reviewId)
+        async Task<Review?> IReviewRepository.GetReviewAsync(int reviewId)
         {
             return await _context.Review
                             .Include(review => review.Reviewer)
                             .SingleOrDefaultAsync(review => review.Id == reviewId);
         }
 
-        async public Task<IEnumerable<Review>> GetReviewsByMovieIdAsync(int movieId)
+        async Task<IEnumerable<Review>> IReviewRepository.GetReviewsByMovieIdAsync(int movieId)
         {
             return await _context.Review
                             .Include(review => review.Reviewer)
@@ -42,13 +39,9 @@ namespace MovieAPI.Data.Repositories
                             .ToListAsync();
         }
 
-        async public Task RemoveReviewAsync(int reviewId)
+        void IReviewRepository.MarkReviewForDeletion(Review review)
         {
-            var review = await _context.Review.FindAsync(reviewId);
-            if (review != null)
-            {
-                _context.Review.Remove(review);
-            }
+            _context.Review.Remove(review);
         }
     }
    

@@ -2,9 +2,11 @@
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using MovieAPI.Core.DomainContracts;
 using MovieAPI.DTOs;
 using MovieAPI.Core.Models;
 using MovieAPI.Data;
+using MovieAPI.Data.Repositories;
 
 namespace MovieAPI.Controllers
 {
@@ -12,6 +14,10 @@ namespace MovieAPI.Controllers
     [ApiController]
     public class ActorsController(MovieContext context): ControllerBase
     {
+        // Both repositories share the injected context. Unit of Work will group them later.
+        private readonly IActorRepository _actorRepository = new ActorRepository(context);
+        private readonly IMovieRepository _movieRepository = new MovieRepository(context);
+
         // GET /api/actors
 
         [HttpGet]
@@ -21,7 +27,7 @@ namespace MovieAPI.Controllers
 
             query = query.Include(actor => actor.Person);
 
-            var actors = query.Select(actor => new ActorDTO
+            var actors = await query.Select(actor => new ActorDTO
             {
                 Id = actor.Id,
                 Name = actor.Person.Name,
@@ -29,7 +35,7 @@ namespace MovieAPI.Controllers
                 BirthYear = actor.Person.BirthDate == default
                     ? null
                     : actor.Person.BirthDate.Year
-            }).ToList();
+            }).ToListAsync();
 
             return Ok(actors);
         }
@@ -76,7 +82,7 @@ namespace MovieAPI.Controllers
                 }
             };
 
-            context.Actor.Add(actor);
+            _actorRepository.StageActorAddition(actor);
             await context.SaveChangesAsync();
 
             return CreatedAtAction(nameof(GetActorById), new { id = actor.Id }, new ActorDTO
@@ -92,9 +98,7 @@ namespace MovieAPI.Controllers
         [HttpPut("{id:int}")]
         public async Task<IActionResult> PutActor(int id, ActorWriteDTO request)
         {
-            var actor = await context.Actor
-                .Include(actor => actor.Person)
-                .SingleOrDefaultAsync(actor => actor.Id == id);
+            var actor = await _actorRepository.GetActorAsync(id);
 
             if (actor is null)
             {
@@ -117,28 +121,26 @@ namespace MovieAPI.Controllers
         [HttpPost("/api/movies/{movieId:int}/actors/{actorId:int}")]
         public async Task<IActionResult> AddActorToMovie(int movieId, int actorId)
         {
-            var movie = await context.Movie
-                .Include(movie => movie.Actors)
-                .SingleOrDefaultAsync(movie => movie.Id == movieId);
+            var movie = await _movieRepository.GetAsync(movieId);
 
             if (movie is null)
             {
                 return NotFound();
             }
 
-            if (movie.Actors.Any(actor => actor.Id == actorId))
-            {
-                return NoContent();
-            }
-
-            var actor = await context.Actor.FindAsync(actorId);
+            var actor = await _actorRepository.GetActorWithMoviesAsync(actorId);
 
             if (actor is null)
             {
                 return NotFound();
             }
 
-            movie.Actors.Add(actor);
+            if (actor.Movies.Any(assignedMovie => assignedMovie.Id == movieId))
+            {
+                return NoContent();
+            }
+
+            _actorRepository.StageActorAssignmentToMovie(actor, movie);
             await context.SaveChangesAsync();
 
             return NoContent();

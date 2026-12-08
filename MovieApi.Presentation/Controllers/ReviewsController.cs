@@ -2,7 +2,9 @@
 {
     using Microsoft.AspNetCore.Mvc;
     using Microsoft.EntityFrameworkCore;
+    using MovieAPI.Core.DomainContracts;
     using MovieAPI.Data;
+    using MovieAPI.Data.Repositories;
     using MovieAPI.DTOs;
     using MovieAPI.Core.Models;
 
@@ -10,6 +12,10 @@
     [ApiController]
     public class ReviewsController(MovieContext context) : ControllerBase
     {
+        // Both repositories share the injected context. Unit of Work will group them later.
+        private readonly IReviewRepository _reviewRepository = new ReviewRepository(context);
+        private readonly IMovieRepository _movieRepository = new MovieRepository(context);
+
         // GET /api/movies/5/reviews returns the reviews for movie 5.
         [HttpGet("/api/movies/{movieId:int}/reviews")]
         public async Task<ActionResult<IEnumerable<ReviewDTO>>> GetReviews(int movieId)
@@ -39,7 +45,7 @@
         [HttpPost("/api/movies/{movieId:int}/reviews")]
         public async Task<ActionResult<ReviewDTO>> PostReview(int movieId, ReviewCreateDTO request)
         {
-            if (!await context.Movie.AnyAsync(movie => movie.Id == movieId))
+            if (!await _movieRepository.AnyAsync(movieId))
             {
                 return NotFound();
             }
@@ -59,7 +65,7 @@
                 Rating = (Rating)request.Rating
             };
 
-            context.Review.Add(review);
+            _reviewRepository.StageReviewAddition(review);
             await context.SaveChangesAsync();
 
             return CreatedAtAction(nameof(DeleteReview), new { id = review.Id }, new ReviewDTO
@@ -75,14 +81,15 @@
         [HttpDelete("{id:int}")]
         public async Task<IActionResult> DeleteReview(int id)
         {
-            var deleted = await context.Review
-                .Where(review => review.Id == id)
-                .ExecuteDeleteAsync();
+            var review = await _reviewRepository.GetReviewAsync(id);
 
-            if (deleted == 0)
+            if (review is null)
             {
                 return NotFound();
             }
+
+            _reviewRepository.MarkReviewForDeletion(review);
+            await context.SaveChangesAsync();
 
             return NoContent();
         }

@@ -1,13 +1,10 @@
 ﻿using Microsoft.EntityFrameworkCore;
 using MovieAPI.Core.DomainContracts;
 using MovieAPI.Core.Models;
-using System;
-using System.Collections.Generic;
-using System.Text;
 
 namespace MovieAPI.Data.Repositories
 {
-    public class ActorRepository: IActorRepository
+    public class ActorRepository : IActorRepository
     {
         private readonly MovieContext _context;
 
@@ -16,33 +13,30 @@ namespace MovieAPI.Data.Repositories
             _context = context;
         }
 
-        void IActorRepository.AddActor(Actor actor)
+        void IActorRepository.StageActorAddition(Actor actor)
         {
             _context.Actor.Add(actor);
         }
 
-        void IActorRepository.RemoveActor(Actor actor)
+        void IActorRepository.MarkActorForDeletion(Actor actor)
         {
             _context.Actor.Remove(actor);
         }
 
-        async Task IActorRepository.AssignActorToMovieAsync(int movieId, int actorId)
+        void IActorRepository.StageActorAssignmentToMovie(Actor actor, Movie movie)
         {
-            var actor = await _context.Actor
-                .Include(a => a.Movies)
-                .SingleOrDefaultAsync(a => a.Id == actorId);
-
-            if (actor != null)
+            if (!actor.Movies.Any(assignedMovie => assignedMovie.Id == movie.Id))
             {
-                var movie = await _context.Movie.FindAsync(movieId);
-                if (movie != null)
-                {
-                    if (!actor.Movies.Any(m => m.Id == movieId))
-                    {
-                        actor.Movies.Add(movie);
-                    }
-                }
+                actor.Movies.Add(movie);
             }
+        }
+
+        async Task<Actor?> IActorRepository.GetActorWithMoviesAsync(int actorId)
+        {
+            return await _context.Actor
+                .Include(actor => actor.Person)
+                .Include(actor => actor.Movies)
+                .SingleOrDefaultAsync(actor => actor.Id == actorId);
         }
 
         async Task<Actor?> IActorRepository.GetActorAsync(int actorId)
@@ -82,19 +76,14 @@ namespace MovieAPI.Data.Repositories
                     .ToListAsync();
         }
 
-        async Task IActorRepository.RemoveActorFromMovieAsync(int movieId, int actorId)
+        void IActorRepository.StageActorRemovalFromMovie(Actor actor, Movie movie)
         {
-            var actor = await _context.Actor
-                     .Include(actor => actor.Movies)
-                     .SingleOrDefaultAsync(actor => actor.Id == actorId);
+            var assignedMovie = actor.Movies.FirstOrDefault(
+                assignedMovie => assignedMovie.Id == movie.Id);
 
-            if (actor != null)
+            if (assignedMovie != null)
             {
-                var movie = await _context.Movie.FindAsync(movieId);
-                if (movie != null)
-                {
-                    actor.Movies.Remove(movie);
-                }
+                actor.Movies.Remove(assignedMovie);
             }
         }
     }

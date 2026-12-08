@@ -1,9 +1,11 @@
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
-using MovieAPI.Data;
-using MovieAPI.DTOs;
+using MovieAPI.Core.DomainContracts;
 using MovieAPI.Core.Models;
+using MovieAPI.Data;
+using MovieAPI.Data.Repositories;
+using MovieAPI.DTOs;
 
 
 // All actions in this controller start with /api/movies.
@@ -11,6 +13,10 @@ using MovieAPI.Core.Models;
 [ApiController]
 public class MoviesController(MovieContext context) : ControllerBase
 {
+    // Both repositories share the injected context. Unit of Work will group them later.
+    private readonly IMovieRepository _movieRepository = new MovieRepository(context);
+    private readonly IGenreRepository _genreRepository = new GenreRepository(context);
+
     // GET /api/movies returns movie summaries with optional genre, year, and actor filters.
     [HttpGet]
     public async Task<ActionResult<IEnumerable<MovieDTO>>> GetMovies(
@@ -160,7 +166,8 @@ public class MoviesController(MovieContext context) : ControllerBase
     [HttpPost]
     public async Task<ActionResult<MovieDTO>> PostMovie(MovieCreateDTO request)
     {
-        if (!await context.Set<Genre>().AnyAsync(genre => genre.Id == request.GenreId))
+        var genre = await _genreRepository.GetGenreAsync(request.GenreId);
+        if (genre is null)
         {
             ModelState.AddModelError(nameof(request.GenreId), "The genre does not exist.");
             return ValidationProblem(ModelState);
@@ -174,7 +181,7 @@ public class MoviesController(MovieContext context) : ControllerBase
             Duration = request.Duration
         };
 
-        context.Movie.Add(movie);
+        _movieRepository.StageMovieAddition(movie);
         await context.SaveChangesAsync();
 
         return CreatedAtAction(nameof(GetMovie), new { id = movie.Id }, ToMovieDTO(movie));
@@ -184,14 +191,15 @@ public class MoviesController(MovieContext context) : ControllerBase
     [HttpPut("{id:int}")]
     public async Task<IActionResult> PutMovie(int id, MovieUpdateDTO request)
     {
-        var movie = await context.Movie.FindAsync(id);
+        var movie = await _movieRepository.GetAsync(id);
 
         if (movie is null)
         {
             return NotFound();
         }
 
-        if (!await context.Set<Genre>().AnyAsync(genre => genre.Id == request.GenreId))
+        var genre = await _genreRepository.GetGenreAsync(request.GenreId);
+        if (genre is null)
         {
             ModelState.AddModelError(nameof(request.GenreId), "The genre does not exist.");
             return ValidationProblem(ModelState);
@@ -202,6 +210,7 @@ public class MoviesController(MovieContext context) : ControllerBase
         movie.GenreId = request.GenreId;
         movie.Duration = request.Duration;
 
+        _movieRepository.StageMovieUpdate(movie);
         await context.SaveChangesAsync();
         return NoContent();
     }
@@ -210,14 +219,14 @@ public class MoviesController(MovieContext context) : ControllerBase
     [HttpDelete("{id:int}")]
     public async Task<IActionResult> DeleteMovie(int id)
     {
-        var movie = await context.Movie.FindAsync(id);
+        var movie = await _movieRepository.GetAsync(id);
 
         if (movie is null)
         {
             return NotFound();
         }
 
-        context.Movie.Remove(movie);
+        _movieRepository.MarkMovieForDeletion(movie);
         await context.SaveChangesAsync();
         return NoContent();
     }
@@ -232,5 +241,46 @@ public class MoviesController(MovieContext context) : ControllerBase
             GenreId = movie.GenreId,
             Duration = movie.Duration
         };
+    }
+
+    [HttpPost("experiments/add")]
+    public async Task<IActionResult> ExperimentAdd(
+    MovieCreateDTO request,
+    [FromQuery] bool useAsync = false)
+    {
+        var rowsBefore = await context.Movie.CountAsync();
+
+        var movie = new Movie
+        {
+            Title = request.Title,
+            Year = request.Year,
+            GenreId = request.GenreId,
+            Duration = request.Duration
+        };
+
+        var stateBefore = context.Entry(movie).State.ToString();
+
+        if (useAsync)
+        {
+            // This learning endpoint compares EF APIs directly. Normal repository
+            // staging methods are synchronous and never save or query the database.
+            await context.Movie.AddAsync(movie);
+        }
+        else
+        {
+            context.Movie.Add(movie);
+        }
+
+        var stateAfter = context.Entry(movie).State.ToString();
+        var rowsAfter = await context.Movie.CountAsync();
+
+        return Ok(new
+        {
+            mode = useAsync ? "async" : "sync",
+            stateBefore,
+            stateAfter,
+            rowsBefore,
+            rowsAfter
+        });
     }
 }
