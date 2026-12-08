@@ -9,7 +9,7 @@ using MovieAPI.Data;
 
 #nullable disable
 
-namespace MovieAPI.Migrations
+namespace MovieAPI.Data.Migrations
 {
     [DbContext(typeof(MovieContext))]
     [Migration("20261124125352_IncreaseBudgetAmountScale")]
