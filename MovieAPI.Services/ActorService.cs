@@ -38,6 +38,7 @@ namespace MovieAPI.Services
         {
             var actor = new Actor
             {
+                StageName = actorWriterDto.StageName,
                 Person = new Person
                 {
                     Name = actorWriterDto.Name,

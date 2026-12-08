@@ -58,7 +58,7 @@ namespace MovieAPI.Data.Repositories
         {
             return await _context.Actor
                     .Include(actor => actor.Person)
-                    .SingleOrDefaultAsync(actor => actor.PersonId == personId);
+                    .SingleOrDefaultAsync(actor => actor.Person.Id == personId);
         }
 
         async Task<IEnumerable<Actor>> IActorRepository.GetActorsByMovieIdAsync(int movieId)

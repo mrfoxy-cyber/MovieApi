@@ -32,7 +32,8 @@ public class MovieContext(DbContextOptions<MovieContext> options) : DbContext(op
         modelBuilder.Entity<Actor>()
             .HasOne(actor => actor.Person)
             .WithMany()
-            .HasForeignKey(actor => actor.PersonId);
+            .HasForeignKey("PersonId")
+            .IsRequired();
 
         modelBuilder.Entity<Review>()
             .HasOne(review => review.Reviewer)
