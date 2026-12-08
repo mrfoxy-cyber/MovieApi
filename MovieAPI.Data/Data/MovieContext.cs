@@ -8,14 +8,17 @@ public class MovieContext(DbContextOptions<MovieContext> options) : DbContext(op
     public DbSet<Actor> Actor => Set<Actor>();
     public DbSet<Review> Review => Set<Review>();
 
+    public DbSet<Genre> Genre => Set<Genre>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
 
         modelBuilder.Entity<Movie>()
-            .HasOne(genre => genre.Genre)
+            .HasOne(movie => movie.Genre)
             .WithMany()
-            .HasForeignKey(movie => movie.GenreId);
+            .HasForeignKey(movie => movie.GenreId)
+            .OnDelete(DeleteBehavior.Restrict);
 
         modelBuilder.Entity<MovieDetails>()
             .HasOne(details => details.Language)
