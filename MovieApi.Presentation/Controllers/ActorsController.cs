@@ -32,9 +32,9 @@ namespace MovieAPI.Controllers
                 Id = actor.Id,
                 Name = actor.Person.Name,
                 LastName = actor.Person.LastName,
-                BirthYear = actor.Person.BirthDate == default
+                BirthDate = actor.Person.BirthDate == default
                     ? null
-                    : actor.Person.BirthDate.Year
+                    : actor.Person.BirthDate
             }).ToListAsync();
 
             return Ok(actors);
@@ -54,9 +54,9 @@ namespace MovieAPI.Controllers
                     Id = actor.Id,
                     Name = actor.Person.Name,
                     LastName = actor.Person.LastName,
-                    BirthYear = actor.Person.BirthDate == default
+                    BirthDate = actor.Person.BirthDate == default
                         ? null
-                        : actor.Person.BirthDate.Year
+                        : actor.Person.BirthDate
                 })
                 .SingleOrDefaultAsync();
 
@@ -90,7 +90,7 @@ namespace MovieAPI.Controllers
                 Id = actor.Id,
                 Name = actor.Person.Name,
                 LastName = actor.Person.LastName,
-                BirthYear = request.BirthDate?.Year
+                BirthDate = request.BirthDate
             });
         }
 

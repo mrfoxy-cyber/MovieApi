@@ -19,6 +19,7 @@ namespace MovieAPI
 
             builder.Services.AddDbContext<MovieContext>(options => options.UseSqlServer(connectionString));
             builder.Services.AddScoped<IUnitOfwork, UnitOfWork>();
+            builder.Services.AddScoped<IPersonService, PersonService>();
             builder.Services.AddScoped<IActorService, ActorService>();
             builder.Services.AddScoped<IServiceManager, ServiceManager>();
 

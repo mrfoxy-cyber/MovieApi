@@ -8,10 +8,12 @@ namespace MovieAPI.Services
     public class ActorService : IActorService
     {
         private readonly IUnitOfwork _unitOfWork;
+        private readonly IPersonService _personService;
 
-        public ActorService(IUnitOfwork unitOfWork)
+        public ActorService(IUnitOfwork unitOfWork, IPersonService personService)
         {
             _unitOfWork = unitOfWork;
+            _personService = personService;
         }
 
         public async Task<IEnumerable<ActorDTO>> GetAllActorsAsync()
@@ -21,11 +23,12 @@ namespace MovieAPI.Services
             return actors.Select(actor => new ActorDTO
             {
                 Id = actor.Id,
+                StageName = actor.StageName,
                 Name = actor.Person.Name,
                 LastName = actor.Person.LastName,
-                BirthYear = actor.Person.BirthDate == default
+                BirthDate = actor.Person.BirthDate == default
                     ? null
-                    : actor.Person.BirthDate.Year
+                    : actor.Person.BirthDate
             }).ToList();
         }
 
@@ -60,7 +63,7 @@ namespace MovieAPI.Services
 
             var actorInDatabase = await _unitOfWork.Actors.GetActorForVerificationAsync(actor.Id);
 
-            if (actorInDatabase == null || actorInDatabase.Id != actor.Id || actorInDatabase.Person.Id != actor.Person.Id ||
+            if (actorInDatabase == null || actorInDatabase.Id != actor.Id || actorInDatabase.StageName != actor.StageName || actorInDatabase.Person.Id != actor.Person.Id ||
                 actorInDatabase.Person.Name != actor.Person.Name || actorInDatabase.Person.LastName != actor.Person.LastName ||
                 actorInDatabase.Person.BirthDate != actor.Person.BirthDate)
             {
@@ -71,11 +74,12 @@ namespace MovieAPI.Services
             return new ActorDTO
             {
                 Id = actor.Id,
+                StageName = actor.StageName,
                 Name = actor.Person.Name,
                 LastName = actor.Person.LastName,
-                BirthYear = actor.Person.BirthDate == default
+                BirthDate = actor.Person.BirthDate == default
                     ? null
-                    : actor.Person.BirthDate.Year
+                    : actor.Person.BirthDate
             };
         }
 
@@ -84,9 +88,25 @@ namespace MovieAPI.Services
             throw new NotImplementedException();
         }
 
-        Task<ActorDTO?> IActorService.GetActorByIdAsync(int id)
+        async Task<ActorDTO?> IActorService.GetActorByIdAsync(int id)
         {
-            throw new NotImplementedException();
+            var actor = await _unitOfWork.Actors.GetActorAsync(id);
+
+            if (actor is null)
+            {
+                return null;
+            }
+
+            return new ActorDTO
+            {
+                Id = actor.Id,
+                StageName = actor.StageName,
+                Name = actor.Person.Name,
+                LastName = actor.Person.LastName,
+                BirthDate = actor.Person.BirthDate == default
+                    ? null
+                    : actor.Person.BirthDate
+            };
         }
 
         Task<IEnumerable<ActorDTO>> IActorService.GetActorsByBirthYearAsync(int birthYear)
@@ -104,9 +124,36 @@ namespace MovieAPI.Services
             throw new NotImplementedException();
         }
 
-        Task<ActorDTO> IActorService.UpdateActorAsync(int id, ActorWriteDTO actorWriterDto)
+        async Task<ActorDTO?> IActorService.UpdateActorAsync(int id, ActorWriteDTO actorWriterDto)
         {
-            throw new NotImplementedException();
+            var actor = await _unitOfWork.Actors.GetActorAsync(id);
+
+            if (actor is null)
+            {
+                return null;
+            }
+
+            actor.StageName = actorWriterDto.StageName;
+
+            _personService.UpdatePersonInMemory(actor.Person, new PersonUpdateDTO
+            {
+                Name = actorWriterDto.Name,
+                LastName = actorWriterDto.LastName,
+                BirthDate = actorWriterDto.BirthDate
+            });
+
+            await _unitOfWork.SaveChangesAsync();
+
+            return new ActorDTO
+            {
+                Id = actor.Id,
+                StageName = actor.StageName,
+                Name = actor.Person.Name,
+                LastName = actor.Person.LastName,
+                BirthDate = actor.Person.BirthDate == default
+                    ? null
+                    : actor.Person.BirthDate
+            };
         }
     }
 }

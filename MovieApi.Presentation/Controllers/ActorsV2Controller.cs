@@ -23,11 +23,44 @@ namespace MovieAPI.Presentation.Controllers
             return Ok(actors);
         }
 
-        [HttpPost]
+        [HttpPost("Create")]
         public async Task<ActionResult<ActorDTO>> CreateActor(ActorWriteDTO actorWriteDto)
         {
             var actor = await _services.Actors.CreateActorAsync(actorWriteDto);
-            return CreatedAtAction(nameof(GetActors), new { id = actor.Id }, actor);
+            return CreatedAtAction(nameof(GetActorById),
+                                    new { id = actor.Id },
+                                    actor);
+        }
+
+        [HttpGet("{id:int}")]
+        public async Task<ActionResult<ActorDTO>> GetActorById(int id)
+        {
+            var actor = await _services.Actors.GetActorByIdAsync(id);
+
+            if (actor is null)
+            {
+                return NotFound();
+            }
+
+            return Ok(actor);
+        }
+
+        // PUT /api/v2/actors/5 updates actor 5's stage name and personal details.
+        [HttpPut("{id:int}")]
+        public async Task<IActionResult> PutActor(int id, ActorWriteDTO request)
+        {
+            var actor = await _services.Actors.UpdateActorAsync(id, request);
+
+            if (actor is null)
+            {
+                return NotFound();
+            }
+
+            return Ok(new
+            {
+                message = "Actor updated successfully.",
+                actorId = actor.Id
+            });
         }
     }
 }

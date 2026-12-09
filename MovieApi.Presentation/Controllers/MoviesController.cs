@@ -94,9 +94,9 @@ public class MoviesController(MovieContext context) : ControllerBase
                 Id = actor.Id,
                 Name = actor.Person.Name,
                 LastName = actor.Person.LastName,
-                BirthYear = actor.Person.BirthDate == default
+                BirthDate = actor.Person.BirthDate == default
                     ? null
-                    : actor.Person.BirthDate.Year
+                    : actor.Person.BirthDate
             }).ToList()
         });
     }
@@ -147,9 +147,9 @@ public class MoviesController(MovieContext context) : ControllerBase
                     Id = actor.Id,
                     Name = actor.Person.Name,
                     LastName = actor.Person.LastName,
-                    BirthYear = actor.Person.BirthDate == default(DateTime)
+                    BirthDate = actor.Person.BirthDate == default(DateTime)
                         ? null
-                        : actor.Person.BirthDate.Year
+                        : actor.Person.BirthDate
                 }).ToList()
             })
             .SingleOrDefaultAsync();
