@@ -5,4 +5,5 @@
   <Project Path="../MovieApi.Presentation/MovieApi.Presentation.csproj" Id="02755523-024e-42a3-942f-15183df682b3" />
   <Project Path="../MovieAPI.Services/MovieAPI.Services.csproj" Id="b4a8974d-bef9-42a4-9206-0eb3be4a1b72" />
   <Project Path="MovieAPI.Exercise5.csproj" />
+  <Project Path="../MovieAPI.Tests/MovieAPI.Tests.csproj" />
 </Solution>

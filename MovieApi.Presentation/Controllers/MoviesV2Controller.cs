@@ -1,0 +1,60 @@
+using Microsoft.AspNetCore.Mvc;
+using MovieAPI.Contracts.Services;
+using MovieAPI.Core.DTOs;
+
+namespace MovieAPI.Presentation.Controllers;
+
+[ApiController]
+[Route("api/v2/movies")]
+public class MoviesV2Controller(IServiceManager services) : ServiceControllerBase
+{
+    [HttpGet]
+    public async Task<ActionResult<IEnumerable<MovieDTO>>> GetMovies(
+        [FromQuery] string? genre = null, [FromQuery] int? year = null, [FromQuery] string? actor = null)
+    {
+        return Ok(await services.Movies.GetMoviesAsync(genre, year, actor));
+    }
+
+    [HttpGet("{id:int}")]
+    public async Task<IActionResult> GetMovie(int id, [FromQuery] bool withActors = false)
+    {
+        if (withActors)
+        {
+            var movieWithActors = await services.Movies.GetMovieWithActorsAsync(id);
+            return movieWithActors is null ? NotFound() : Ok(movieWithActors);
+        }
+
+        var movie = await services.Movies.GetMovieByIdAsync(id);
+        return movie is null ? NotFound() : Ok(movie);
+    }
+
+    [HttpGet("{id:int}/details")]
+    public async Task<ActionResult<MovieDetailDTO>> GetMovieDetails(int id)
+    {
+        var movie = await services.Movies.GetMovieDetailsAsync(id);
+        if (movie is null) return NotFound();
+        return Ok(movie);
+    }
+
+    [HttpPost]
+    public async Task<ActionResult<MovieDTO>> CreateMovie(MovieCreateDTO request)
+    {
+        var result = await services.Movies.CreateMovieAsync(request);
+        if (!result.IsSuccess) return ToErrorResult(result);
+
+        return CreatedAtAction(nameof(GetMovie), new { id = result.Value!.Id }, result.Value);
+    }
+
+    [HttpPut("{id:int}")]
+    public async Task<IActionResult> UpdateMovie(int id, MovieUpdateDTO request)
+    {
+        var result = await services.Movies.UpdateMovieAsync(id, request);
+        return result.IsSuccess ? NoContent() : ToErrorResult(result);
+    }
+
+    [HttpDelete("{id:int}")]
+    public async Task<IActionResult> DeleteMovie(int id)
+    {
+        return await services.Movies.DeleteMovieAsync(id) ? NoContent() : NotFound();
+    }
+}

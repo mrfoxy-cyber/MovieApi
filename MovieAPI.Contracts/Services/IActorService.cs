@@ -1,5 +1,7 @@
 ﻿using MovieAPI.Core.DTOs;
 
+using MovieAPI.Core.ServiceResults;
+
 namespace MovieAPI.Contracts.Services
 {
     public interface IActorService
@@ -12,7 +14,7 @@ namespace MovieAPI.Contracts.Services
 
         Task<ActorDTO?> UpdateActorAsync(int id, ActorWriteDTO actorWriterDto);
 
-        Task<bool> DeleteActorAsync(int id);
+        Task<DeleteActorResult> DeleteActorAsync(int id);
 
         Task<IEnumerable<ActorDTO>> GetActorsByMovieIdAsync(int movieId);
 
@@ -20,7 +22,7 @@ namespace MovieAPI.Contracts.Services
         
         Task <IEnumerable<ActorDTO>> GetActorsByBirthYearAsync(int birthYear);
         
-        Task AddActorToMovieAsync(int movieId, int actorId);
+        Task<ServiceResult<bool>> AddActorToMovieAsync(int movieId, int actorId);
 
 
     }

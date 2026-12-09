@@ -21,6 +21,9 @@ namespace MovieAPI
             builder.Services.AddScoped<IUnitOfwork, UnitOfWork>();
             builder.Services.AddScoped<IPersonService, PersonService>();
             builder.Services.AddScoped<IActorService, ActorService>();
+            builder.Services.AddScoped<IMovieService, MovieService>();
+            builder.Services.AddScoped<IReviewService, ReviewService>();
+            builder.Services.AddScoped<IGenreService, GenreService>();
             builder.Services.AddScoped<IServiceManager, ServiceManager>();
 
             // Add services to the container.

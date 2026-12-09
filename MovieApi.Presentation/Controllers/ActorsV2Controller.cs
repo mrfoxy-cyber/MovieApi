@@ -1,24 +1,18 @@
 ﻿using Microsoft.AspNetCore.Mvc;
 using MovieAPI.Contracts.Services;
 using MovieAPI.Core.DTOs;
+using MovieAPI.Core.ServiceResults;
 
 namespace MovieAPI.Presentation.Controllers
 {
     [ApiController]
     [Route("api/v2/actors")]
-    public class ActorsV2Controller : ControllerBase
+    public class ActorsV2Controller(IServiceManager services) : ServiceControllerBase
     {
-        private readonly IServiceManager _services;
-
-        public ActorsV2Controller(IServiceManager services)
-        {
-            _services = services;
-        }
-
         [HttpGet]
         public async Task<ActionResult<IEnumerable<ActorDTO>>> GetActors()
         {
-            var actors = await _services.Actors.GetAllActorsAsync();
+            var actors = await services.Actors.GetAllActorsAsync();
 
             return Ok(actors);
         }
@@ -26,7 +20,7 @@ namespace MovieAPI.Presentation.Controllers
         [HttpPost("Create")]
         public async Task<ActionResult<ActorDTO>> CreateActor(ActorWriteDTO actorWriteDto)
         {
-            var actor = await _services.Actors.CreateActorAsync(actorWriteDto);
+            var actor = await services.Actors.CreateActorAsync(actorWriteDto);
             return CreatedAtAction(nameof(GetActorById),
                                     new { id = actor.Id },
                                     actor);
@@ -35,7 +29,7 @@ namespace MovieAPI.Presentation.Controllers
         [HttpGet("{id:int}")]
         public async Task<ActionResult<ActorDTO>> GetActorById(int id)
         {
-            var actor = await _services.Actors.GetActorByIdAsync(id);
+            var actor = await services.Actors.GetActorByIdAsync(id);
 
             if (actor is null)
             {
@@ -49,7 +43,7 @@ namespace MovieAPI.Presentation.Controllers
         [HttpPut("{id:int}")]
         public async Task<IActionResult> PutActor(int id, ActorWriteDTO request)
         {
-            var actor = await _services.Actors.UpdateActorAsync(id, request);
+            var actor = await services.Actors.UpdateActorAsync(id, request);
 
             if (actor is null)
             {
@@ -61,6 +55,35 @@ namespace MovieAPI.Presentation.Controllers
                 message = "Actor updated successfully.",
                 actorId = actor.Id
             });
+        }
+
+        // DELETE /api/v2/actors/5 deletes an actor that has no movie associations.
+        [HttpDelete("{id:int}")]
+        public async Task<IActionResult> DeleteActor(int id)
+        {
+            var result = await services.Actors.DeleteActorAsync(id);
+
+            return result switch
+            {
+                DeleteActorResult.NotFound => NotFound(),
+                DeleteActorResult.HasMovies => Problem(
+                    statusCode: 409,
+                    title: "Actor cannot be deleted",
+                    detail: $"Actor {id} is assigned to one or more movies. Remove its movie associations before deleting it."),
+                DeleteActorResult.Deleted => Ok(new
+                {
+                    message = "Actor deleted successfully.",
+                    actorId = id
+                }),
+                _ => throw new InvalidOperationException("Unknown actor deletion result.")
+            };
+        }
+
+        [HttpPost("/api/v2/movies/{movieId:int}/actors/{actorId:int}")]
+        public async Task<IActionResult> AddActorToMovie(int movieId, int actorId)
+        {
+            var result = await services.Actors.AddActorToMovieAsync(movieId, actorId);
+            return result.IsSuccess ? NoContent() : ToErrorResult(result);
         }
     }
 }

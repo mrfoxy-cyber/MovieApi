@@ -76,6 +76,24 @@ namespace MovieAPI.Data.Repositories
                     .ToListAsync();
         }
 
+        public async Task<IEnumerable<Actor>> GetActorsByBirthYearAsync(int birthYear)
+        {
+            return await _context.Actor
+                .AsNoTracking()
+                .Include(actor => actor.Person)
+                .Where(actor => actor.Person.BirthDate != default && actor.Person.BirthDate.Year == birthYear)
+                .ToListAsync();
+        }
+
+        public async Task<IEnumerable<Actor>> GetActorsByMovieTitleAsync(string title)
+        {
+            return await _context.Actor
+                .AsNoTracking()
+                .Include(actor => actor.Person)
+                .Where(actor => actor.Movies.Any(movie => movie.Title == title))
+                .ToListAsync();
+        }
+
         void IActorRepository.StageActorRemovalFromMovie(Actor actor, Movie movie)
         {
             var assignedMovie = actor.Movies.FirstOrDefault(

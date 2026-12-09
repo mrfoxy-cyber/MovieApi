@@ -20,6 +20,7 @@ namespace MovieAPI.Data.Repositories
         async Task<IEnumerable<Review>> IReviewRepository.GetAllReviewsAsync()
         {
             return await _context.Review
+                            .AsNoTracking()
                             .Include(review => review.Reviewer)
                             .ToListAsync();
         }
@@ -34,8 +35,10 @@ namespace MovieAPI.Data.Repositories
         async Task<IEnumerable<Review>> IReviewRepository.GetReviewsByMovieIdAsync(int movieId)
         {
             return await _context.Review
+                            .AsNoTracking()
                             .Include(review => review.Reviewer)
                             .Where(review => review.MovieId == movieId)
+                            .OrderBy(review => review.Id)
                             .ToListAsync();
         }
 

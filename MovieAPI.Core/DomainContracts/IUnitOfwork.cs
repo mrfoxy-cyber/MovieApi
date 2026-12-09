@@ -12,6 +12,7 @@ namespace MovieAPI.Core.DomainContracts
         IReviewRepository Reviews { get; }
 
         IGenreRepository Genres { get; }
+        IPersonRepository Persons { get; }
         Task<int> SaveChangesAsync();
     }
 }

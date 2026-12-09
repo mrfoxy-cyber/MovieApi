@@ -28,6 +28,62 @@ namespace MovieAPI.Data.Repositories
             return await _context.Movie.AnyAsync(m => m.Id == id);
         }
 
+        public async Task<bool> AnyByGenreAsync(int genreId)
+        {
+            return await _context.Movie.AnyAsync(movie => movie.GenreId == genreId);
+        }
+
+        public async Task<IEnumerable<Movie>> GetFilteredAsync(string? genre, int? year, string? actor)
+        {
+            var query = _context.Movie.AsNoTracking();
+
+            if (!string.IsNullOrWhiteSpace(genre))
+            {
+                var name = genre.Trim();
+                query = query.Where(movie => movie.Genre.Name == name);
+            }
+
+            if (year is int releaseYear)
+            {
+                query = query.Where(movie => movie.Year == releaseYear);
+            }
+
+            if (!string.IsNullOrWhiteSpace(actor))
+            {
+                var name = actor.Trim();
+                query = query.Where(movie => movie.Actors.Any(castMember =>
+                    castMember.Person.Name + " " + castMember.Person.LastName == name));
+            }
+
+            return await query.ToListAsync();
+        }
+
+        public async Task<Movie?> GetWithActorsAsync(int id)
+        {
+            return await _context.Movie
+                .AsNoTracking()
+                .Include(movie => movie.Actors)
+                .ThenInclude(actor => actor.Person)
+                .SingleOrDefaultAsync(movie => movie.Id == id);
+        }
+
+        public async Task<Movie?> GetDetailsAsync(int id)
+        {
+            return await _context.Movie
+                .AsNoTracking()
+                .AsSplitQuery()
+                .Include(movie => movie.Details)
+                    .ThenInclude(details => details!.Language)
+                .Include(movie => movie.Details)
+                    .ThenInclude(details => details!.Budget)
+                    .ThenInclude(budget => budget.Currency)
+                .Include(movie => movie.Actors)
+                    .ThenInclude(actor => actor.Person)
+                .Include(movie => movie.Reviews)
+                    .ThenInclude(review => review.Reviewer)
+                .SingleOrDefaultAsync(movie => movie.Id == id);
+        }
+
         void IMovieRepository.StageMovieAddition(Movie movie)
         {
             _context.Movie.Add(movie);

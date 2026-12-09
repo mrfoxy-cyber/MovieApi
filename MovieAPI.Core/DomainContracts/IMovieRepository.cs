@@ -7,6 +7,10 @@ namespace MovieAPI.Core.DomainContracts
         Task<IEnumerable<Movie>> GetAllAsync();
         Task<Movie?> GetAsync(int id);
         Task<bool> AnyAsync(int id);
+        Task<bool> AnyByGenreAsync(int genreId);
+        Task<IEnumerable<Movie>> GetFilteredAsync(string? genre, int? year, string? actor);
+        Task<Movie?> GetWithActorsAsync(int id);
+        Task<Movie?> GetDetailsAsync(int id);
 
         // These methods only stage changes; SaveChangesAsync persists them.
         void StageMovieAddition(Movie movie);

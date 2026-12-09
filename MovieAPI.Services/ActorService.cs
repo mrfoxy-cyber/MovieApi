@@ -2,6 +2,7 @@
 using MovieAPI.Core.DomainContracts;
 using MovieAPI.Core.DTOs;
 using MovieAPI.Core.Models;
+using MovieAPI.Core.ServiceResults;
 
 namespace MovieAPI.Services
 {
@@ -20,21 +21,32 @@ namespace MovieAPI.Services
         {
             var actors = await _unitOfWork.Actors.GetAllActorsAsync();
 
-            return actors.Select(actor => new ActorDTO
-            {
-                Id = actor.Id,
-                StageName = actor.StageName,
-                Name = actor.Person.Name,
-                LastName = actor.Person.LastName,
-                BirthDate = actor.Person.BirthDate == default
-                    ? null
-                    : actor.Person.BirthDate
-            }).ToList();
+            return actors.Select(DtoMapper.ToActorDTO).ToList();
         }
 
-        Task IActorService.AddActorToMovieAsync(int movieId, int actorId)
+        async Task<ServiceResult<bool>> IActorService.AddActorToMovieAsync(int movieId, int actorId)
         {
-            throw new NotImplementedException();
+            var movie = await _unitOfWork.Movies.GetAsync(movieId);
+            if (movie is null)
+            {
+                return ServiceResult<bool>.Failure(ServiceError.NotFound, "The movie does not exist.");
+            }
+
+            var actor = await _unitOfWork.Actors.GetActorWithMoviesAsync(actorId);
+            if (actor is null)
+            {
+                return ServiceResult<bool>.Failure(ServiceError.NotFound, "The actor does not exist.");
+            }
+
+            if (actor.Movies.Any(assignedMovie => assignedMovie.Id == movieId))
+            {
+                return ServiceResult<bool>.Failure(ServiceError.Conflict,
+                    "The actor is already assigned to this movie.");
+            }
+
+            _unitOfWork.Actors.StageActorAssignmentToMovie(actor, movie);
+            await _unitOfWork.SaveChangesAsync();
+            return ServiceResult<bool>.Success(true);
         }
 
         async Task<ActorDTO> IActorService.CreateActorAsync(ActorWriteDTO actorWriterDto)
@@ -71,21 +83,29 @@ namespace MovieAPI.Services
                     "The created actor could not be found in the database or database actor does not match up.");
             }
 
-            return new ActorDTO
-            {
-                Id = actor.Id,
-                StageName = actor.StageName,
-                Name = actor.Person.Name,
-                LastName = actor.Person.LastName,
-                BirthDate = actor.Person.BirthDate == default
-                    ? null
-                    : actor.Person.BirthDate
-            };
+            return DtoMapper.ToActorDTO(actor);
         }
 
-        Task<bool> IActorService.DeleteActorAsync(int id)
+        async Task<DeleteActorResult> IActorService.DeleteActorAsync(int id)
         {
-            throw new NotImplementedException();
+            var actor = await _unitOfWork.Actors.GetActorWithMoviesAsync(id);
+
+            if (actor is null)
+            {
+                return DeleteActorResult.NotFound;
+            }
+
+            if (actor.Movies.Any())
+            {
+                return DeleteActorResult.HasMovies;
+            }
+
+            // Only marks the Actor for deletion in memory; its Person is kept.
+            _unitOfWork.Actors.MarkActorForDeletion(actor);
+
+            await _unitOfWork.SaveChangesAsync();
+
+            return DeleteActorResult.Deleted;
         }
 
         async Task<ActorDTO?> IActorService.GetActorByIdAsync(int id)
@@ -97,31 +117,25 @@ namespace MovieAPI.Services
                 return null;
             }
 
-            return new ActorDTO
-            {
-                Id = actor.Id,
-                StageName = actor.StageName,
-                Name = actor.Person.Name,
-                LastName = actor.Person.LastName,
-                BirthDate = actor.Person.BirthDate == default
-                    ? null
-                    : actor.Person.BirthDate
-            };
+            return DtoMapper.ToActorDTO(actor);
         }
 
-        Task<IEnumerable<ActorDTO>> IActorService.GetActorsByBirthYearAsync(int birthYear)
+        async Task<IEnumerable<ActorDTO>> IActorService.GetActorsByBirthYearAsync(int birthYear)
         {
-            throw new NotImplementedException();
+            var actors = await _unitOfWork.Actors.GetActorsByBirthYearAsync(birthYear);
+            return actors.Select(DtoMapper.ToActorDTO).ToList();
         }
 
-        Task<IEnumerable<ActorDTO>> IActorService.GetActorsByMovieIdAsync(int movieId)
+        async Task<IEnumerable<ActorDTO>> IActorService.GetActorsByMovieIdAsync(int movieId)
         {
-            throw new NotImplementedException();
+            var actors = await _unitOfWork.Actors.GetActorsByMovieIdAsync(movieId);
+            return actors.Select(DtoMapper.ToActorDTO).ToList();
         }
 
-        Task<IEnumerable<ActorDTO>> IActorService.GetActorsByMovieTitleAsync(string title)
+        async Task<IEnumerable<ActorDTO>> IActorService.GetActorsByMovieTitleAsync(string title)
         {
-            throw new NotImplementedException();
+            var actors = await _unitOfWork.Actors.GetActorsByMovieTitleAsync(title.Trim());
+            return actors.Select(DtoMapper.ToActorDTO).ToList();
         }
 
         async Task<ActorDTO?> IActorService.UpdateActorAsync(int id, ActorWriteDTO actorWriterDto)
@@ -144,16 +158,7 @@ namespace MovieAPI.Services
 
             await _unitOfWork.SaveChangesAsync();
 
-            return new ActorDTO
-            {
-                Id = actor.Id,
-                StageName = actor.StageName,
-                Name = actor.Person.Name,
-                LastName = actor.Person.LastName,
-                BirthDate = actor.Person.BirthDate == default
-                    ? null
-                    : actor.Person.BirthDate
-            };
+            return DtoMapper.ToActorDTO(actor);
         }
     }
 }
