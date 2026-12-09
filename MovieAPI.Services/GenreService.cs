@@ -6,16 +6,24 @@ using MovieAPI.Contracts.Services;
 using MovieAPI.Core.DomainContracts;
 using MovieAPI.Core.DTOs;
 using MovieAPI.Core.Models;
+using MovieAPI.Core.Pagination;
 using MovieAPI.Core.ServiceResults;
 
 namespace MovieAPI.Services
 {
     public class GenreService(IUnitOfwork unitOfWork) : IGenreService
     {
-        public async Task<IEnumerable<GenreDTO>> GetAllGenresAsync()
+        public async Task<PagedResult<GenreDTO>> GetAllGenresAsync(PagingParameters pagingParameters)
         {
-            var genres = await unitOfWork.Genres.GetAllGenresAsync();
-            return genres.Select(DtoMapper.ToGenreDTO).ToList();
+            var genrePagedResult = await unitOfWork.Genres.GetAllGenresAsync(pagingParameters);
+
+            var genreDTOs = genrePagedResult.Items.Select(DtoMapper.ToGenreDTO).ToList();
+
+            return new PagedResult<GenreDTO>(
+                                     genreDTOs,
+                                     genrePagedResult.TotalItems,
+                                     genrePagedResult.CurrentPage,
+                                     genrePagedResult.PageSize);
         }
 
         public async Task<GenreDTO?> GetGenreByIdAsync(int id)

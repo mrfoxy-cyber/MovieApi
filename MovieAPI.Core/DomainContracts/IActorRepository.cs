@@ -1,4 +1,5 @@
 ﻿using MovieAPI.Core.Models;
+using MovieAPI.Core.Pagination;
 
 namespace MovieAPI.Core.DomainContracts
 {
@@ -9,13 +10,13 @@ namespace MovieAPI.Core.DomainContracts
 
         Task<Actor?> GetActorByPersonIdAsync(int personId);
 
-        Task<IEnumerable<Actor>> GetAllActorsAsync();
+        Task<PagedResult<Actor>> GetAllActorsAsync(PagingParameters paging);
 
         Task<IEnumerable<Actor>> GetActorsWithoutMoviesAsync();
 
-        Task<IEnumerable<Actor>> GetActorsByMovieIdAsync(int movieId);
-        Task<IEnumerable<Actor>> GetActorsByBirthYearAsync(int birthYear);
-        Task<IEnumerable<Actor>> GetActorsByMovieTitleAsync(string title);
+        Task<PagedResult<Actor>> GetActorsByMovieIdAsync(int movieId, PagingParameters paging);
+        Task<PagedResult<Actor>> GetActorsByBirthYearAsync(int birthYear, PagingParameters paging);
+        Task<PagedResult<Actor>> GetActorsByMovieTitleAsync(string title, PagingParameters paging);
 
         Task<Actor?> GetActorForVerificationAsync(int actorId);
 

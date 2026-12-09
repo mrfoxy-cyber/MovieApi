@@ -1,7 +1,8 @@
-﻿using MovieAPI.Core.DomainContracts;
+﻿using Microsoft.EntityFrameworkCore;
+using MovieAPI.Core.DomainContracts;
 using MovieAPI.Core.Models;
-
-using Microsoft.EntityFrameworkCore;
+using MovieAPI.Core.Pagination;
+using MovieAPI.Data.Extensions;
 
 namespace MovieAPI.Data.Repositories
 {
@@ -17,9 +18,12 @@ namespace MovieAPI.Data.Repositories
             _context.Genre.Add(genre);
         }
 
-        async Task<IEnumerable<Genre>> IGenreRepository.GetAllGenresAsync()
+        async Task<PagedResult<Genre>> IGenreRepository.GetAllGenresAsync(PagingParameters pagingParameters)
         {
-            return await _context.Set<Genre>().ToListAsync();
+            return await _context.Set<Genre>()
+                                .AsNoTracking()
+                                .OrderBy(genre => genre.Id)
+                                .ToPagedResultAsync(pagingParameters);
         }
 
         async Task<Genre?> IGenreRepository.GetGenreAsync(int genreId)
@@ -45,11 +49,13 @@ namespace MovieAPI.Data.Repositories
             return await _context.Genre.FirstOrDefaultAsync(g => g.Name == name);
         }
 
-        async Task<IEnumerable<Genre>> IGenreRepository.GetGenresWithoutMoviesAsync()
+        async Task<PagedResult<Genre>> IGenreRepository.GetGenresWithoutMoviesAsync(PagingParameters pagingParameters)
         {
-            return await _context.Genre
+            return await _context.Set<Genre>()
+                .AsNoTracking()
                 .Where(genre => !_context.Movie.Any(m => m.GenreId == genre.Id))
-                .ToListAsync();
+                .OrderBy(genre => genre.Id)
+                .ToPagedResultAsync(pagingParameters);
         }
     }
 }

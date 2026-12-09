@@ -1,12 +1,12 @@
 ﻿using MovieAPI.Core.DTOs;
-
+using MovieAPI.Core.Pagination;
 using MovieAPI.Core.ServiceResults;
 
 namespace MovieAPI.Contracts.Services
 {
     public interface IActorService
     {
-        Task<IEnumerable<ActorDTO>> GetAllActorsAsync();
+        Task<PagedResult<ActorDTO>> GetAllActorsAsync(PagingParameters paging);
 
         Task <ActorDTO?> GetActorByIdAsync(int id);
 
@@ -16,11 +16,11 @@ namespace MovieAPI.Contracts.Services
 
         Task<DeleteActorResult> DeleteActorAsync(int id);
 
-        Task<IEnumerable<ActorDTO>> GetActorsByMovieIdAsync(int movieId);
+        Task<PagedResult<ActorDTO>> GetActorsByMovieIdAsync(int movieId, PagingParameters paging);
 
-        Task <IEnumerable<ActorDTO>> GetActorsByMovieTitleAsync(string title);
+        Task <PagedResult<ActorDTO>> GetActorsByMovieTitleAsync(string title, PagingParameters paging);
         
-        Task <IEnumerable<ActorDTO>> GetActorsByBirthYearAsync(int birthYear);
+        Task <PagedResult<ActorDTO>> GetActorsByBirthYearAsync(int birthYear, PagingParameters paging);
         
         Task<ServiceResult<bool>> AddActorToMovieAsync(int movieId, int actorId);
 

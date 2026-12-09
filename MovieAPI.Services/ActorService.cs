@@ -2,6 +2,7 @@
 using MovieAPI.Core.DomainContracts;
 using MovieAPI.Core.DTOs;
 using MovieAPI.Core.Models;
+using MovieAPI.Core.Pagination;
 using MovieAPI.Core.ServiceResults;
 
 namespace MovieAPI.Services
@@ -17,11 +18,19 @@ namespace MovieAPI.Services
             _personService = personService;
         }
 
-        public async Task<IEnumerable<ActorDTO>> GetAllActorsAsync()
+        public async Task<PagedResult<ActorDTO>> GetAllActorsAsync(PagingParameters paging)
         {
-            var actors = await _unitOfWork.Actors.GetAllActorsAsync();
+            var actorsPage = await _unitOfWork.Actors.GetAllActorsAsync(paging);
 
-            return actors.Select(DtoMapper.ToActorDTO).ToList();
+            var actorsDTOs = actorsPage.Items.Select(DtoMapper.ToActorDTO).ToList();
+
+            return new PagedResult<ActorDTO>(
+                actorsDTOs,
+                actorsPage.TotalItems,
+                actorsPage.CurrentPage,
+                actorsPage.PageSize
+                );
+            
         }
 
         async Task<ServiceResult<bool>> IActorService.AddActorToMovieAsync(int movieId, int actorId)
@@ -120,22 +129,28 @@ namespace MovieAPI.Services
             return DtoMapper.ToActorDTO(actor);
         }
 
-        async Task<IEnumerable<ActorDTO>> IActorService.GetActorsByBirthYearAsync(int birthYear)
+        async Task<PagedResult<ActorDTO>> IActorService.GetActorsByBirthYearAsync(int birthYear, PagingParameters pagingParameters)
         {
-            var actors = await _unitOfWork.Actors.GetActorsByBirthYearAsync(birthYear);
-            return actors.Select(DtoMapper.ToActorDTO).ToList();
+            var actorsPage = await _unitOfWork.Actors.GetActorsByBirthYearAsync(birthYear, pagingParameters);
+            var actorsDTOs = actorsPage.Items.Select(DtoMapper.ToActorDTO).ToList();
+
+            return new PagedResult<ActorDTO>(actorsDTOs, actorsPage.TotalItems, actorsPage.CurrentPage, actorsPage.PageSize);
         }
 
-        async Task<IEnumerable<ActorDTO>> IActorService.GetActorsByMovieIdAsync(int movieId)
+        async Task<PagedResult<ActorDTO>> IActorService.GetActorsByMovieIdAsync(int movieId, PagingParameters pagingParameters)
         {
-            var actors = await _unitOfWork.Actors.GetActorsByMovieIdAsync(movieId);
-            return actors.Select(DtoMapper.ToActorDTO).ToList();
+            var actorsPage = await _unitOfWork.Actors.GetActorsByMovieIdAsync(movieId, pagingParameters);
+            var actorsDTOs = actorsPage.Items.Select(DtoMapper.ToActorDTO).ToList();
+
+            return new PagedResult<ActorDTO>(actorsDTOs, actorsPage.TotalItems, actorsPage.CurrentPage, actorsPage.PageSize);
         }
 
-        async Task<IEnumerable<ActorDTO>> IActorService.GetActorsByMovieTitleAsync(string title)
+        async Task<PagedResult<ActorDTO>> IActorService.GetActorsByMovieTitleAsync(string title, PagingParameters pagingParameters)
         {
-            var actors = await _unitOfWork.Actors.GetActorsByMovieTitleAsync(title.Trim());
-            return actors.Select(DtoMapper.ToActorDTO).ToList();
+            var actorsPage = await _unitOfWork.Actors.GetActorsByMovieTitleAsync(title.Trim(), pagingParameters);
+            var actorsDTOs = actorsPage.Items.Select(DtoMapper.ToActorDTO).ToList();
+
+            return new PagedResult<ActorDTO>(actorsDTOs, actorsPage.TotalItems, actorsPage.CurrentPage, actorsPage.PageSize);
         }
 
         async Task<ActorDTO?> IActorService.UpdateActorAsync(int id, ActorWriteDTO actorWriterDto)

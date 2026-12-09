@@ -1,6 +1,7 @@
 ﻿using Microsoft.AspNetCore.Mvc;
 using MovieAPI.Contracts.Services;
 using MovieAPI.Core.DTOs;
+using MovieAPI.Core.Pagination;
 using MovieAPI.Core.ServiceResults;
 
 namespace MovieAPI.Presentation.Controllers
@@ -10,9 +11,11 @@ namespace MovieAPI.Presentation.Controllers
     public class ActorsV2Controller(IServiceManager services) : ServiceControllerBase
     {
         [HttpGet]
-        public async Task<ActionResult<IEnumerable<ActorDTO>>> GetActors()
+        public async Task<ActionResult<PagedResult<ActorDTO>>> GetActors(
+            [FromQuery] PagingParameters paging)
         {
-            var actors = await services.Actors.GetAllActorsAsync();
+
+            var actors = await services.Actors.GetAllActorsAsync(paging);
 
             return Ok(actors);
         }

@@ -1,6 +1,8 @@
 ﻿using Microsoft.EntityFrameworkCore;
 using MovieAPI.Core.DomainContracts;
 using MovieAPI.Core.Models;
+using MovieAPI.Core.Pagination;
+using MovieAPI.Data.Extensions;
 
 namespace MovieAPI.Data.Repositories
 {
@@ -65,39 +67,43 @@ namespace MovieAPI.Data.Repositories
                     .SingleOrDefaultAsync(actor => actor.Person.Id == personId);
         }
 
-        async Task<IEnumerable<Actor>> IActorRepository.GetActorsByMovieIdAsync(int movieId)
+        async Task<PagedResult<Actor>> IActorRepository.GetActorsByMovieIdAsync(int movieId, PagingParameters paging)
         {
             return await _context.Actor
                     .AsNoTracking()
                     .Include(actor => actor.Person)
                     .Where(actor => actor.Movies.Any(m => m.Id == movieId))
-                    .ToListAsync();
+                    .OrderBy(actor => actor.Id)
+                    .ToPagedResultAsync(paging);
         }
 
-        async Task<IEnumerable<Actor>> IActorRepository.GetAllActorsAsync()
+        async Task<PagedResult<Actor>> IActorRepository.GetAllActorsAsync(PagingParameters paging)
         {
             return await _context.Actor
                     .AsNoTracking()
                     .Include(actor => actor.Person)
-                    .ToListAsync();
+                    .OrderBy(actor => actor.Id) 
+                    .ToPagedResultAsync(paging);
         }
 
-        public async Task<IEnumerable<Actor>> GetActorsByBirthYearAsync(int birthYear)
+        public async Task<PagedResult<Actor>> GetActorsByBirthYearAsync(int birthYear, PagingParameters paging)
         {
             return await _context.Actor
                 .AsNoTracking()
                 .Include(actor => actor.Person)
                 .Where(actor => actor.Person.BirthDate != default && actor.Person.BirthDate.Year == birthYear)
-                .ToListAsync();
+                .OrderBy(actor => actor.Id)
+                .ToPagedResultAsync(paging);
         }
 
-        public async Task<IEnumerable<Actor>> GetActorsByMovieTitleAsync(string title)
+        public async Task<PagedResult<Actor>> GetActorsByMovieTitleAsync(string title, PagingParameters paging)
         {
             return await _context.Actor
                 .AsNoTracking()
                 .Include(actor => actor.Person)
                 .Where(actor => actor.Movies.Any(movie => movie.Title == title))
-                .ToListAsync();
+                .OrderBy(actor => actor.Id)
+                .ToPagedResultAsync(paging);
         }
 
         void IActorRepository.StageActorRemovalFromMovie(Actor actor, Movie movie)

@@ -1,15 +1,16 @@
 ﻿using MovieAPI.Core.Models;
+using MovieAPI.Core.Pagination;
 
 namespace MovieAPI.Core.DomainContracts
 {
     public interface IGenreRepository
     {
-        Task<IEnumerable<Genre>> GetAllGenresAsync();
+        Task<PagedResult<Genre>> GetAllGenresAsync(PagingParameters pagingParameters);
         Task<Genre?> GetGenreAsync(int genreId);
 
         Task<Genre?> GetGenreByNameAsync(string name);
 
-        Task<IEnumerable<Genre>> GetGenresWithoutMoviesAsync();
+        Task<PagedResult<Genre>> GetGenresWithoutMoviesAsync(PagingParameters pagingParameters);
 
         Task<Genre?> GetGenreByMovieIdAsync(int movieId);
 
