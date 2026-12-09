@@ -1,6 +1,9 @@
 ﻿using Microsoft.EntityFrameworkCore;
 using MovieAPI.Core.DomainContracts;
 using MovieAPI.Core.Models;
+using MovieAPI.Core.Pagination;
+using MovieAPI.Data.Extensions;
+using System.Net.NetworkInformation;
 
 namespace MovieAPI.Data.Repositories
 {
@@ -33,7 +36,7 @@ namespace MovieAPI.Data.Repositories
             return await _context.Movie.AnyAsync(movie => movie.GenreId == genreId);
         }
 
-        public async Task<IEnumerable<Movie>> GetFilteredAsync(string? genre, int? year, string? actor)
+        public async Task<PagedResult<Movie>> GetFilteredAsync(string? genre, int? year, string? actor, PagingParameters paging)
         {
             var query = _context.Movie.AsNoTracking();
 
@@ -55,7 +58,8 @@ namespace MovieAPI.Data.Repositories
                     castMember.Person.Name + " " + castMember.Person.LastName == name));
             }
 
-            return await query.ToListAsync();
+            return await query.OrderBy(movie => movie.Id)
+                                .ToPagedResultAsync(paging);
         }
 
         public async Task<Movie?> GetWithActorsAsync(int id)

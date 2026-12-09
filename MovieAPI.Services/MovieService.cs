@@ -7,15 +7,28 @@ using MovieAPI.Core.DomainContracts;
 using MovieAPI.Core.DTOs;
 using MovieAPI.Core.Models;
 using MovieAPI.Core.ServiceResults;
+using MovieAPI.Core.Pagination;
 
 namespace MovieAPI.Services
 {
     public class MovieService(IUnitOfwork unitOfWork) : IMovieService
     {
-        public async Task<IEnumerable<MovieDTO>> GetMoviesAsync(string? genre = null, int? year = null, string? actor = null)
+        public async Task<PagedResult<MovieDTO>> GetMoviesAsync(
+                                                                string? genre = null,
+                                                                int? year = null,
+                                                                string? actor = null,
+                                                                PagingParameters? paging = null)
         {
-            var movies = await unitOfWork.Movies.GetFilteredAsync(genre, year, actor);
-            return movies.Select(DtoMapper.ToMovieDTO).ToList();
+            var moviePage = await unitOfWork.Movies.GetFilteredAsync(
+                genre, year, actor, paging ?? new PagingParameters());
+
+            var movieDtos = moviePage.Items.Select(DtoMapper.ToMovieDTO).ToList();
+
+            return new PagedResult<MovieDTO>(
+                movieDtos,
+                moviePage.TotalItems,
+                moviePage.CurrentPage,
+                moviePage.PageSize);
         }
 
         public async Task<MovieDTO?> GetMovieByIdAsync(int id)

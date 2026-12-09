@@ -34,6 +34,7 @@ namespace MovieAPI.Data.Repositories
         async Task<Actor?> IActorRepository.GetActorWithMoviesAsync(int actorId)
         {
             return await _context.Actor
+                .AsNoTracking()
                 .Include(actor => actor.Person)
                 .Include(actor => actor.Movies)
                 .SingleOrDefaultAsync(actor => actor.Id == actorId);
@@ -42,6 +43,7 @@ namespace MovieAPI.Data.Repositories
         async Task<Actor?> IActorRepository.GetActorAsync(int actorId)
         {
             return await _context.Actor
+                    .AsNoTracking()
                     .Include(actor => actor.Person)
                     .SingleOrDefaultAsync(actor => actor.Id == actorId);
         }
@@ -49,6 +51,7 @@ namespace MovieAPI.Data.Repositories
         async Task<IEnumerable<Actor>> IActorRepository.GetActorsWithoutMoviesAsync()
         {
             return await _context.Actor
+                    .AsNoTracking()
                     .Include(actor => actor.Person)
                     .Where(actor => !actor.Movies.Any())
                     .ToListAsync();
@@ -57,6 +60,7 @@ namespace MovieAPI.Data.Repositories
         async Task<Actor?> IActorRepository.GetActorByPersonIdAsync(int personId)
         {
             return await _context.Actor
+                    .AsNoTracking()
                     .Include(actor => actor.Person)
                     .SingleOrDefaultAsync(actor => actor.Person.Id == personId);
         }
@@ -64,6 +68,7 @@ namespace MovieAPI.Data.Repositories
         async Task<IEnumerable<Actor>> IActorRepository.GetActorsByMovieIdAsync(int movieId)
         {
             return await _context.Actor
+                    .AsNoTracking()
                     .Include(actor => actor.Person)
                     .Where(actor => actor.Movies.Any(m => m.Id == movieId))
                     .ToListAsync();
@@ -72,6 +77,7 @@ namespace MovieAPI.Data.Repositories
         async Task<IEnumerable<Actor>> IActorRepository.GetAllActorsAsync()
         {
             return await _context.Actor
+                    .AsNoTracking()
                     .Include(actor => actor.Person)
                     .ToListAsync();
         }
