@@ -40,7 +40,7 @@ namespace MovieAPI.Data.Migrations
 
                     b.HasIndex("PersonId");
 
-                    b.ToTable("Actor");
+                    b.ToTable("Actor", (string)null);
                 });
 
             modelBuilder.Entity("MovieAPI.Core.Models.Budget", b =>
@@ -61,10 +61,7 @@ namespace MovieAPI.Data.Migrations
 
                     b.HasIndex("CurrencyId");
 
-                    b.ToTable("Budget", t =>
-                        {
-                            t.HasCheckConstraint("CK_Budget_Amount_NonNegative", "[Amount] >= 0");
-                        });
+                    b.ToTable("Budget", (string)null);
                 });
 
             modelBuilder.Entity("MovieAPI.Core.Models.Currencies", b =>
@@ -81,7 +78,7 @@ namespace MovieAPI.Data.Migrations
 
                     b.HasKey("Id");
 
-                    b.ToTable("Currencies");
+                    b.ToTable("Currencies", (string)null);
                 });
 
             modelBuilder.Entity("MovieAPI.Core.Models.Genre", b =>
@@ -98,7 +95,7 @@ namespace MovieAPI.Data.Migrations
 
                     b.HasKey("Id");
 
-                    b.ToTable("Genre");
+                    b.ToTable("Genre", (string)null);
                 });
 
             modelBuilder.Entity("MovieAPI.Core.Models.Languages", b =>
@@ -115,7 +112,7 @@ namespace MovieAPI.Data.Migrations
 
                     b.HasKey("Id");
 
-                    b.ToTable("Languages");
+                    b.ToTable("Languages", (string)null);
                 });
 
             modelBuilder.Entity("MovieAPI.Core.Models.Movie", b =>
@@ -143,7 +140,7 @@ namespace MovieAPI.Data.Migrations
 
                     b.HasIndex("GenreId");
 
-                    b.ToTable("Movie");
+                    b.ToTable("Movie", (string)null);
                 });
 
             modelBuilder.Entity("MovieAPI.Core.Models.MovieDetails", b =>
@@ -176,7 +173,7 @@ namespace MovieAPI.Data.Migrations
                     b.HasIndex("MovieId")
                         .IsUnique();
 
-                    b.ToTable("MovieDetails");
+                    b.ToTable("MovieDetails", (string)null);
                 });
 
             modelBuilder.Entity("MovieAPI.Core.Models.Person", b =>
@@ -200,7 +197,7 @@ namespace MovieAPI.Data.Migrations
 
                     b.HasKey("Id");
 
-                    b.ToTable("Person");
+                    b.ToTable("Person", (string)null);
                 });
 
             modelBuilder.Entity("MovieAPI.Core.Models.Review", b =>
@@ -229,7 +226,7 @@ namespace MovieAPI.Data.Migrations
 
                     b.HasIndex("ReviewerId");
 
-                    b.ToTable("Review");
+                    b.ToTable("Review", (string)null);
                 });
 
             modelBuilder.Entity("MovieActor", b =>
@@ -244,7 +241,7 @@ namespace MovieAPI.Data.Migrations
 
                     b.HasIndex("ActorId");
 
-                    b.ToTable("MovieActor");
+                    b.ToTable("MovieActor", (string)null);
                 });
 
             modelBuilder.Entity("MovieAPI.Core.Models.Actor", b =>
