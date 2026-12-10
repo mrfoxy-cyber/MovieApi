@@ -8,6 +8,7 @@ using MovieAPI.Core.DTOs;
 using MovieAPI.Core.Models;
 using MovieAPI.Core.ServiceResults;
 using MovieAPI.Core.Pagination;
+using System.Reflection;
 
 namespace MovieAPI.Services
 {
@@ -17,10 +18,11 @@ namespace MovieAPI.Services
                                                                 string? genre = null,
                                                                 int? year = null,
                                                                 string? actor = null,
+                                                                string? title = null,
                                                                 PagingParameters? paging = null)
         {
             var moviePage = await unitOfWork.Movies.GetFilteredAsync(
-                genre, year, actor, paging ?? new PagingParameters());
+                genre, year, actor, title, paging ?? new PagingParameters());
 
             var movieDtos = moviePage.Items.Select(DtoMapper.ToMovieDTO).ToList();
 

@@ -36,7 +36,7 @@ namespace MovieAPI.Data.Repositories
             return await _context.Movie.AnyAsync(movie => movie.GenreId == genreId);
         }
 
-        public async Task<PagedResult<Movie>> GetFilteredAsync(string? genre, int? year, string? actor, PagingParameters paging)
+        public async Task<PagedResult<Movie>> GetFilteredAsync(string? genre, int? year, string? actor, string? title, PagingParameters paging)
         {
             IQueryable<Movie> query = _context.Movie.AsNoTracking().Include(movie => movie.Genre);
 
@@ -56,6 +56,12 @@ namespace MovieAPI.Data.Repositories
                 var name = actor.Trim();
                 query = query.Where(movie => movie.Actors.Any(castMember =>
                     castMember.Person.Name + " " + castMember.Person.LastName == name));
+            }
+
+            if (!string.IsNullOrWhiteSpace(title))
+            {
+                var movieTitle = title.Trim();
+                query = query.Where(movie => movie.Title == movieTitle);
             }
 
             return await query.OrderBy(movie => movie.Id)

@@ -14,9 +14,10 @@ public class MoviesV2Controller(IServiceManager services) : ServiceControllerBas
         [FromQuery] PagingParameters paging,
         [FromQuery] string? genre = null,
         [FromQuery] int? year = null,
-        [FromQuery] string? actor = null)
+        [FromQuery] string? actor = null,
+        [FromQuery] string? title = null)
     {
-        var result = await services.Movies.GetMoviesAsync(genre, year, actor, paging);
+        var result = await services.Movies.GetMoviesAsync(genre, year, actor, title, paging);
         return Ok(result);
     }
 

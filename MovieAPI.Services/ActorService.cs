@@ -53,6 +53,14 @@ namespace MovieAPI.Services
                     "The actor is already assigned to this movie.");
             }
 
+            if (movie.CastLimit is int limit && movie.Actors.Count >= limit)
+            {
+                return ServiceResult<bool>.Failure(
+                    ServiceError.Conflict,
+                    $"A movie in the '{movie.Genre.Name}' genre can have at most {limit} actors.");
+            }
+
+
             _unitOfWork.Actors.StageActorAssignmentToMovie(actor, movie);
             await _unitOfWork.SaveChangesAsync();
             return ServiceResult<bool>.Success(true);
