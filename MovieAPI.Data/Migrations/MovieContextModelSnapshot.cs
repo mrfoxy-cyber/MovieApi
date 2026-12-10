@@ -61,7 +61,10 @@ namespace MovieAPI.Data.Migrations
 
                     b.HasIndex("CurrencyId");
 
-                    b.ToTable("Budget");
+                    b.ToTable("Budget", t =>
+                        {
+                            t.HasCheckConstraint("CK_Budget_Amount_NonNegative", "[Amount] >= 0");
+                        });
                 });
 
             modelBuilder.Entity("MovieAPI.Core.Models.Currencies", b =>

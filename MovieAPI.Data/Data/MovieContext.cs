@@ -29,6 +29,9 @@ public class MovieContext(DbContextOptions<MovieContext> options) : DbContext(op
             .Property(budget => budget.Amount)
             .HasColumnType("decimal(18,4)");
 
+        modelBuilder.Entity<Budget>()
+            .ToTable(table => table.HasCheckConstraint("CK_Budget_Amount_NonNegative", "[Amount] >= 0"));
+
         modelBuilder.Entity<Actor>()
             .HasOne(actor => actor.Person)
             .WithMany()

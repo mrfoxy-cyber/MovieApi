@@ -1,13 +1,13 @@
-﻿using System;
-using System.Collections.Generic;
-using System.Text;
-
-using MovieAPI.Contracts.Services;
+﻿using MovieAPI.Contracts.Services;
 using MovieAPI.Core.DomainContracts;
 using MovieAPI.Core.DTOs;
 using MovieAPI.Core.Models;
 using MovieAPI.Core.Pagination;
 using MovieAPI.Core.ServiceResults;
+using System;
+using System.Collections.Generic;
+using System.Net.NetworkInformation;
+using System.Text;
 
 namespace MovieAPI.Services
 {
@@ -43,11 +43,34 @@ namespace MovieAPI.Services
             return new PagedResult<ReviewDTO>(items, page.TotalItems, page.CurrentPage, page.PageSize);
         }
 
+        /// <summary>Creates a review for a movie.</summary>
+        /// <remarks>
+        /// Business rule: A movie can have at most 10 reviews.
+        /// Once it has 10, adding another returns a conflict.
+        /// </remarks>
+        /// 
+        //// <param name="movieId">The ID of the movie to review.</param>
+        /// <param name="request">The review details.</param>
+        //// <returns>A ServiceResult containing the created review or an error.</returns>
+        //// <exception cref="ArgumentNullException">Thrown if the request is null.</exception>
+        //// <exception cref="ArgumentException">Thrown if the movie does not exist or the reviewer does not exist.</exception>
+        //// <exception cref="InvalidOperationException">Thrown if the movie already has 10 reviews.</exception>
+        //// <exception cref="ServiceResultException">Thrown if the service result indicates failure.</exception>
+        //// <exception cref="Exception">Thrown for any other unexpected errors.</exception>
         public async Task<ServiceResult<ReviewDTO>> CreateReviewAsync(int movieId, ReviewCreateDTO request)
         {
             if (!await unitOfWork.Movies.AnyAsync(movieId))
             {
                 return ServiceResult<ReviewDTO>.Failure(ServiceError.NotFound, "The movie does not exist.");
+            }
+
+            var reviews = await unitOfWork.Reviews.GetReviewsAsync(new PagingParameters(), movieId);
+
+            if (reviews.TotalItems >= 10)
+            {
+                return ServiceResult<ReviewDTO>.Failure(
+                    ServiceError.Conflict,
+                    "This movie already has the maximum of 10 reviews.");
             }
 
             var reviewer = await unitOfWork.Persons.GetPersonAsync(request.ReviewerId);
