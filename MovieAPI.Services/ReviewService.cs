@@ -6,16 +6,16 @@ using MovieAPI.Contracts.Services;
 using MovieAPI.Core.DomainContracts;
 using MovieAPI.Core.DTOs;
 using MovieAPI.Core.Models;
+using MovieAPI.Core.Pagination;
 using MovieAPI.Core.ServiceResults;
 
 namespace MovieAPI.Services
 {
     public class ReviewService(IUnitOfwork unitOfWork) : IReviewService
     {
-        public async Task<IEnumerable<ReviewDTO>> GetAllReviewsAsync()
+        public Task<PagedResult<ReviewDTO>> GetAllReviewsAsync(PagingParameters paging)
         {
-            var reviews = await unitOfWork.Reviews.GetAllReviewsAsync();
-            return reviews.Select(DtoMapper.ToReviewDTO).ToList();
+            return GetReviewPageAsync(paging);
         }
 
         public async Task<ReviewDTO?> GetReviewByIdAsync(int id)
@@ -24,16 +24,23 @@ namespace MovieAPI.Services
             return review is null ? null : DtoMapper.ToReviewDTO(review);
         }
 
-        public async Task<ServiceResult<IEnumerable<ReviewDTO>>> GetReviewsByMovieIdAsync(int movieId)
+        public async Task<ServiceResult<PagedResult<ReviewDTO>>> GetReviewsByMovieIdAsync(int movieId, PagingParameters paging)
         {
             if (!await unitOfWork.Movies.AnyAsync(movieId))
             {
-                return ServiceResult<IEnumerable<ReviewDTO>>.Failure(ServiceError.NotFound,
+                return ServiceResult<PagedResult<ReviewDTO>>.Failure(ServiceError.NotFound,
                     "The movie does not exist.");
             }
 
-            var reviews = await unitOfWork.Reviews.GetReviewsByMovieIdAsync(movieId);
-            return ServiceResult<IEnumerable<ReviewDTO>>.Success(reviews.Select(DtoMapper.ToReviewDTO).ToList());
+            var page = await GetReviewPageAsync(paging, movieId);
+            return ServiceResult<PagedResult<ReviewDTO>>.Success(page);
+        }
+
+        private async Task<PagedResult<ReviewDTO>> GetReviewPageAsync(PagingParameters paging, int? movieId = null)
+        {
+            var page = await unitOfWork.Reviews.GetReviewsAsync(paging, movieId);
+            var items = page.Items.Select(DtoMapper.ToReviewDTO).ToList();
+            return new PagedResult<ReviewDTO>(items, page.TotalItems, page.CurrentPage, page.PageSize);
         }
 
         public async Task<ServiceResult<ReviewDTO>> CreateReviewAsync(int movieId, ReviewCreateDTO request)

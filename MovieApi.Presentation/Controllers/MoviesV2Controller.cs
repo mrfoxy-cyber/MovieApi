@@ -42,7 +42,7 @@ public class MoviesV2Controller(IServiceManager services) : ServiceControllerBas
     }
 
     [HttpPost]
-    public async Task<ActionResult<MovieDTO>> CreateMovie(MovieCreateDTO request)
+    public async Task<ActionResult<MovieDTO>> CreateMovie(MovieCreateV2DTO request)
     {
         var result = await services.Movies.CreateMovieAsync(request);
         if (!result.IsSuccess) return ToErrorResult(result);

@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Mvc;
 using MovieAPI.Contracts.Services;
 using MovieAPI.Core.DTOs;
+using MovieAPI.Core.Pagination;
 
 namespace MovieAPI.Presentation.Controllers;
 
@@ -9,9 +10,9 @@ namespace MovieAPI.Presentation.Controllers;
 public class ReviewsV2Controller(IServiceManager services) : ServiceControllerBase
 {
     [HttpGet]
-    public async Task<ActionResult<IEnumerable<ReviewDTO>>> GetAllReviews()
+    public async Task<ActionResult<PagedResult<ReviewDTO>>> GetAllReviews([FromQuery] PagingParameters paging)
     {
-        return Ok(await services.Reviews.GetAllReviewsAsync());
+        return Ok(await services.Reviews.GetAllReviewsAsync(paging));
     }
 
     [HttpGet("{id:int}")]
@@ -23,9 +24,9 @@ public class ReviewsV2Controller(IServiceManager services) : ServiceControllerBa
     }
 
     [HttpGet("/api/v2/movies/{movieId:int}/reviews")]
-    public async Task<ActionResult<IEnumerable<ReviewDTO>>> GetReviews(int movieId)
+    public async Task<ActionResult<PagedResult<ReviewDTO>>> GetReviews(int movieId, [FromQuery] PagingParameters paging)
     {
-        var result = await services.Reviews.GetReviewsByMovieIdAsync(movieId);
+        var result = await services.Reviews.GetReviewsByMovieIdAsync(movieId, paging);
         if (!result.IsSuccess) return ToErrorResult(result);
         return Ok(result.Value);
     }

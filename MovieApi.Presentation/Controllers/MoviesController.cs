@@ -49,7 +49,7 @@ public class MoviesController(MovieContext context) : ControllerBase
             Id = movie.Id,
             Title = movie.Title,
             Year = movie.Year,
-            GenreId = movie.GenreId,
+            Genre = movie.Genre.Name,
             Duration = movie.Duration
         }).ToListAsync();
 
@@ -62,7 +62,9 @@ public class MoviesController(MovieContext context) : ControllerBase
     public async Task<IActionResult> GetMovie(
         int id, [FromQuery] bool withActors = false)
     {
-        var query = context.Movie.AsNoTracking();
+        IQueryable<Movie> query = context.Movie
+            .AsNoTracking()
+            .Include(movie => movie.Genre);
 
         // Load the cast and each actor's name only when requested.
         if (withActors)
@@ -116,7 +118,7 @@ public class MoviesController(MovieContext context) : ControllerBase
                     Id = movie.Id,
                     Title = movie.Title,
                     Year = movie.Year,
-                    GenreId = movie.GenreId,
+                    Genre = movie.Genre.Name,
                     Duration = movie.Duration
                 },
                 Details = movie.Details == null ? null : new MovieDetails
@@ -177,7 +179,8 @@ public class MoviesController(MovieContext context) : ControllerBase
         {
             Title = request.Title,
             Year = request.Year,
-            GenreId = request.GenreId,
+            GenreId = genre.Id,
+            Genre = genre,
             Duration = request.Duration
         };
 
@@ -238,7 +241,7 @@ public class MoviesController(MovieContext context) : ControllerBase
             Id = movie.Id,
             Title = movie.Title,
             Year = movie.Year,
-            GenreId = movie.GenreId,
+            Genre = movie.Genre.Name,
             Duration = movie.Duration
         };
     }

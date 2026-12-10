@@ -23,7 +23,7 @@ namespace MovieAPI.Data.Repositories
 
         async Task<Movie?> IMovieRepository.GetAsync(int id)
         {
-            return await _context.Movie.FindAsync(id);
+            return await _context.Movie.Include(movie => movie.Genre).SingleOrDefaultAsync(movie => movie.Id == id);
         }
 
         async Task<bool> IMovieRepository.AnyAsync(int id)
@@ -38,7 +38,7 @@ namespace MovieAPI.Data.Repositories
 
         public async Task<PagedResult<Movie>> GetFilteredAsync(string? genre, int? year, string? actor, PagingParameters paging)
         {
-            var query = _context.Movie.AsNoTracking();
+            IQueryable<Movie> query = _context.Movie.AsNoTracking().Include(movie => movie.Genre);
 
             if (!string.IsNullOrWhiteSpace(genre))
             {
@@ -66,6 +66,7 @@ namespace MovieAPI.Data.Repositories
         {
             return await _context.Movie
                 .AsNoTracking()
+                .Include(movie => movie.Genre)
                 .Include(movie => movie.Actors)
                 .ThenInclude(actor => actor.Person)
                 .SingleOrDefaultAsync(movie => movie.Id == id);
@@ -76,6 +77,7 @@ namespace MovieAPI.Data.Repositories
             return await _context.Movie
                 .AsNoTracking()
                 .AsSplitQuery()
+                .Include(movie => movie.Genre)
                 .Include(movie => movie.Details)
                     .ThenInclude(details => details!.Language)
                 .Include(movie => movie.Details)

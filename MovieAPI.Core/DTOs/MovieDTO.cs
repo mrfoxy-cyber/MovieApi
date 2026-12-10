@@ -5,7 +5,7 @@
         public int Id { get; set; }
         public required string Title { get; set; }
         public int Year { get; set; }
-        public int GenreId { get; set; }
+        public string Genre { get; set; } = string.Empty;
         public int Duration { get; set; }
 
 

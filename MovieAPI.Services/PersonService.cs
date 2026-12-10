@@ -2,15 +2,18 @@ using MovieAPI.Contracts.Services;
 using MovieAPI.Core.DTOs;
 using MovieAPI.Core.Models;
 using MovieAPI.Core.DomainContracts;
+using MovieAPI.Core.Pagination;
 
 namespace MovieAPI.Services;
 
 public class PersonService(IUnitOfwork unitOfWork) : IPersonService
 {
-    public async Task<IEnumerable<PersonDTO>> GetAllPersonsAsync()
+    public async Task<PagedResult<PersonDTO>> GetAllPersonsAsync(PagingParameters paging)
     {
-        var persons = await unitOfWork.Persons.GetAllPersonsAsync();
-        return persons.Select(DtoMapper.ToPersonDTO).ToList();
+        var personPage = await unitOfWork.Persons.GetAllPersonsAsync(paging);
+        var items = personPage.Items.Select(DtoMapper.ToPersonDTO).ToList();
+        return new PagedResult<PersonDTO>(
+            items, personPage.TotalItems, personPage.CurrentPage, personPage.PageSize);
     }
 
     public async Task<PersonDTO?> GetPersonByIdAsync(int id)

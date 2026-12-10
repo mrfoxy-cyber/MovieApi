@@ -1,6 +1,8 @@
 ﻿using Microsoft.EntityFrameworkCore;
 using MovieAPI.Core.DomainContracts;
 using MovieAPI.Core.Models;
+using MovieAPI.Core.Pagination;
+using MovieAPI.Data.Extensions;
 
 namespace MovieAPI.Data.Repositories
 {
@@ -17,12 +19,17 @@ namespace MovieAPI.Data.Repositories
             _context.Review.Add(review);
         }
 
-        async Task<IEnumerable<Review>> IReviewRepository.GetAllReviewsAsync()
+        public Task<PagedResult<Review>> GetReviewsAsync(PagingParameters paging, int? movieId = null)
         {
-            return await _context.Review
-                            .AsNoTracking()
-                            .Include(review => review.Reviewer)
-                            .ToListAsync();
+            var reviews = _context.Review.AsNoTracking();
+            if (movieId.HasValue)
+            {
+                reviews = reviews.Where(review => review.MovieId == movieId.Value);
+            }
+
+            return reviews.Include(review => review.Reviewer)
+                .OrderBy(review => review.Id)
+                .ToPagedResultAsync(paging);
         }
 
         async Task<Review?> IReviewRepository.GetReviewAsync(int reviewId)
@@ -30,16 +37,6 @@ namespace MovieAPI.Data.Repositories
             return await _context.Review
                             .Include(review => review.Reviewer)
                             .SingleOrDefaultAsync(review => review.Id == reviewId);
-        }
-
-        async Task<IEnumerable<Review>> IReviewRepository.GetReviewsByMovieIdAsync(int movieId)
-        {
-            return await _context.Review
-                            .AsNoTracking()
-                            .Include(review => review.Reviewer)
-                            .Where(review => review.MovieId == movieId)
-                            .OrderBy(review => review.Id)
-                            .ToListAsync();
         }
 
         void IReviewRepository.MarkReviewForDeletion(Review review)

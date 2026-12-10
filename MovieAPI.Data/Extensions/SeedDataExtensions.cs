@@ -116,6 +116,21 @@ namespace MovieAPI.Data.Extensions
             var scienceFiction = new Genre { Name = "Science fiction" };
             var drama = new Genre { Name = "Drama" };
             var mystery = new Genre { Name = "Mystery" };
+            Genre[] genres =
+            [
+                new Genre { Name = "Action" },
+                new Genre { Name = "Adventure" },
+                new Genre { Name = "Animation" },
+                new Genre { Name = "Comedy" },
+                new Genre { Name = "Documentary" },
+                drama,
+                new Genre { Name = "Fantasy" },
+                new Genre { Name = "Horror" },
+                mystery,
+                new Genre { Name = "Romance" },
+                scienceFiction,
+                new Genre { Name = "Thriller" }
+            ];
 
             var lostInTimeDetails = new MovieDetails
             {
@@ -199,18 +214,22 @@ namespace MovieAPI.Data.Extensions
                 }
             ];
 
-            if (context.Movie.Any()
-                    || context.Set<Person>().Any()
-                    || context.Set<Genre>().Any()
-                    || context.Set<Languages>().Any()
-                    || context.Set<Currencies>().Any())
+            using var transaction = context.Database.BeginTransaction(System.Data.IsolationLevel.Serializable);
+            var existingGenreNames = context.Genre.Select(genre => genre.Name)
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+            if (existingGenreNames.Count == 0
+                    && !context.Movie.Any()
+                    && !context.Set<Person>().Any()
+                    && !context.Set<Languages>().Any()
+                    && !context.Set<Currencies>().Any())
             {
-                return;
+                context.Movie.AddRange(movies);
             }
 
-            context.Movie.AddRange(movies);
-
+            context.Genre.AddRange(genres.Where(genre => !existingGenreNames.Contains(genre.Name)));
             context.SaveChanges();
+            transaction.Commit();
         
         }
     }

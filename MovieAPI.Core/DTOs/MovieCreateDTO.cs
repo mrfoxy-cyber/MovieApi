@@ -13,6 +13,8 @@
         [Range(1, int.MaxValue)]
         public int GenreId { get; set; }
 
+        public string? Genre { get; set; }
+
         [Range(1, int.MaxValue)]
         public int Duration { get; set; }
     }

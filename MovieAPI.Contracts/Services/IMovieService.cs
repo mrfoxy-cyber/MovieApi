@@ -14,7 +14,7 @@ namespace MovieAPI.Contracts.Services
         Task<MovieDTO?> GetMovieByIdAsync(int id);
         Task<MovieWithActorsDTO?> GetMovieWithActorsAsync(int id);
         Task<MovieDetailDTO?> GetMovieDetailsAsync(int id);
-        Task<ServiceResult<MovieDTO>> CreateMovieAsync(MovieCreateDTO request);
+        Task<ServiceResult<MovieDTO>> CreateMovieAsync(MovieCreateV2DTO request);
         Task<ServiceResult<MovieDTO>> UpdateMovieAsync(int id, MovieUpdateDTO request);
         Task<bool> DeleteMovieAsync(int id);
     }

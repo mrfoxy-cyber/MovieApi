@@ -28,7 +28,7 @@ internal static class DtoMapper
         Id = movie.Id,
         Title = movie.Title,
         Year = movie.Year,
-        GenreId = movie.GenreId,
+        Genre = movie.Genre.Name,
         Duration = movie.Duration
     };
 
