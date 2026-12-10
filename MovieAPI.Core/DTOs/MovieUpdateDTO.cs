@@ -4,8 +4,8 @@
 
     public class MovieUpdateDTO
     {
-        [Required]
-        public required string Title { get; set; }
+        [Required(ErrorMessage = "Please enter a movie title.")]
+        public string Title { get; set; } = string.Empty;
 
         [Range(1, 9999)]
         public int Year { get; set; }

@@ -61,9 +61,14 @@ namespace MovieAPI.Services
             };
         }
 
+        /// <summary>Creates a movie.</summary>
+        /// <remarks>
+        /// Business rule: Movie titles must be unique. If a movie already has the
+        /// requested title, return a conflict without saving the new movie.
+        /// </remarks>
         public async Task<ServiceResult<MovieDTO>> CreateMovieAsync(MovieCreateV2DTO request)
         {
-
+            var title = request.Title.Trim();
             var genreName = request.Genre?.Trim();
 
             // Determine the genre based on the provided GenreId or Genre name
@@ -98,9 +103,17 @@ namespace MovieAPI.Services
                         nameof(request.Genre));
             }
 
+            if (await ConflictsWithExistingMovieAsync(title))
+            {
+                return ServiceResult<MovieDTO>.Failure(
+                    ServiceError.Conflict,
+                    $"A movie with the title '{title}' already exists.",
+                    nameof(request.Title));
+            }
+
             var movie = new Movie
             {
-                Title = request.Title,
+                Title = title,
                 Year = request.Year,
                 GenreId = genre.Id,
                 Genre = genre,
@@ -112,8 +125,14 @@ namespace MovieAPI.Services
             return ServiceResult<MovieDTO>.Success(DtoMapper.ToMovieDTO(movie));
         }
 
+        /// <summary>Updates an existing movie.</summary>
+        /// <remarks>
+        /// Business rule: A movie may keep its current title. If another movie
+        /// already has the requested title, return a conflict and leave the movie unchanged.
+        /// </remarks>
         public async Task<ServiceResult<MovieDTO>> UpdateMovieAsync(int id, MovieUpdateDTO request)
         {
+            var title = request.Title.Trim();
             var movie = await unitOfWork.Movies.GetAsync(id);
             if (movie is null)
             {
@@ -127,7 +146,15 @@ namespace MovieAPI.Services
                     "The genre does not exist.", nameof(request.GenreId));
             }
 
-            movie.Title = request.Title;
+            if (await ConflictsWithExistingMovieAsync(title, currentMovieId: id))
+            {
+                return ServiceResult<MovieDTO>.Failure(
+                    ServiceError.Conflict,
+                    $"A movie with the title '{title}' already exists.",
+                    nameof(request.Title));
+            }
+
+            movie.Title = title;
             movie.Year = request.Year;
             movie.GenreId = genre.Id;
             movie.Genre = genre;
@@ -145,6 +172,19 @@ namespace MovieAPI.Services
             unitOfWork.Movies.MarkMovieForDeletion(movie);
             await unitOfWork.SaveChangesAsync();
             return true;
+        }
+
+        /// <summary>Checks whether another movie already uses the requested title.</summary>
+        private async Task<bool> ConflictsWithExistingMovieAsync(string title, int? currentMovieId = null)
+        {
+            var matches = await unitOfWork.Movies.GetFilteredAsync(
+                genre: null,
+                year: null,
+                actor: null,
+                title: title,
+                paging: new PagingParameters { PageSize = 2 });
+
+            return matches.Items.Any(movie => movie.Id != currentMovieId);
         }
     }
 }

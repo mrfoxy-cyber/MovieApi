@@ -208,7 +208,7 @@ public class MoviesController(MovieContext context) : ControllerBase
             return ValidationProblem(ModelState);
         }
 
-        movie.Title = request.Title;
+        movie.Title = request.Title.Trim();
         movie.Year = request.Year;
         movie.GenreId = request.GenreId;
         movie.Duration = request.Duration;
