@@ -28,7 +28,7 @@ namespace MovieAPI
 
             // Add services to the container.
 
-            builder.Services.AddControllers();
+            builder.Services.AddControllers(options => options.ReturnHttpNotAcceptable = true);
             // Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
             builder.Services.AddOpenApi();
 
@@ -42,6 +42,18 @@ namespace MovieAPI
             }
 
             app.UseHttpsRedirection();
+
+            app.UseStatusCodePages(async context =>
+            {
+                if (context.HttpContext.Response.StatusCode == StatusCodes.Status406NotAcceptable)
+                {
+                    await Results.Problem(
+                        statusCode: StatusCodes.Status406NotAcceptable,
+                        title: "Not Acceptable",
+                        detail: "The requested response format is unavailable. Use Accept: application/json.")
+                        .ExecuteAsync(context.HttpContext);
+                }
+            });
 
             app.UseAuthorization();
 
