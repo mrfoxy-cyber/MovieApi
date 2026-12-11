@@ -7,16 +7,16 @@ using MovieAPI.Core.DTOs;
 using MovieAPI.Core.Models;
 using MovieAPI.Data;
 using MovieAPI.Data.Repositories;
+using MovieAPI.Contracts.Services;
+using MovieAPI.Core.ServiceResults;
 
 namespace MovieAPI.Controllers
 {
     [Route("api/[controller]")]
     [ApiController]
-    public class ActorsController(MovieContext context): ControllerBase
+    public class ActorsController(MovieContext context, IActorService actorService): ControllerBase
     {
-        // Both repositories share the injected context. Unit of Work will group them later.
         private readonly IActorRepository _actorRepository = new ActorRepository(context);
-        private readonly IMovieRepository _movieRepository = new MovieRepository(context);
 
         // GET /api/actors
 
@@ -121,29 +121,9 @@ namespace MovieAPI.Controllers
         [HttpPost("/api/movies/{movieId:int}/actors/{actorId:int}")]
         public async Task<IActionResult> AddActorToMovie(int movieId, int actorId)
         {
-            var movie = await _movieRepository.GetAsync(movieId);
-
-            if (movie is null)
-            {
-                return NotFound();
-            }
-
-            var actor = await _actorRepository.GetActorWithMoviesAsync(actorId);
-
-            if (actor is null)
-            {
-                return NotFound();
-            }
-
-            if (actor.Movies.Any(assignedMovie => assignedMovie.Id == movieId))
-            {
-                return NoContent();
-            }
-
-            _actorRepository.StageActorAssignmentToMovie(actor, movie);
-            await context.SaveChangesAsync();
-
-            return NoContent();
+            var result = await actorService.AddActorToMovieAsync(movieId, actorId, allowExistingAssignment: true);
+            if (result.IsSuccess) return NoContent();
+            return result.Error == ServiceError.NotFound ? NotFound() : Conflict(result.Message);
         }
     }    
 }

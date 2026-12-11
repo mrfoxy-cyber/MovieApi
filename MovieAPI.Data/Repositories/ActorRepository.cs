@@ -36,7 +36,6 @@ namespace MovieAPI.Data.Repositories
         async Task<Actor?> IActorRepository.GetActorWithMoviesAsync(int actorId)
         {
             return await _context.Actor
-                .AsNoTracking()
                 .Include(actor => actor.Person)
                 .Include(actor => actor.Movies)
                 .SingleOrDefaultAsync(actor => actor.Id == actorId);
@@ -45,7 +44,6 @@ namespace MovieAPI.Data.Repositories
         async Task<Actor?> IActorRepository.GetActorAsync(int actorId)
         {
             return await _context.Actor
-                    .AsNoTracking()
                     .Include(actor => actor.Person)
                     .SingleOrDefaultAsync(actor => actor.Id == actorId);
         }

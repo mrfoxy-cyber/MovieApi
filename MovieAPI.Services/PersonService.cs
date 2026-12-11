@@ -22,15 +22,16 @@ public class PersonService(IUnitOfwork unitOfWork) : IPersonService
         return person is null ? null : DtoMapper.ToPersonDTO(person);
     }
 
-    public async Task<PersonDTO?> UpdatePersonAsync(int id, PersonUpdateDTO request)
-    {
-        var person = await unitOfWork.Persons.GetPersonAsync(id);
-        if (person is null) return null;
+    public Task<PersonDTO?> UpdatePersonAsync(int id, PersonUpdateDTO request)
+        => unitOfWork.ExecuteInTransactionAsync<PersonDTO?>(async () =>
+        {
+            var person = await unitOfWork.Persons.GetPersonAsync(id);
+            if (person is null) return null;
 
-        UpdatePersonInMemory(person, request);
-        await unitOfWork.SaveChangesAsync();
-        return DtoMapper.ToPersonDTO(person);
-    }
+            UpdatePersonInMemory(person, request);
+            await unitOfWork.SaveChangesAsync();
+            return DtoMapper.ToPersonDTO(person);
+        });
 
     public void UpdatePersonInMemory(Person person, PersonUpdateDTO request)
     {

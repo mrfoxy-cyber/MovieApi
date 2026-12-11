@@ -7,6 +7,7 @@ namespace MovieAPI.Core.DomainContracts
     {
         Task<IEnumerable<Movie>> GetAllAsync();
         Task<Movie?> GetAsync(int id);
+        Task<Movie?> GetForCastAssignmentAsync(int id);
         Task<bool> AnyAsync(int id);
         Task<bool> AnyByGenreAsync(int genreId);
         Task<PagedResult<Movie>> GetFilteredAsync(string? genre, int? year, string? actor,string? title, PagingParameters paging);

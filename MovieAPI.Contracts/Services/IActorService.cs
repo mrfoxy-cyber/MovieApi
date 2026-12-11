@@ -22,7 +22,7 @@ namespace MovieAPI.Contracts.Services
         
         Task <PagedResult<ActorDTO>> GetActorsByBirthYearAsync(int birthYear, PagingParameters paging);
         
-        Task<ServiceResult<bool>> AddActorToMovieAsync(int movieId, int actorId);
+        Task<ServiceResult<bool>> AddActorToMovieAsync(int movieId, int actorId, bool allowExistingAssignment = false);
 
 
     }

@@ -57,51 +57,53 @@ namespace MovieAPI.Services
         //// <exception cref="InvalidOperationException">Thrown if the movie already has 10 reviews.</exception>
         //// <exception cref="ServiceResultException">Thrown if the service result indicates failure.</exception>
         //// <exception cref="Exception">Thrown for any other unexpected errors.</exception>
-        public async Task<ServiceResult<ReviewDTO>> CreateReviewAsync(int movieId, ReviewCreateDTO request)
-        {
-            if (!await unitOfWork.Movies.AnyAsync(movieId))
+        public Task<ServiceResult<ReviewDTO>> CreateReviewAsync(int movieId, ReviewCreateDTO request)
+            => unitOfWork.ExecuteInTransactionAsync(async () =>
             {
-                return ServiceResult<ReviewDTO>.Failure(ServiceError.NotFound, "The movie does not exist.");
-            }
+                if (!await unitOfWork.Movies.AnyAsync(movieId))
+                {
+                    return ServiceResult<ReviewDTO>.Failure(ServiceError.NotFound, "The movie does not exist.");
+                }
 
-            var reviews = await unitOfWork.Reviews.GetReviewsAsync(new PagingParameters(), movieId);
+                var reviews = await unitOfWork.Reviews.GetReviewsAsync(new PagingParameters(), movieId);
 
-            if (reviews.TotalItems >= 10)
+                if (reviews.TotalItems >= 10)
+                {
+                    return ServiceResult<ReviewDTO>.Failure(
+                        ServiceError.Conflict,
+                        "This movie already has the maximum of 10 reviews.");
+                }
+
+                var reviewer = await unitOfWork.Persons.GetPersonAsync(request.ReviewerId);
+                if (reviewer is null)
+                {
+                    return ServiceResult<ReviewDTO>.Failure(ServiceError.Validation,
+                        "The reviewer does not exist.", nameof(request.ReviewerId));
+                }
+
+                var review = new Review
+                {
+                    MovieId = movieId,
+                    ReviewerId = reviewer.Id,
+                    Reviewer = reviewer,
+                    Comment = request.Comment,
+                    Rating = (Rating)request.Rating
+                };
+
+                unitOfWork.Reviews.StageReviewAddition(review);
+                await unitOfWork.SaveChangesAsync();
+                return ServiceResult<ReviewDTO>.Success(DtoMapper.ToReviewDTO(review));
+            });
+
+        public Task<bool> DeleteReviewAsync(int id)
+            => unitOfWork.ExecuteInTransactionAsync(async () =>
             {
-                return ServiceResult<ReviewDTO>.Failure(
-                    ServiceError.Conflict,
-                    "This movie already has the maximum of 10 reviews.");
-            }
+                var review = await unitOfWork.Reviews.GetReviewAsync(id);
+                if (review is null) return false;
 
-            var reviewer = await unitOfWork.Persons.GetPersonAsync(request.ReviewerId);
-            if (reviewer is null)
-            {
-                return ServiceResult<ReviewDTO>.Failure(ServiceError.Validation,
-                    "The reviewer does not exist.", nameof(request.ReviewerId));
-            }
-
-            var review = new Review
-            {
-                MovieId = movieId,
-                ReviewerId = reviewer.Id,
-                Reviewer = reviewer,
-                Comment = request.Comment,
-                Rating = (Rating)request.Rating
-            };
-
-            unitOfWork.Reviews.StageReviewAddition(review);
-            await unitOfWork.SaveChangesAsync();
-            return ServiceResult<ReviewDTO>.Success(DtoMapper.ToReviewDTO(review));
-        }
-
-        public async Task<bool> DeleteReviewAsync(int id)
-        {
-            var review = await unitOfWork.Reviews.GetReviewAsync(id);
-            if (review is null) return false;
-
-            unitOfWork.Reviews.MarkReviewForDeletion(review);
-            await unitOfWork.SaveChangesAsync();
-            return true;
-        }
+                unitOfWork.Reviews.MarkReviewForDeletion(review);
+                await unitOfWork.SaveChangesAsync();
+                return true;
+            });
     }
 }

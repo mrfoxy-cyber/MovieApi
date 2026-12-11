@@ -26,6 +26,17 @@ namespace MovieAPI.Data.Repositories
             return await _context.Movie.Include(movie => movie.Genre).SingleOrDefaultAsync(movie => movie.Id == id);
         }
 
+        public async Task<Movie?> GetForCastAssignmentAsync(int id)
+        {
+            // Hold the movie lock until assignment commits so two requests cannot take the last place.
+            return await _context.Movie
+                .FromSql($"SELECT * FROM [Movie] WITH (UPDLOCK) WHERE [Id] = {id}")
+                .AsSplitQuery()
+                .Include(movie => movie.Genre)
+                .Include(movie => movie.Actors)
+                .SingleOrDefaultAsync();
+        }
+
         async Task<bool> IMovieRepository.AnyAsync(int id)
         {
             return await _context.Movie.AnyAsync(m => m.Id == id);
