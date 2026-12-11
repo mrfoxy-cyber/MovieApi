@@ -40,7 +40,7 @@ namespace MovieAPI.Data.Migrations
 
                     b.HasIndex("PersonId");
 
-                    b.ToTable("Actor", (string)null);
+                    b.ToTable("Actor");
                 });
 
             modelBuilder.Entity("MovieAPI.Core.Models.Budget", b =>
@@ -61,7 +61,7 @@ namespace MovieAPI.Data.Migrations
 
                     b.HasIndex("CurrencyId");
 
-                    b.ToTable("Budget", (string)null);
+                    b.ToTable("Budget");
                 });
 
             modelBuilder.Entity("MovieAPI.Core.Models.Currencies", b =>
@@ -78,7 +78,7 @@ namespace MovieAPI.Data.Migrations
 
                     b.HasKey("Id");
 
-                    b.ToTable("Currencies", (string)null);
+                    b.ToTable("Currencies");
                 });
 
             modelBuilder.Entity("MovieAPI.Core.Models.Genre", b =>
@@ -95,7 +95,7 @@ namespace MovieAPI.Data.Migrations
 
                     b.HasKey("Id");
 
-                    b.ToTable("Genre", (string)null);
+                    b.ToTable("Genre");
                 });
 
             modelBuilder.Entity("MovieAPI.Core.Models.Languages", b =>
@@ -112,7 +112,7 @@ namespace MovieAPI.Data.Migrations
 
                     b.HasKey("Id");
 
-                    b.ToTable("Languages", (string)null);
+                    b.ToTable("Languages");
                 });
 
             modelBuilder.Entity("MovieAPI.Core.Models.Movie", b =>
@@ -140,7 +140,7 @@ namespace MovieAPI.Data.Migrations
 
                     b.HasIndex("GenreId");
 
-                    b.ToTable("Movie", (string)null);
+                    b.ToTable("Movie");
                 });
 
             modelBuilder.Entity("MovieAPI.Core.Models.MovieDetails", b =>
@@ -166,14 +166,15 @@ namespace MovieAPI.Data.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("BudgetId");
+                    b.HasIndex("BudgetId")
+                        .IsUnique();
 
                     b.HasIndex("LanguageId");
 
                     b.HasIndex("MovieId")
                         .IsUnique();
 
-                    b.ToTable("MovieDetails", (string)null);
+                    b.ToTable("MovieDetails");
                 });
 
             modelBuilder.Entity("MovieAPI.Core.Models.Person", b =>
@@ -197,7 +198,7 @@ namespace MovieAPI.Data.Migrations
 
                     b.HasKey("Id");
 
-                    b.ToTable("Person", (string)null);
+                    b.ToTable("Person");
                 });
 
             modelBuilder.Entity("MovieAPI.Core.Models.Review", b =>
@@ -226,7 +227,7 @@ namespace MovieAPI.Data.Migrations
 
                     b.HasIndex("ReviewerId");
 
-                    b.ToTable("Review", (string)null);
+                    b.ToTable("Review");
                 });
 
             modelBuilder.Entity("MovieActor", b =>
@@ -241,7 +242,7 @@ namespace MovieAPI.Data.Migrations
 
                     b.HasIndex("ActorId");
 
-                    b.ToTable("MovieActor", (string)null);
+                    b.ToTable("MovieActor");
                 });
 
             modelBuilder.Entity("MovieAPI.Core.Models.Actor", b =>
@@ -280,8 +281,8 @@ namespace MovieAPI.Data.Migrations
             modelBuilder.Entity("MovieAPI.Core.Models.MovieDetails", b =>
                 {
                     b.HasOne("MovieAPI.Core.Models.Budget", "Budget")
-                        .WithMany()
-                        .HasForeignKey("BudgetId")
+                        .WithOne()
+                        .HasForeignKey("MovieAPI.Core.Models.MovieDetails", "BudgetId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 

@@ -107,6 +107,20 @@ namespace MovieAPI.Data.Repositories
                 .SingleOrDefaultAsync(movie => movie.Id == id);
         }
 
+        public Task<Movie?> GetForPatchAsync(int id) => _context.Movie
+            .AsSplitQuery()
+            .Include(movie => movie.Genre)
+            .Include(movie => movie.Actors)
+            .Include(movie => movie.Details).ThenInclude(details => details!.Language)
+            .Include(movie => movie.Details).ThenInclude(details => details!.Budget).ThenInclude(budget => budget.Currency)
+            .SingleOrDefaultAsync(movie => movie.Id == id);
+
+        public Task<Languages?> GetLanguageAsync(int id) =>
+            _context.Set<Languages>().SingleOrDefaultAsync(language => language.Id == id);
+
+        public Task<Currencies?> GetCurrencyAsync(int id) =>
+            _context.Set<Currencies>().SingleOrDefaultAsync(currency => currency.Id == id);
+
         void IMovieRepository.StageMovieAddition(Movie movie)
         {
             _context.Movie.Add(movie);

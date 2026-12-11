@@ -2,6 +2,7 @@ using MovieAPI.Contracts.Services;
 using MovieAPI.Core.DomainContracts;
 using MovieAPI.Core.DTOs;
 using MovieAPI.Core.Models;
+using MovieAPI.Core.Pagination;
 using MovieAPI.Core.ServiceResults;
 using MovieAPI.Services;
 using Xunit;
@@ -19,7 +20,7 @@ public class ServiceBehaviorTests
         };
 
         var result = await new MovieService(work).CreateMovieAsync(
-            new MovieCreateDTO { Title = "Example", Year = 2020, GenreId = 99, Duration = 120 });
+            new MovieCreateV2DTO { Title = "Example", Year = 2020, GenreId = 99, Duration = 120 });
 
         Assert.Equal(ServiceError.Validation, result.Error);
         Assert.Equal("GenreId", result.Field);
@@ -57,6 +58,8 @@ public class ServiceBehaviorTests
                 Task.FromResult<Genre?>(new Genre { Id = 1, Name = "Drama" })),
             Movies = RepositoryStub.For<IMovieRepository>((name, args) =>
             {
+                if (name == nameof(IMovieRepository.GetFilteredAsync))
+                    return Task.FromResult(new PagedResult<Movie>([], 0, 1, 2));
                 Assert.Equal(nameof(IMovieRepository.StageMovieAddition), name);
                 staged = (Movie)args![0]!;
                 return null;
@@ -70,7 +73,7 @@ public class ServiceBehaviorTests
         };
 
         var operation = new MovieService(work).CreateMovieAsync(
-            new MovieCreateDTO { Title = "Example", Year = 2020, GenreId = 1, Duration = 120 });
+            new MovieCreateV2DTO { Title = "Example", Year = 2020, GenreId = 1, Duration = 120 });
 
         Assert.False(operation.IsCompleted);
         Assert.Equal(1, work.SaveCalls);
@@ -88,13 +91,18 @@ public class ServiceBehaviorTests
         {
             Genres = RepositoryStub.For<IGenreRepository>((_, _) =>
                 Task.FromResult<Genre?>(new Genre { Id = 1, Name = "Drama" })),
-            Movies = RepositoryStub.For<IMovieRepository>((_, _) => null),
+            Movies = RepositoryStub.For<IMovieRepository>((name, _) => name switch
+            {
+                nameof(IMovieRepository.GetFilteredAsync) => Task.FromResult(new PagedResult<Movie>([], 0, 1, 2)),
+                nameof(IMovieRepository.StageMovieAddition) => null,
+                _ => throw new InvalidOperationException(name)
+            }),
             Save = () => Task.FromException<int>(failure)
         };
 
         var thrown = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             new MovieService(work).CreateMovieAsync(
-                new MovieCreateDTO { Title = "Example", GenreId = 1, Year = 2020, Duration = 120 }));
+                new MovieCreateV2DTO { Title = "Example", GenreId = 1, Year = 2020, Duration = 120 }));
 
         Assert.Same(failure, thrown);
         Assert.Equal(1, work.SaveCalls);
@@ -109,12 +117,12 @@ public class ServiceBehaviorTests
         {
             Movies = RepositoryStub.For<IMovieRepository>((_, _) => Task.FromResult(movieExists)),
             Reviews = RepositoryStub.For<IReviewRepository>((_, _) =>
-                Task.FromResult<IEnumerable<Review>>([]))
+                Task.FromResult(new PagedResult<Review>([], 0, 1, 10)))
         };
 
-        var result = await new ReviewService(work).GetReviewsByMovieIdAsync(7);
+        var result = await new ReviewService(work).GetReviewsByMovieIdAsync(7, new PagingParameters());
 
-        if (movieExists) Assert.Empty(result.Value!);
+        if (movieExists) Assert.Empty(result.Value!.Items);
         else Assert.Equal(ServiceError.NotFound, result.Error);
         Assert.Equal(movieExists, result.IsSuccess);
         Assert.Equal(0, work.SaveCalls);
@@ -126,6 +134,7 @@ public class ServiceBehaviorTests
         var work = new TestUnitOfWork
         {
             Movies = RepositoryStub.For<IMovieRepository>((_, _) => Task.FromResult(true)),
+            Reviews = RepositoryStub.For<IReviewRepository>((_, _) => Task.FromResult(new PagedResult<Review>([], 0, 1, 10))),
             Persons = RepositoryStub.For<IPersonRepository>((_, _) => Task.FromResult<Person?>(null))
         };
 

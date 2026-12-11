@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.JsonPatch.SystemTextJson;
 using Microsoft.AspNetCore.Mvc;
 using MovieAPI.Contracts.Services;
 using MovieAPI.Core.DTOs;
@@ -56,6 +57,21 @@ public class MoviesV2Controller(IServiceManager services) : ServiceControllerBas
     {
         var result = await services.Movies.UpdateMovieAsync(id, request);
         return result.IsSuccess ? NoContent() : ToErrorResult(result);
+    }
+
+    [HttpPatch("{id:int}")]
+    [Consumes("application/json-patch+json")]
+    public async Task<IActionResult> PatchMovie(int id, [FromBody] JsonPatchDocument<MoviePatchDTO> patchDocument)
+    {
+        var result = await services.Movies.PatchMovieAsync(id, patchDocument);
+        if (!result.IsSuccess) return ToErrorResult(result);
+
+        return Ok(new
+        {
+            Message = patchDocument.Operations.Count == 0 ? "No changes requested." : "Movie updated.",
+            PatchedFields = patchDocument.Operations.Select(operation => operation.path).Distinct(StringComparer.OrdinalIgnoreCase),
+            Movie = result.Value
+        });
     }
 
     [HttpDelete("{id:int}")]

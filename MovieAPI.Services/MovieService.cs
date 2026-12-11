@@ -8,7 +8,8 @@ using MovieAPI.Core.DTOs;
 using MovieAPI.Core.Models;
 using MovieAPI.Core.ServiceResults;
 using MovieAPI.Core.Pagination;
-using System.Reflection;
+using System.ComponentModel.DataAnnotations;
+using Microsoft.AspNetCore.JsonPatch.SystemTextJson;
 
 namespace MovieAPI.Services
 {
@@ -165,6 +166,109 @@ namespace MovieAPI.Services
                 await unitOfWork.SaveChangesAsync();
                 return ServiceResult<MovieDTO>.Success(DtoMapper.ToMovieDTO(movie));
             });
+
+        public Task<ServiceResult<MovieDTO>> PatchMovieAsync(int id, JsonPatchDocument<MoviePatchDTO> patchDocument)
+            => unitOfWork.ExecuteInTransactionAsync(async () =>
+            {
+                var movie = await unitOfWork.Movies.GetForPatchAsync(id);
+                if (movie is null)
+                    return ServiceResult<MovieDTO>.Failure(ServiceError.NotFound, "The movie does not exist.");
+
+                var target = new MoviePatchDTO
+                {
+                    Movie = new MovieUpdateDTO
+                    {
+                        Title = movie.Title, Year = movie.Year, GenreId = movie.GenreId, Duration = movie.Duration
+                    },
+                    Details = new MovieDetailsPatchFields
+                    {
+                        Synopsis = movie.Details?.Synopsis, LanguageId = movie.Details?.LanguageId,
+                        BudgetAmount = movie.Details?.Budget.Amount, CurrencyId = movie.Details?.Budget.CurrencyId
+                    }
+                };
+
+                foreach (var operation in patchDocument.Operations)
+                {
+                    if (operation.op != "replace" || operation.path is null ||
+                        operation.path.Count(character => character == '/') != 2)
+                        return InvalidPatch("Use replace with an individual movie or details field.");
+                }
+
+                string? patchError = null;
+                patchDocument.ApplyTo(target, error => patchError = error.ErrorMessage);
+                if (patchError is not null)
+                    return InvalidPatch(patchError);
+
+                var fields = target.Movie;
+                var errors = new List<ValidationResult>();
+                if (!Validator.TryValidateObject(fields, new ValidationContext(fields), errors, true))
+                    return InvalidPatch(errors[0].ErrorMessage!, errors[0].MemberNames.FirstOrDefault());
+
+                var title = fields.Title.Trim();
+                if (title != movie.Title && await ConflictsWithExistingMovieAsync(title, id))
+                    return ServiceResult<MovieDTO>.Failure(ServiceError.Conflict, $"A movie with the title '{title}' already exists.", "Title");
+
+                var genre = fields.GenreId == movie.GenreId ? movie.Genre : await unitOfWork.Genres.GetGenreAsync(fields.GenreId);
+                if (genre is null)
+                    return InvalidPatch("The genre does not exist.", "GenreId");
+
+                var proposedMovie = new Movie { Title = title, Genre = genre };
+                if (proposedMovie.CastLimit is int limit && movie.Actors.Count > limit)
+                    return InvalidPatch($"A {genre.Name} movie can have at most {limit} actors.", "GenreId");
+
+                var changesDetails = patchDocument.Operations.Any(op =>
+                    op.path.StartsWith("/details/", StringComparison.OrdinalIgnoreCase));
+                if (changesDetails || movie.Details is not null && genre.Id != movie.GenreId)
+                {
+                    var error = await UpdatePatchedDetailsAsync(movie, proposedMovie, target.Details);
+                    if (error is not null) return error;
+                }
+
+                movie.Title = title;
+                movie.Year = fields.Year;
+                movie.Duration = fields.Duration;
+                movie.Genre = genre;
+                movie.GenreId = genre.Id;
+                await unitOfWork.SaveChangesAsync();
+                return ServiceResult<MovieDTO>.Success(DtoMapper.ToMovieDTO(movie));
+            });
+
+        private static ServiceResult<MovieDTO> InvalidPatch(string message, string? field = null) =>
+            ServiceResult<MovieDTO>.Failure(ServiceError.Validation, message, field);
+
+        private async Task<ServiceResult<MovieDTO>?> UpdatePatchedDetailsAsync(
+            Movie movie, Movie proposedMovie, MovieDetailsPatchFields fields)
+        {
+            if (string.IsNullOrWhiteSpace(fields.Synopsis) || fields.LanguageId is not int languageId ||
+                fields.BudgetAmount is not decimal amount || fields.CurrencyId is not int currencyId)
+                return InvalidPatch("Movie details require a synopsis, languageId, budgetAmount and currencyId.", "Details");
+            if (amount < 0 || amount > 99_999_999_999_999.9999m || decimal.Round(amount, 4) != amount)
+                return InvalidPatch("Budget must be nonnegative and fit decimal(18,4).", "BudgetAmount");
+
+            var details = movie.Details;
+            var language = details?.LanguageId == languageId ? details.Language : await unitOfWork.Movies.GetLanguageAsync(languageId);
+            if (language is null) return InvalidPatch("The language does not exist.", "LanguageId");
+            var budget = details?.Budget;
+            var currency = budget?.CurrencyId == currencyId ? budget.Currency : await unitOfWork.Movies.GetCurrencyAsync(currencyId);
+            if (currency is null) return InvalidPatch("The currency does not exist.", "CurrencyId");
+            if (proposedMovie.GetBudgetLimit(currency.Name) is decimal limit && amount > limit)
+                return InvalidPatch($"A {proposedMovie.Genre.Name} budget cannot exceed {limit} {currency.Name}.", "BudgetAmount");
+
+            budget ??= new Budget();
+            budget.Amount = amount;
+            budget.Currency = currency;
+            budget.CurrencyId = currencyId;
+            if (details is null)
+                movie.Details = new MovieDetails { Synopsis = fields.Synopsis, Language = language, LanguageId = languageId, Budget = budget };
+            else
+            {
+                details.Synopsis = fields.Synopsis;
+                details.Language = language;
+                details.LanguageId = languageId;
+                details.Budget = budget;
+            }
+            return null;
+        }
 
         public Task<bool> DeleteMovieAsync(int id)
             => unitOfWork.ExecuteInTransactionAsync(async () =>

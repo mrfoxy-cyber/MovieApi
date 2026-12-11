@@ -1,6 +1,18 @@
 @MovieAPI_HostAddress = http://localhost:5204
+@movieId = 1
 
-GET {{MovieAPI_HostAddress}}/weatherforecast/
+### 1. Find a movie and copy its id into @movieId above
+GET {{MovieAPI_HostAddress}}/api/v2/movies
 Accept: application/json
 
-###
+### 2. Read its current year. Send this again after the PATCH.
+GET {{MovieAPI_HostAddress}}/api/v2/movies/{{movieId}}
+Accept: application/json
+
+### 3. Change just the year. Choose a value different from the current year.
+PATCH {{MovieAPI_HostAddress}}/api/v2/movies/{{movieId}}
+Content-Type: application/json-patch+json
+
+[
+  { "op": "replace", "path": "/movie/year", "value": 2024 }
+]

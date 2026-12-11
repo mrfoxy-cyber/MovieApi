@@ -42,8 +42,8 @@ public class MovieContext(DbContextOptions<MovieContext> options) : DbContext(op
 
         modelBuilder.Entity<MovieDetails>()
             .HasOne(details => details.Budget)
-            .WithMany()
-            .HasForeignKey(details => details.BudgetId);
+            .WithOne()
+            .HasForeignKey<MovieDetails>(details => details.BudgetId);
 
         modelBuilder.Entity<Movie>()
             .HasOne(movie => movie.Details)

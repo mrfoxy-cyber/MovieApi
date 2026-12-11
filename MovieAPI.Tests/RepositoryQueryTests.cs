@@ -2,6 +2,7 @@ using System.Data.Common;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using MovieAPI.Core.DomainContracts;
+using MovieAPI.Core.Pagination;
 using MovieAPI.Data;
 using MovieAPI.Data.Repositories;
 using Xunit;
@@ -29,14 +30,15 @@ public class RepositoryQueryTests
         IActorRepository actors = new ActorRepository(context);
         IPersonRepository persons = new PersonRepository(context);
 
+        var paging = new PagingParameters();
         Func<Task> execute = query switch
         {
-            "movie-filters" => () => movies.GetFilteredAsync("Drama", 2020, "Alex Rivera"),
+            "movie-filters" => () => movies.GetFilteredAsync("Drama", 2020, "Alex Rivera", null, paging),
             "movie-cast" => () => movies.GetWithActorsAsync(7),
             "movie-details" => () => movies.GetDetailsAsync(7),
-            "actor-birth-year" => () => actors.GetActorsByBirthYearAsync(1990),
-            "actor-movie-title" => () => actors.GetActorsByMovieTitleAsync("Example"),
-            "persons" => () => persons.GetAllPersonsAsync(),
+            "actor-birth-year" => () => actors.GetActorsByBirthYearAsync(1990, paging),
+            "actor-movie-title" => () => actors.GetActorsByMovieTitleAsync("Example", paging),
+            "persons" => () => persons.GetAllPersonsAsync(paging),
             _ => throw new ArgumentOutOfRangeException(nameof(query))
         };
 

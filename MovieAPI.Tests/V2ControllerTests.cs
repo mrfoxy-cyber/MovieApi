@@ -11,6 +11,7 @@ using MovieAPI.Contracts.Services;
 using MovieAPI.Core.DomainContracts;
 using MovieAPI.Core.DTOs;
 using MovieAPI.Core.Models;
+using MovieAPI.Core.Pagination;
 using MovieAPI.Presentation.Controllers;
 using MovieAPI.Services;
 using Xunit;
@@ -25,15 +26,15 @@ public class V2ControllerTests
     [InlineData("reviews")]
     [InlineData("genres")]
     [InlineData("persons")]
-    public async Task EmptyCollectionsReturn200WithEmptyArray(string resource)
+    public async Task EmptyCollectionsReturn200WithEmptyPage(string resource)
     {
         var work = new TestUnitOfWork
         {
-            Actors = RepositoryStub.For<IActorRepository>((_, _) => Task.FromResult<IEnumerable<Actor>>([])),
-            Movies = RepositoryStub.For<IMovieRepository>((_, _) => Task.FromResult<IEnumerable<Movie>>([])),
-            Reviews = RepositoryStub.For<IReviewRepository>((_, _) => Task.FromResult<IEnumerable<Review>>([])),
-            Genres = RepositoryStub.For<IGenreRepository>((_, _) => Task.FromResult<IEnumerable<Genre>>([])),
-            Persons = RepositoryStub.For<IPersonRepository>((_, _) => Task.FromResult<IEnumerable<Person>>([]))
+            Actors = RepositoryStub.For<IActorRepository>((_, _) => Task.FromResult(new PagedResult<Actor>([], 0, 1, 10))),
+            Movies = RepositoryStub.For<IMovieRepository>((_, _) => Task.FromResult(new PagedResult<Movie>([], 0, 1, 10))),
+            Reviews = RepositoryStub.For<IReviewRepository>((_, _) => Task.FromResult(new PagedResult<Review>([], 0, 1, 10))),
+            Genres = RepositoryStub.For<IGenreRepository>((_, _) => Task.FromResult(new PagedResult<Genre>([], 0, 1, 10))),
+            Persons = RepositoryStub.For<IPersonRepository>((_, _) => Task.FromResult(new PagedResult<Person>([], 0, 1, 10)))
         };
         await using var app = await StartApp(work);
         using var client = app.GetTestClient();
@@ -41,7 +42,9 @@ public class V2ControllerTests
         var response = await client.GetAsync($"/api/v2/{resource}");
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.Equal("[]", await response.Content.ReadAsStringAsync());
+        using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        Assert.Equal(0, body.RootElement.GetProperty("items").GetArrayLength());
+        Assert.Equal(0, body.RootElement.GetProperty("totalItems").GetInt32());
         Assert.Equal(0, work.SaveCalls);
     }
 
@@ -56,7 +59,7 @@ public class V2ControllerTests
                 Assert.Equal("Drama", args![0]);
                 Assert.Equal(2020, args[1]);
                 Assert.Equal("Alex Rivera", args[2]);
-                return Task.FromResult<IEnumerable<Movie>>([]);
+                return Task.FromResult(new PagedResult<Movie>([], 0, 1, 10));
             })
         };
         await using var app = await StartApp(work);
@@ -98,6 +101,8 @@ public class V2ControllerTests
             Persons = RepositoryStub.For<IPersonRepository>((_, _) => Task.FromResult<Person?>(person)),
             Reviews = RepositoryStub.For<IReviewRepository>((name, args) =>
             {
+                if (name == nameof(IReviewRepository.GetReviewsAsync))
+                    return Task.FromResult(new PagedResult<Review>([], 0, 1, 10));
                 if (name == nameof(IReviewRepository.StageReviewAddition))
                 {
                     staged = (Review)args![0]!;
@@ -191,6 +196,101 @@ public class V2ControllerTests
             var parameter = Assert.Single(constructor.GetParameters());
             Assert.Equal(typeof(IServiceManager), parameter.ParameterType);
         }
+    }
+
+    [Theory]
+    [InlineData("/movie/duration", "150", HttpStatusCode.OK)]
+    [InlineData("/movie/id", "150", HttpStatusCode.BadRequest)]
+    [InlineData("/movie/year", "0", HttpStatusCode.BadRequest)]
+    [InlineData("/details/budgetAmount", "-1", HttpStatusCode.BadRequest)]
+    public async Task PatchAppliesAllChangesOrNone(string path, string value, HttpStatusCode expected)
+    {
+        var movie = new Movie
+        {
+            Id = 7, Title = "Original", Year = 2020, Duration = 120, GenreId = 1,
+            Genre = new Genre { Id = 1, Name = "Drama" },
+            Details = new MovieDetails
+            {
+                Synopsis = "Original synopsis", LanguageId = 2, Language = new Languages { Id = 2, Name = "English" },
+                Budget = new Budget { Amount = 100, CurrencyId = 3, Currency = new Currencies { Id = 3, Name = "SEK" } }
+            }
+        };
+        var work = new TestUnitOfWork
+        {
+            Movies = RepositoryStub.For<IMovieRepository>((name, args) =>
+            {
+                Assert.Equal(nameof(IMovieRepository.GetForPatchAsync), name);
+                Assert.Equal(7, args![0]);
+                return Task.FromResult<Movie?>(movie);
+            })
+        };
+        await using var app = await StartApp(work);
+        using var client = app.GetTestClient();
+        using var body = new StringContent($$"""
+            [
+                {"op":"replace","path":"/details/synopsis","value":"New synopsis"},
+                {"op":"replace","path":"{{path}}","value":{{value}}}
+            ]
+            """, System.Text.Encoding.UTF8, "application/json-patch+json");
+
+        using var response = await client.PatchAsync("/api/v2/movies/7", body);
+
+        Assert.Equal(expected, response.StatusCode);
+        bool saved = expected == HttpStatusCode.OK;
+        Assert.Equal(saved ? 1 : 0, work.SaveCalls);
+        Assert.Equal(saved ? "New synopsis" : "Original synopsis", movie.Details.Synopsis);
+        Assert.Equal(saved ? 150 : 120, movie.Duration);
+        Assert.Equal("Original", movie.Title);
+    }
+
+    [Fact]
+    public async Task PatchCanEditEveryFieldAndCreateMissingDetails()
+    {
+        var movie = new Movie { Id = 7, Title = "Original", GenreId = 1, Genre = new Genre { Id = 1, Name = "Drama" } };
+        var work = new TestUnitOfWork
+        {
+            Movies = RepositoryStub.For<IMovieRepository>((method, _) => method switch
+            {
+                nameof(IMovieRepository.GetForPatchAsync) => Task.FromResult<Movie?>(movie),
+                nameof(IMovieRepository.GetFilteredAsync) => Task.FromResult(
+                    new MovieAPI.Core.Pagination.PagedResult<Movie>([], 0, 1, 2)),
+                nameof(IMovieRepository.GetLanguageAsync) => Task.FromResult<Languages?>(new Languages { Id = 3, Name = "Swedish" }),
+                nameof(IMovieRepository.GetCurrencyAsync) => Task.FromResult<Currencies?>(new Currencies { Id = 4, Name = "SEK" }),
+                _ => throw new InvalidOperationException(method)
+            }),
+            Genres = RepositoryStub.For<IGenreRepository>((_, _) => Task.FromResult<Genre?>(new Genre { Id = 2, Name = "Documentary" }))
+        };
+        await using var app = await StartApp(work);
+        using var client = app.GetTestClient();
+        using var body = new StringContent("""
+            [
+                {"op":"replace","path":"/movie/title","value":"New title"},
+                {"op":"replace","path":"/movie/year","value":2021},
+                {"op":"replace","path":"/movie/duration","value":6000},
+                {"op":"replace","path":"/movie/genreId","value":2},
+                {"op":"replace","path":"/details/synopsis","value":"New synopsis"},
+                {"op":"replace","path":"/details/languageId","value":3},
+                {"op":"replace","path":"/details/budgetAmount","value":100.5},
+                {"op":"replace","path":"/details/currencyId","value":4}
+            ]
+            """, System.Text.Encoding.UTF8, "application/json-patch+json");
+
+        using var response = await client.PatchAsync("/api/v2/movies/7", body);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        using var confirmation = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        var feedback = confirmation.RootElement;
+        Assert.Equal("Movie updated.", feedback.GetProperty("message").GetString());
+        var paths = feedback.GetProperty("patchedFields").EnumerateArray().Select(field => field.GetString()).ToArray();
+        Assert.Equal(8, paths.Length);
+        Assert.Contains("/details/synopsis", paths);
+        Assert.Equal(7, feedback.GetProperty("movie").GetProperty("id").GetInt32());
+        Assert.Equal(2021, feedback.GetProperty("movie").GetProperty("year").GetInt32());
+        Assert.Equal(("New title", 2021, 6000, 2), (movie.Title, movie.Year, movie.Duration, movie.GenreId));
+        Assert.NotNull(movie.Details);
+        Assert.Equal(("New synopsis", 3, 100.5m, 4), (movie.Details.Synopsis, movie.Details.LanguageId,
+            movie.Details.Budget.Amount, movie.Details.Budget.CurrencyId));
+        Assert.Equal(1, work.SaveCalls);
     }
 
     private static async Task<WebApplication> StartApp(IUnitOfwork work)
