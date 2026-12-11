@@ -81,7 +81,7 @@ public class V2ControllerTests
         using var client = app.GetTestClient();
 
         var response = await client.PostAsJsonAsync("/api/v2/movies",
-            new MovieCreateDTO { Title = "Example", Year = 2020, GenreId = 99, Duration = 120 });
+            new MovieCreateV2DTO { Title = "Example", Year = 2020, GenreId = 99, Duration = 120 });
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Equal("application/problem+json", response.Content.Headers.ContentType!.MediaType);
@@ -167,15 +167,15 @@ public class V2ControllerTests
     }
 
     [Fact]
-    public async Task LegacyAndVersionedRoutesAreBothRegistered()
+    public async Task OnlyVersionTwoControllerRoutesAreRegistered()
     {
         await using var app = await StartApp(new TestUnitOfWork());
         var actions = app.Services.GetRequiredService<IActionDescriptorCollectionProvider>().ActionDescriptors.Items;
         var routes = actions.Select(action => action.AttributeRouteInfo?.Template).ToList();
+        Assert.All(routes, route => Assert.StartsWith("api/v2/", route));
 
         foreach (var route in new[]
         {
-            "api/actors", "api/movies", "api/movies/experiments/add", "api/reviews/{id:int}",
             "api/v2/actors", "api/v2/movies", "api/v2/reviews", "api/v2/genres", "api/v2/persons"
         })
         {

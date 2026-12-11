@@ -9,8 +9,7 @@
   <ItemGroup>
 	  <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <ProjectReference Include="..\MovieAPI.Core\MovieAPI.Core.csproj" />
-    <ProjectReference Include="..\MovieAPI.Data\MovieAPI.Data.csproj" />
-    <ProjectReference Include="..\MovieAPI.Services\MovieAPI.Services.csproj" />
+    <ProjectReference Include="..\MovieAPI.Contracts\MovieAPI.Contracts.csproj" />
   </ItemGroup>
 
 </Project>
