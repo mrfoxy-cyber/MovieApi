@@ -199,9 +199,10 @@ public class V2ControllerTests
     }
 
     [Theory]
+    [InlineData(10, 1_000_000, null)]
     [InlineData(10, 1_000_001, "BudgetAmount")]
     [InlineData(11, 1_000_000, "GenreId")]
-    public async Task PutRejectsDocumentaryLimitViolationWithoutChangingMovie(int actorCount, int amount, string errorField)
+    public async Task PutEnforcesInclusiveDocumentaryLimits(int actorCount, int amount, string? errorField)
     {
         var originalGenre = new Genre { Id = 1, Name = "Drama" };
         var movie = new Movie
@@ -231,6 +232,16 @@ public class V2ControllerTests
         using var client = app.GetTestClient();
         using var response = await client.PutAsJsonAsync("/api/v2/movies/7",
             new MovieUpdateDTO { Title = "Changed", Year = 2026, Duration = 180, GenreId = 2 });
+
+        if (errorField is null)
+        {
+            Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+            Assert.Equal((2, "Documentary"), (movie.GenreId, movie.Genre.Name));
+            Assert.Equal(10, movie.Actors.Count);
+            Assert.Equal(1_000_000m, movie.Details.Budget.Amount);
+            Assert.Equal(1, work.SaveCalls);
+            return;
+        }
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());

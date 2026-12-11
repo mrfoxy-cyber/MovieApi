@@ -1,0 +1,52 @@
+using Microsoft.AspNetCore.Mvc;
+using MovieAPI.Contracts.Services;
+using MovieAPI.Core.DTOs;
+using MovieAPI.Core.Pagination;
+using MovieAPI.Presentation.Controllers;
+using Xunit;
+
+namespace MovieAPI.Tests.Controllers;
+
+public class PersonsV2ControllerTests
+{
+    [Fact]
+    public async Task GetPersonsReturnsRequestedPage()
+    {
+        var paging = new PagingParameters { Page = 2, PageSize = 3 };
+        var item = new PersonDTO { Id = 3, Name = "Alex", LastName = "Rivera" };
+        var page = new PagedResult<PersonDTO>([item], 4, 2, 3);
+        var service = ControllerTestServices.Returns<IPersonService, PagedResult<PersonDTO>>(
+            nameof(IPersonService.GetAllPersonsAsync), page, paging);
+        var controller = new PersonsV2Controller(new ControllerTestServices { Persons = service });
+
+        var response = await controller.GetPersons(paging);
+
+        Assert.Same(page, Assert.IsType<OkObjectResult>(response.Result).Value);
+    }
+
+    [Fact]
+    public async Task GetPersonByIdReturnsNotFoundForMissingPerson()
+    {
+        var service = ControllerTestServices.Returns<IPersonService, PersonDTO?>(
+            nameof(IPersonService.GetPersonByIdAsync), null, 3);
+        var controller = new PersonsV2Controller(new ControllerTestServices { Persons = service });
+
+        var response = await controller.GetPersonById(3);
+
+        Assert.IsType<NotFoundResult>(response.Result);
+    }
+
+    [Fact]
+    public async Task UpdatePersonReturnsUpdatedPerson()
+    {
+        var request = new PersonUpdateDTO { Name = "Alex", LastName = "Rivera" };
+        var saved = new PersonDTO { Id = 3, Name = request.Name, LastName = request.LastName };
+        var service = ControllerTestServices.Returns<IPersonService, PersonDTO?>(
+            nameof(IPersonService.UpdatePersonAsync), saved, 3, request);
+        var controller = new PersonsV2Controller(new ControllerTestServices { Persons = service });
+
+        var response = await controller.UpdatePerson(3, request);
+
+        Assert.Same(saved, Assert.IsType<OkObjectResult>(response.Result).Value);
+    }
+}
