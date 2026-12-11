@@ -136,7 +136,7 @@ namespace MovieAPI.Services
             => unitOfWork.ExecuteInTransactionAsync(async () =>
             {
                 var title = request.Title.Trim();
-                var movie = await unitOfWork.Movies.GetAsync(id);
+                var movie = await unitOfWork.Movies.GetForUpdateAsync(id);
                 if (movie is null)
                 {
                     return ServiceResult<MovieDTO>.Failure(ServiceError.NotFound, "The movie does not exist.");
@@ -157,6 +157,15 @@ namespace MovieAPI.Services
                         nameof(request.Title));
                 }
 
+                var proposedMovie = new Movie { Title = title, Genre = genre };
+                var castError = ValidateCastLimit(proposedMovie, movie.Actors.Count);
+                if (castError is not null) return castError;
+                if (movie.Details?.Budget is Budget budget)
+                {
+                    var budgetError = ValidateBudgetLimit(proposedMovie, budget.Amount, budget.Currency.Name);
+                    if (budgetError is not null) return budgetError;
+                }
+
                 movie.Title = title;
                 movie.Year = request.Year;
                 movie.GenreId = genre.Id;
@@ -170,7 +179,7 @@ namespace MovieAPI.Services
         public Task<ServiceResult<MovieDTO>> PatchMovieAsync(int id, JsonPatchDocument<MoviePatchDTO> patchDocument)
             => unitOfWork.ExecuteInTransactionAsync(async () =>
             {
-                var movie = await unitOfWork.Movies.GetForPatchAsync(id);
+                var movie = await unitOfWork.Movies.GetForUpdateAsync(id);
                 if (movie is null)
                     return ServiceResult<MovieDTO>.Failure(ServiceError.NotFound, "The movie does not exist.");
 
@@ -213,8 +222,8 @@ namespace MovieAPI.Services
                     return InvalidPatch("The genre does not exist.", "GenreId");
 
                 var proposedMovie = new Movie { Title = title, Genre = genre };
-                if (proposedMovie.CastLimit is int limit && movie.Actors.Count > limit)
-                    return InvalidPatch($"A {genre.Name} movie can have at most {limit} actors.", "GenreId");
+                var castError = ValidateCastLimit(proposedMovie, movie.Actors.Count);
+                if (castError is not null) return castError;
 
                 var changesDetails = patchDocument.Operations.Any(op =>
                     op.path.StartsWith("/details/", StringComparison.OrdinalIgnoreCase));
@@ -236,6 +245,18 @@ namespace MovieAPI.Services
         private static ServiceResult<MovieDTO> InvalidPatch(string message, string? field = null) =>
             ServiceResult<MovieDTO>.Failure(ServiceError.Validation, message, field);
 
+        private static ServiceResult<MovieDTO>? ValidateCastLimit(Movie proposedMovie, int actorCount) =>
+            proposedMovie.CastLimit is int limit && actorCount > limit
+                ? ServiceResult<MovieDTO>.Failure(ServiceError.Validation,
+                    $"A {proposedMovie.Genre.Name} movie can have at most {limit} actors.", nameof(MovieUpdateDTO.GenreId))
+                : null;
+
+        private static ServiceResult<MovieDTO>? ValidateBudgetLimit(Movie proposedMovie, decimal amount, string currency) =>
+            proposedMovie.GetBudgetLimit(currency) is decimal limit && amount > limit
+                ? ServiceResult<MovieDTO>.Failure(ServiceError.Validation,
+                    $"A {proposedMovie.Genre.Name} budget cannot exceed {limit} {currency}.", nameof(MovieDetailsPatchFields.BudgetAmount))
+                : null;
+
         private async Task<ServiceResult<MovieDTO>?> UpdatePatchedDetailsAsync(
             Movie movie, Movie proposedMovie, MovieDetailsPatchFields fields)
         {
@@ -251,8 +272,8 @@ namespace MovieAPI.Services
             var budget = details?.Budget;
             var currency = budget?.CurrencyId == currencyId ? budget.Currency : await unitOfWork.Movies.GetCurrencyAsync(currencyId);
             if (currency is null) return InvalidPatch("The currency does not exist.", "CurrencyId");
-            if (proposedMovie.GetBudgetLimit(currency.Name) is decimal limit && amount > limit)
-                return InvalidPatch($"A {proposedMovie.Genre.Name} budget cannot exceed {limit} {currency.Name}.", "BudgetAmount");
+            var budgetError = ValidateBudgetLimit(proposedMovie, amount, currency.Name);
+            if (budgetError is not null) return budgetError;
 
             budget ??= new Budget();
             budget.Amount = amount;

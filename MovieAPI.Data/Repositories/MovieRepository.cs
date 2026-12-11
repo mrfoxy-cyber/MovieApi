@@ -107,7 +107,7 @@ namespace MovieAPI.Data.Repositories
                 .SingleOrDefaultAsync(movie => movie.Id == id);
         }
 
-        public Task<Movie?> GetForPatchAsync(int id) => _context.Movie
+        public Task<Movie?> GetForUpdateAsync(int id) => _context.Movie
             .AsSplitQuery()
             .Include(movie => movie.Genre)
             .Include(movie => movie.Actors)

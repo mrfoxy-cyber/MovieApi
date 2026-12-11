@@ -199,6 +199,48 @@ public class V2ControllerTests
     }
 
     [Theory]
+    [InlineData(10, 1_000_001, "BudgetAmount")]
+    [InlineData(11, 1_000_000, "GenreId")]
+    public async Task PutRejectsDocumentaryLimitViolationWithoutChangingMovie(int actorCount, int amount, string errorField)
+    {
+        var originalGenre = new Genre { Id = 1, Name = "Drama" };
+        var movie = new Movie
+        {
+            Id = 7, Title = "Original", Year = 2020, Duration = 120, GenreId = originalGenre.Id, Genre = originalGenre,
+            Details = new MovieDetails
+            {
+                Synopsis = "A drama", Language = new Languages { Name = "English" },
+                Budget = new Budget { Amount = amount, Currency = new Currencies { Name = "SEK" } }
+            },
+            Actors = Enumerable.Range(1, actorCount)
+                .Select(id => new Actor { Id = id, Person = new Person { Name = "Actor", LastName = id.ToString() } })
+                .ToList()
+        };
+        var work = new TestUnitOfWork
+        {
+            Movies = RepositoryStub.For<IMovieRepository>((method, _) => method switch
+            {
+                nameof(IMovieRepository.GetForUpdateAsync) => Task.FromResult<Movie?>(movie),
+                nameof(IMovieRepository.GetFilteredAsync) => Task.FromResult(new PagedResult<Movie>([], 0, 1, 2)),
+                _ => throw new InvalidOperationException(method)
+            }),
+            Genres = RepositoryStub.For<IGenreRepository>((_, _) =>
+                Task.FromResult<Genre?>(new Genre { Id = 2, Name = "Documentary" }))
+        };
+        await using var app = await StartApp(work);
+        using var client = app.GetTestClient();
+        using var response = await client.PutAsJsonAsync("/api/v2/movies/7",
+            new MovieUpdateDTO { Title = "Changed", Year = 2026, Duration = 180, GenreId = 2 });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        Assert.True(body.RootElement.GetProperty("errors").TryGetProperty(errorField, out _));
+        Assert.Same(originalGenre, movie.Genre);
+        Assert.Equal((1, "Original", 2020, 120), (movie.GenreId, movie.Title, movie.Year, movie.Duration));
+        Assert.Equal(0, work.SaveCalls);
+    }
+
+    [Theory]
     [InlineData("/movie/duration", "150", HttpStatusCode.OK)]
     [InlineData("/movie/id", "150", HttpStatusCode.BadRequest)]
     [InlineData("/movie/year", "0", HttpStatusCode.BadRequest)]
@@ -219,7 +261,7 @@ public class V2ControllerTests
         {
             Movies = RepositoryStub.For<IMovieRepository>((name, args) =>
             {
-                Assert.Equal(nameof(IMovieRepository.GetForPatchAsync), name);
+                Assert.Equal(nameof(IMovieRepository.GetForUpdateAsync), name);
                 Assert.Equal(7, args![0]);
                 return Task.FromResult<Movie?>(movie);
             })
@@ -251,7 +293,7 @@ public class V2ControllerTests
         {
             Movies = RepositoryStub.For<IMovieRepository>((method, _) => method switch
             {
-                nameof(IMovieRepository.GetForPatchAsync) => Task.FromResult<Movie?>(movie),
+                nameof(IMovieRepository.GetForUpdateAsync) => Task.FromResult<Movie?>(movie),
                 nameof(IMovieRepository.GetFilteredAsync) => Task.FromResult(
                     new MovieAPI.Core.Pagination.PagedResult<Movie>([], 0, 1, 2)),
                 nameof(IMovieRepository.GetLanguageAsync) => Task.FromResult<Languages?>(new Languages { Id = 3, Name = "Swedish" }),

@@ -13,7 +13,7 @@ namespace MovieAPI.Core.DomainContracts
         Task<PagedResult<Movie>> GetFilteredAsync(string? genre, int? year, string? actor,string? title, PagingParameters paging);
         Task<Movie?> GetWithActorsAsync(int id);
         Task<Movie?> GetDetailsAsync(int id);
-        Task<Movie?> GetForPatchAsync(int id);
+        Task<Movie?> GetForUpdateAsync(int id);
         Task<Languages?> GetLanguageAsync(int id);
         Task<Currencies?> GetCurrencyAsync(int id);
 
