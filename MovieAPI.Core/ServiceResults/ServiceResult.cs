@@ -8,7 +8,12 @@ public enum ServiceError
 }
 
 // Services describe an outcome; controllers choose the HTTP response.
-public sealed class ServiceResult<T>
+public interface IServiceResult
+{
+    bool IsSuccess { get; }
+}
+
+public sealed class ServiceResult<T> : IServiceResult
 {
     public T? Value { get; }
     public ServiceError? Error { get; }

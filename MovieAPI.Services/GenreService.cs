@@ -11,7 +11,7 @@ using MovieAPI.Core.ServiceResults;
 
 namespace MovieAPI.Services
 {
-    public class GenreService(IUnitOfwork unitOfWork) : IGenreService
+    internal sealed class GenreService(IUnitOfwork unitOfWork) : IGenreService
     {
         public async Task<PagedResult<GenreDTO>> GetAllGenresAsync(PagingParameters pagingParameters)
         {
@@ -32,59 +32,57 @@ namespace MovieAPI.Services
             return genre is null ? null : DtoMapper.ToGenreDTO(genre);
         }
 
-        public Task<ServiceResult<GenreDTO>> CreateGenreAsync(GenreWriteDTO request)
-            => unitOfWork.ExecuteInTransactionAsync(async () =>
+        [UnitOfWork]
+        public async Task<ServiceResult<GenreDTO>> CreateGenreAsync(GenreWriteDTO request)
+        {
+            if (string.IsNullOrWhiteSpace(request.Name))
             {
-                if (string.IsNullOrWhiteSpace(request.Name))
-                {
-                    return ServiceResult<GenreDTO>.Failure(ServiceError.Validation,
-                        "A genre name is required.", nameof(request.Name));
-                }
+                return ServiceResult<GenreDTO>.Failure(ServiceError.Validation,
+                    "A genre name is required.", nameof(request.Name));
+            }
 
-                var genre = new Genre { Name = request.Name.Trim() };
-                unitOfWork.Genres.StageGenreAddition(genre);
-                await unitOfWork.SaveChangesAsync();
-                return ServiceResult<GenreDTO>.Success(DtoMapper.ToGenreDTO(genre));
-            });
+            var genre = new Genre { Name = request.Name.Trim() };
+            unitOfWork.Genres.StageGenreAddition(genre);
+            await unitOfWork.SaveChangesAsync();
+            return ServiceResult<GenreDTO>.Success(DtoMapper.ToGenreDTO(genre));
+        }
 
-        public Task<ServiceResult<GenreDTO>> UpdateGenreAsync(int id, GenreWriteDTO request)
-            => unitOfWork.ExecuteInTransactionAsync(async () =>
+        [UnitOfWork]
+        public async Task<ServiceResult<GenreDTO>> UpdateGenreAsync(int id, GenreWriteDTO request)
+        {
+            var genre = await unitOfWork.Genres.GetGenreAsync(id);
+            if (genre is null)
             {
-                var genre = await unitOfWork.Genres.GetGenreAsync(id);
-                if (genre is null)
-                {
-                    return ServiceResult<GenreDTO>.Failure(ServiceError.NotFound, "The genre does not exist.");
-                }
+                return ServiceResult<GenreDTO>.Failure(ServiceError.NotFound, "The genre does not exist.");
+            }
 
-                if (string.IsNullOrWhiteSpace(request.Name))
-                {
-                    return ServiceResult<GenreDTO>.Failure(ServiceError.Validation,
-                        "A genre name is required.", nameof(request.Name));
-                }
-
-                genre.Name = request.Name.Trim();
-                await unitOfWork.SaveChangesAsync();
-                return ServiceResult<GenreDTO>.Success(DtoMapper.ToGenreDTO(genre));
-            });
-
-        public Task<ServiceResult<bool>> DeleteGenreAsync(int id)
-            => unitOfWork.ExecuteInTransactionAsync(async () =>
+            if (string.IsNullOrWhiteSpace(request.Name))
             {
-                var genre = await unitOfWork.Genres.GetGenreAsync(id);
-                if (genre is null)
-                {
-                    return ServiceResult<bool>.Failure(ServiceError.NotFound, "The genre does not exist.");
-                }
+                return ServiceResult<GenreDTO>.Failure(ServiceError.Validation,
+                    "A genre name is required.", nameof(request.Name));
+            }
 
-                if (await unitOfWork.Movies.AnyByGenreAsync(id))
-                {
-                    return ServiceResult<bool>.Failure(ServiceError.Conflict,
-                        "The genre is used by one or more movies and cannot be deleted.");
-                }
+            genre.Name = request.Name.Trim();
+            return ServiceResult<GenreDTO>.Success(DtoMapper.ToGenreDTO(genre));
+        }
 
-                unitOfWork.Genres.MarkGenreForDeletion(genre);
-                await unitOfWork.SaveChangesAsync();
-                return ServiceResult<bool>.Success(true);
-            });
+        [UnitOfWork]
+        public async Task<ServiceResult<bool>> DeleteGenreAsync(int id)
+        {
+            var genre = await unitOfWork.Genres.GetGenreAsync(id);
+            if (genre is null)
+            {
+                return ServiceResult<bool>.Failure(ServiceError.NotFound, "The genre does not exist.");
+            }
+
+            if (await unitOfWork.Movies.AnyByGenreAsync(id))
+            {
+                return ServiceResult<bool>.Failure(ServiceError.Conflict,
+                    "The genre is used by one or more movies and cannot be deleted.");
+            }
+
+            unitOfWork.Genres.MarkGenreForDeletion(genre);
+            return ServiceResult<bool>.Success(true);
+        }
     }
 }

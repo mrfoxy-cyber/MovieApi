@@ -28,6 +28,8 @@ namespace MovieAPI.Data.Repositories
             Persons = new PersonRepository(context);
         }
 
+        public bool HasPendingChanges() => _context.ChangeTracker.HasChanges();
+
         public async Task<int> SaveChangesAsync()
         {
             return await _context.SaveChangesAsync();

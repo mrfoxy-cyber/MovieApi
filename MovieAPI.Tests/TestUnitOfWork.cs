@@ -29,6 +29,8 @@ public sealed class TestUnitOfWork : IUnitOfwork
     public IGenreRepository Genres { get; set; } = RepositoryStub.Unexpected<IGenreRepository>();
     public IPersonRepository Persons { get; set; } = RepositoryStub.Unexpected<IPersonRepository>();
     public int SaveCalls { get; private set; }
+    public bool PendingChanges { get; set; }
+    public bool HasPendingChanges() => PendingChanges;
     public Func<Task<int>> Save { get; set; } = () => Task.FromResult(1);
     public bool InTransaction { get; private set; }
     public async Task<T> ExecuteInTransactionAsync<T>(Func<Task<T>> action)
@@ -39,9 +41,11 @@ public sealed class TestUnitOfWork : IUnitOfwork
         finally { InTransaction = false; }
     }
 
-    public Task<int> SaveChangesAsync()
+    public async Task<int> SaveChangesAsync()
     {
         SaveCalls++;
-        return Save();
+        var saved = await Save();
+        PendingChanges = false;
+        return saved;
     }
 }

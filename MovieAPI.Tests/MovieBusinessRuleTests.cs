@@ -25,6 +25,7 @@ public class MovieBusinessRuleTests
         };
         var work = new TestUnitOfWork
         {
+            PendingChanges = true,
             Movies = RepositoryStub.For<IMovieRepository>((method, args) =>
             {
                 Assert.Equal(nameof(IMovieRepository.GetForCastAssignmentAsync), method);
@@ -47,7 +48,7 @@ public class MovieBusinessRuleTests
                 return null;
             })
         };
-        IActorService service = new ActorService(work, new PersonService(work));
+        IActorService service = ServiceManager.Create(work).Actors;
 
         var tenth = await service.AddActorToMovieAsync(movie.Id, 10);
         Assert.True(tenth.IsSuccess);
@@ -99,7 +100,7 @@ public class MovieBusinessRuleTests
             })
         };
 
-        var result = await new ReviewService(work).CreateReviewAsync(movieId,
+        var result = await ServiceManager.Create(work).Reviews.CreateReviewAsync(movieId,
             new ReviewCreateDTO { ReviewerId = reviewer.Id, Rating = 5, Comment = "New review" });
 
         Assert.Equal(10, reviews.Count);
@@ -124,7 +125,7 @@ public class MovieBusinessRuleTests
         var owner = new Movie { Id = 2, Title = "Taken" };
         var work = WithExistingTitle(owner);
 
-        var result = await MovieServiceInterceptor.Create(work).CreateMovieAsync(
+        var result = await ServiceManager.Create(work).Movies.CreateMovieAsync(
             new MovieCreateV2DTO { Title = owner.Title, GenreId = 1, Year = 2024, Duration = 6000 });
 
         Assert.Equal(ServiceError.Conflict, result.Error);
@@ -140,7 +141,7 @@ public class MovieBusinessRuleTests
         var owner = new Movie { Id = 2, Title = "Taken" };
         var movie = new Movie { Id = 7, Title = "Original", GenreId = 1, Year = 2020, Duration = 6000 };
         var work = WithExistingTitle(owner, movie);
-        var service = MovieServiceInterceptor.Create(work);
+        var service = ServiceManager.Create(work).Movies;
 
         ServiceResult<MovieDTO> result;
         if (operation == "PUT")

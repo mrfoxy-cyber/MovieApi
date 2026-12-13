@@ -31,6 +31,7 @@ public class ServiceBehaviorTests
             Assert.Equal(nameof(IMovieRepository.MarkMovieForDeletion), method);
             Assert.Same(movie, args![0]);
             staged = true;
+            work.PendingChanges = true;
             return null;
         });
         work.Save = () =>
@@ -40,7 +41,7 @@ public class ServiceBehaviorTests
             return Task.FromResult(1);
         };
 
-        var deleted = await MovieServiceInterceptor.Create(work).DeleteMovieAsync(movie.Id);
+        var deleted = await ServiceManager.Create(work).Movies.DeleteMovieAsync(movie.Id);
 
         Assert.Equal(exists, deleted);
         Assert.Equal(exists, staged);
@@ -55,6 +56,7 @@ public class ServiceBehaviorTests
         var failure = new InvalidOperationException("Save failed");
         var work = new TestUnitOfWork
         {
+            PendingChanges = true,
             Movies = RepositoryStub.For<IMovieRepository>((method, _) => method switch
             {
                 nameof(IMovieRepository.GetAsync) => Task.FromResult<Movie?>(movie),
@@ -65,7 +67,7 @@ public class ServiceBehaviorTests
         };
 
         var thrown = await Assert.ThrowsAsync<InvalidOperationException>(
-            () => MovieServiceInterceptor.Create(work).DeleteMovieAsync(movie.Id));
+            () => ServiceManager.Create(work).Movies.DeleteMovieAsync(movie.Id));
         Assert.Same(failure, thrown);
         Assert.Equal(1, work.SaveCalls);
         Assert.False(work.InTransaction);
@@ -79,7 +81,7 @@ public class ServiceBehaviorTests
             Genres = RepositoryStub.For<IGenreRepository>((_, _) => Task.FromResult<Genre?>(null))
         };
 
-        var result = await MovieServiceInterceptor.Create(work).CreateMovieAsync(
+        var result = await ServiceManager.Create(work).Movies.CreateMovieAsync(
             new MovieCreateV2DTO { Title = "Example", Year = 2020, GenreId = 99, Duration = 120 });
 
         Assert.Equal(ServiceError.Validation, result.Error);
@@ -97,7 +99,7 @@ public class ServiceBehaviorTests
             Genres = RepositoryStub.For<IGenreRepository>((_, _) => Task.FromResult<Genre?>(null))
         };
 
-        var result = await MovieServiceInterceptor.Create(work).UpdateMovieAsync(7,
+        var result = await ServiceManager.Create(work).Movies.UpdateMovieAsync(7,
             new MovieUpdateDTO { Title = "Changed", Year = 2021, GenreId = 99, Duration = 150 });
 
         Assert.Equal(ServiceError.Validation, result.Error);
@@ -114,6 +116,7 @@ public class ServiceBehaviorTests
         var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var work = new TestUnitOfWork
         {
+            PendingChanges = true,
             Genres = RepositoryStub.For<IGenreRepository>((_, _) =>
                 Task.FromResult<Genre?>(new Genre { Id = 1, Name = "Drama" })),
             Movies = RepositoryStub.For<IMovieRepository>((name, args) =>
@@ -132,7 +135,7 @@ public class ServiceBehaviorTests
             return 1;
         };
 
-        var operation = MovieServiceInterceptor.Create(work).CreateMovieAsync(
+        var operation = ServiceManager.Create(work).Movies.CreateMovieAsync(
             new MovieCreateV2DTO { Title = "Example", Year = 2020, GenreId = 1, Duration = 120 });
 
         Assert.False(operation.IsCompleted);
@@ -141,6 +144,7 @@ public class ServiceBehaviorTests
         var result = await operation;
         Assert.True(result.IsSuccess);
         Assert.Equal(42, result.Value!.Id);
+        Assert.Equal(1, work.SaveCalls);
     }
 
     [Fact]
@@ -161,7 +165,7 @@ public class ServiceBehaviorTests
         };
 
         var thrown = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            MovieServiceInterceptor.Create(work).CreateMovieAsync(
+            ServiceManager.Create(work).Movies.CreateMovieAsync(
                 new MovieCreateV2DTO { Title = "Example", GenreId = 1, Year = 2020, Duration = 120 }));
 
         Assert.Same(failure, thrown);
@@ -180,7 +184,7 @@ public class ServiceBehaviorTests
                 Task.FromResult(new PagedResult<Review>([], 0, 1, 10)))
         };
 
-        var result = await new ReviewService(work).GetReviewsByMovieIdAsync(7, new PagingParameters());
+        var result = await ServiceManager.Create(work).Reviews.GetReviewsByMovieIdAsync(7, new PagingParameters());
 
         if (movieExists) Assert.Empty(result.Value!.Items);
         else Assert.Equal(ServiceError.NotFound, result.Error);
@@ -198,7 +202,7 @@ public class ServiceBehaviorTests
             Persons = RepositoryStub.For<IPersonRepository>((_, _) => Task.FromResult<Person?>(null))
         };
 
-        var result = await new ReviewService(work).CreateReviewAsync(7,
+        var result = await ServiceManager.Create(work).Reviews.CreateReviewAsync(7,
             new ReviewCreateDTO { ReviewerId = 99, Rating = 4 });
 
         Assert.Equal(ServiceError.Validation, result.Error);
@@ -219,14 +223,16 @@ public class ServiceBehaviorTests
             Movies = RepositoryStub.For<IMovieRepository>((_, _) => Task.FromResult(true))
         };
 
-        var result = await new GenreService(work).DeleteGenreAsync(1);
+        var result = await ServiceManager.Create(work).Genres.DeleteGenreAsync(1);
 
         Assert.Equal(ServiceError.Conflict, result.Error);
         Assert.Equal(0, work.SaveCalls);
     }
 
-    [Fact]
-    public async Task ActorCannotBeAssignedTwiceToSameMovie()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RepeatedActorAssignmentNeverSavesTwice(bool allowExistingAssignment)
     {
         var movie = new Movie { Id = 7, Title = "Example" };
         var actor = new Actor
@@ -244,12 +250,99 @@ public class ServiceBehaviorTests
                 return Task.FromResult<Actor?>(actor);
             })
         };
-        IActorService service = new ActorService(work, new PersonService(work));
+        IActorService service = ServiceManager.Create(work).Actors;
 
-        var result = await service.AddActorToMovieAsync(7, 3);
+        var result = await service.AddActorToMovieAsync(7, 3, allowExistingAssignment);
 
-        Assert.Equal(ServiceError.Conflict, result.Error);
+        Assert.Equal(allowExistingAssignment, result.IsSuccess);
+        if (!allowExistingAssignment) Assert.Equal(ServiceError.Conflict, result.Error);
         Assert.Single(actor.Movies);
+        Assert.Equal(0, work.SaveCalls);
+    }
+
+    [Fact]
+    public async Task ActorCreationSavesOnceBeforeVerifyingGeneratedIds()
+    {
+        var work = new TestUnitOfWork();
+        Actor? staged = null;
+        bool verified = false;
+        work.Actors = RepositoryStub.For<IActorRepository>((method, args) =>
+        {
+            Assert.True(work.InTransaction);
+            if (method == nameof(IActorRepository.StageActorAddition))
+            {
+                staged = Assert.IsType<Actor>(args![0]);
+                work.PendingChanges = true;
+                return null;
+            }
+            Assert.Equal(nameof(IActorRepository.GetActorForVerificationAsync), method);
+            Assert.Equal(42, args![0]);
+            verified = true;
+            return Task.FromResult(staged);
+        });
+        work.Save = () =>
+        {
+            Assert.True(work.InTransaction);
+            Assert.NotNull(staged);
+            staged.Id = 42;
+            staged.Person.Id = 8;
+            return Task.FromResult(2);
+        };
+
+        var result = await ServiceManager.Create(work).Actors.CreateActorAsync(
+            new ActorWriteDTO { Name = "Alex", LastName = "Rivera" });
+
+        Assert.True(verified);
+        Assert.Equal(42, result.Id);
+        Assert.Equal(1, work.SaveCalls);
+    }
+
+    [Theory]
+    [InlineData(DeleteActorResult.Deleted)]
+    [InlineData(DeleteActorResult.NotFound)]
+    [InlineData(DeleteActorResult.HasMovies)]
+    public async Task ActorDeletionSavesOnlyForDeletedOutcome(DeleteActorResult expected)
+    {
+        var actor = new Actor { Id = 3, Person = new Person { Name = "Alex", LastName = "Rivera" } };
+        if (expected == DeleteActorResult.HasMovies)
+            actor.Movies.Add(new Movie { Id = 7, Title = "Example" });
+
+        var work = new TestUnitOfWork();
+        bool staged = false;
+        work.Actors = RepositoryStub.For<IActorRepository>((method, args) =>
+        {
+            Assert.True(work.InTransaction);
+            if (method == nameof(IActorRepository.GetActorWithMoviesAsync))
+                return Task.FromResult(expected == DeleteActorResult.NotFound ? null : actor);
+            Assert.Equal(nameof(IActorRepository.MarkActorForDeletion), method);
+            Assert.Same(actor, args![0]);
+            staged = true;
+            work.PendingChanges = true;
+            return null;
+        });
+
+        var result = await ServiceManager.Create(work).Actors.DeleteActorAsync(actor.Id);
+        Assert.Equal(expected, result);
+        Assert.Equal(expected == DeleteActorResult.Deleted, staged);
+        Assert.Equal(staged ? 1 : 0, work.SaveCalls);
+    }
+
+    [Fact]
+    public async Task PersonReadSkipsTransactionAndMissingPersonUpdateSkipsSave()
+    {
+        var work = new TestUnitOfWork();
+        var observedTransactions = new List<bool>();
+        work.Persons = RepositoryStub.For<IPersonRepository>((method, _) =>
+        {
+            Assert.Equal(nameof(IPersonRepository.GetPersonAsync), method);
+            observedTransactions.Add(work.InTransaction);
+            return Task.FromResult<Person?>(null);
+        });
+
+        var persons = ServiceManager.Create(work).Persons;
+        Assert.Null(await persons.GetPersonByIdAsync(7));
+        Assert.Null(await persons.UpdatePersonAsync(7, new PersonUpdateDTO { Name = "Alex", LastName = "Rivera" }));
+        Assert.Equal(new[] { false, true }, observedTransactions);
         Assert.Equal(0, work.SaveCalls);
     }
 
@@ -261,10 +354,11 @@ public class ServiceBehaviorTests
         var otherActor = new Actor { Id = 4, Person = person, StageName = "Other identity" };
         var work = new TestUnitOfWork
         {
+            PendingChanges = true,
             Persons = RepositoryStub.For<IPersonRepository>((_, _) => Task.FromResult<Person?>(person))
         };
 
-        var result = await new PersonService(work).UpdatePersonAsync(10, new PersonUpdateDTO
+        var result = await ServiceManager.Create(work).Persons.UpdatePersonAsync(10, new PersonUpdateDTO
         {
             Name = "Alexandra", LastName = "Rivera", BirthDate = new DateTime(1990, 5, 12)
         });

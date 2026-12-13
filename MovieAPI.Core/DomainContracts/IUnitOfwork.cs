@@ -13,6 +13,7 @@ namespace MovieAPI.Core.DomainContracts
 
         IGenreRepository Genres { get; }
         IPersonRepository Persons { get; }
+        bool HasPendingChanges();
         Task<int> SaveChangesAsync();
 
         /// <summary>Runs a service write in one transaction, including its checks and any saves.</summary>

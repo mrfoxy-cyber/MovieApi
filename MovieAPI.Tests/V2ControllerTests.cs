@@ -219,6 +219,7 @@ public class V2ControllerTests
         };
         var work = new TestUnitOfWork
         {
+            PendingChanges = true,
             Movies = RepositoryStub.For<IMovieRepository>((method, _) => method switch
             {
                 nameof(IMovieRepository.GetForUpdateAsync) => Task.FromResult<Movie?>(movie),
@@ -270,6 +271,7 @@ public class V2ControllerTests
         };
         var work = new TestUnitOfWork
         {
+            PendingChanges = true,
             Movies = RepositoryStub.For<IMovieRepository>((name, args) =>
             {
                 Assert.Equal(nameof(IMovieRepository.GetForUpdateAsync), name);
@@ -302,6 +304,7 @@ public class V2ControllerTests
         var movie = new Movie { Id = 7, Title = "Original", GenreId = 1, Genre = new Genre { Id = 1, Name = "Drama" } };
         var work = new TestUnitOfWork
         {
+            PendingChanges = true,
             Movies = RepositoryStub.For<IMovieRepository>((method, _) => method switch
             {
                 nameof(IMovieRepository.GetForUpdateAsync) => Task.FromResult<Movie?>(movie),
@@ -352,12 +355,12 @@ public class V2ControllerTests
         builder.Logging.ClearProviders();
         builder.WebHost.UseTestServer();
         builder.Services.AddSingleton(work);
-        builder.Services.AddScoped<IPersonService, PersonService>();
-        builder.Services.AddScoped<IActorService, ActorService>();
-        builder.Services.AddScoped<IMovieService>(sp => MovieServiceInterceptor.Create(sp.GetRequiredService<IUnitOfwork>()));
-        builder.Services.AddScoped<IReviewService, ReviewService>();
-        builder.Services.AddScoped<IGenreService, GenreService>();
-        builder.Services.AddScoped<IServiceManager, ServiceManager>();
+        builder.Services.AddScoped<IPersonService>(sp => sp.GetRequiredService<IServiceManager>().Persons);
+        builder.Services.AddScoped<IActorService>(sp => sp.GetRequiredService<IServiceManager>().Actors);
+        builder.Services.AddScoped<IMovieService>(sp => sp.GetRequiredService<IServiceManager>().Movies);
+        builder.Services.AddScoped<IReviewService>(sp => sp.GetRequiredService<IServiceManager>().Reviews);
+        builder.Services.AddScoped<IGenreService>(sp => sp.GetRequiredService<IServiceManager>().Genres);
+        builder.Services.AddScoped<IServiceManager>(sp => ServiceManager.Create(sp.GetRequiredService<IUnitOfwork>()));
         builder.Services.AddControllers().AddApplicationPart(typeof(MoviesV2Controller).Assembly);
         var app = builder.Build();
         app.MapControllers();

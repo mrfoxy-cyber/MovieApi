@@ -19,12 +19,12 @@ namespace MovieAPI
 
             builder.Services.AddDbContext<MovieContext>(options => options.UseSqlServer(connectionString));
             builder.Services.AddScoped<IUnitOfwork, UnitOfWork>();
-            builder.Services.AddScoped<IPersonService, PersonService>();
-            builder.Services.AddScoped<IActorService, ActorService>();
-            builder.Services.AddScoped<IMovieService>(sp => MovieServiceInterceptor.Create(sp.GetRequiredService<IUnitOfwork>()));
-            builder.Services.AddScoped<IReviewService, ReviewService>();
-            builder.Services.AddScoped<IGenreService, GenreService>();
-            builder.Services.AddScoped<IServiceManager, ServiceManager>();
+            builder.Services.AddScoped<IPersonService>(sp => sp.GetRequiredService<IServiceManager>().Persons);
+            builder.Services.AddScoped<IActorService>(sp => sp.GetRequiredService<IServiceManager>().Actors);
+            builder.Services.AddScoped<IMovieService>(sp => sp.GetRequiredService<IServiceManager>().Movies);
+            builder.Services.AddScoped<IReviewService>(sp => sp.GetRequiredService<IServiceManager>().Reviews);
+            builder.Services.AddScoped<IGenreService>(sp => sp.GetRequiredService<IServiceManager>().Genres);
+            builder.Services.AddScoped<IServiceManager>(sp => ServiceManager.Create(sp.GetRequiredService<IUnitOfwork>()));
 
             // Add services to the container.
 

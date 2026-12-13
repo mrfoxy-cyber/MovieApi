@@ -1,5 +1,7 @@
 ﻿using MovieAPI.Contracts.Services;
 
+using MovieAPI.Core.DomainContracts;
+
 namespace MovieAPI.Services
 {
     public class ServiceManager : IServiceManager
@@ -9,6 +11,17 @@ namespace MovieAPI.Services
         public IReviewService Reviews { get; }
         public IGenreService Genres { get; }
         public IPersonService Persons { get; }
+
+        public static ServiceManager Create(IUnitOfwork work)
+        {
+            var persons = ServiceInterceptor<IPersonService>.Wrap(new PersonService(work), work);
+            return new ServiceManager(
+                ServiceInterceptor<IActorService>.Wrap(new ActorService(work, persons), work),
+                ServiceInterceptor<IMovieService>.Wrap(new MovieService(work), work),
+                ServiceInterceptor<IReviewService>.Wrap(new ReviewService(work), work),
+                ServiceInterceptor<IGenreService>.Wrap(new GenreService(work), work),
+                persons);
+        }
 
         public ServiceManager(IActorService actors, IMovieService movies,
             IReviewService reviews, IGenreService genres, IPersonService persons)

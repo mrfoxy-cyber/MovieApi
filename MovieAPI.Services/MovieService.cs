@@ -67,180 +67,178 @@ namespace MovieAPI.Services
         /// Business rule: Movie titles must be unique. If a movie already has the
         /// requested title, return a conflict without saving the new movie.
         /// </remarks>
-        public Task<ServiceResult<MovieDTO>> CreateMovieAsync(MovieCreateV2DTO request)
-            => unitOfWork.ExecuteInTransactionAsync(async () =>
+        [UnitOfWork]
+        public async Task<ServiceResult<MovieDTO>> CreateMovieAsync(MovieCreateV2DTO request)
+        {
+            var title = request.Title.Trim();
+            var genreName = request.Genre?.Trim();
+
+            // Determine the genre based on the provided GenreId or Genre name
+            // Switch expression is used to handle different scenarios for genre retrieval.
+            Genre? genre = request.GenreId switch
             {
-                var title = request.Title.Trim();
-                var genreName = request.Genre?.Trim();
+                int id => await unitOfWork.Genres.GetGenreAsync(id),
+                null when !string.IsNullOrEmpty(genreName)
+                    => await unitOfWork.Genres.GetGenreByNameAsync(genreName),
+                _ => null
+            };
 
-                // Determine the genre based on the provided GenreId or Genre name
-                // Switch expression is used to handle different scenarios for genre retrieval.
-                Genre? genre = request.GenreId switch
-                {
-                    int id => await unitOfWork.Genres.GetGenreAsync(id),
-                    null when !string.IsNullOrEmpty(genreName)
-                        => await unitOfWork.Genres.GetGenreByNameAsync(genreName),
-                    _ => null
-                };
+            switch (genre)
+            {
+                case null when request.GenreId is int id:
+                    return ServiceResult<MovieDTO>.Failure(ServiceError.Validation,
+                        $"No genre exists with ID {id}.", nameof(request.GenreId));
 
-                switch (genre)
-                {
-                    case null when request.GenreId is int id:
-                        return ServiceResult<MovieDTO>.Failure(ServiceError.Validation,
-                            $"No genre exists with ID {id}.", nameof(request.GenreId));
+                case null when !string.IsNullOrEmpty(genreName):
+                    return ServiceResult<MovieDTO>.Failure(ServiceError.Validation,
+                        $"The genre '{genreName}' does not exist.", nameof(request.Genre));
 
-                    case null when !string.IsNullOrEmpty(genreName):
-                        return ServiceResult<MovieDTO>.Failure(ServiceError.Validation,
-                            $"The genre '{genreName}' does not exist.", nameof(request.Genre));
+                case null:
+                    return ServiceResult<MovieDTO>.Failure(ServiceError.Validation,
+                        "Provide a genre name or a genre ID.", nameof(request.Genre));
 
-                    case null:
-                        return ServiceResult<MovieDTO>.Failure(ServiceError.Validation,
-                            "Provide a genre name or a genre ID.", nameof(request.Genre));
+                case Genre found when request.GenreId.HasValue &&
+                          !string.IsNullOrEmpty(genreName) &&
+                          !string.Equals(found.Name, genreName, StringComparison.OrdinalIgnoreCase):
+                    return ServiceResult<MovieDTO>.Failure(ServiceError.Validation,
+                        $"Genre ID {found.Id} belongs to '{found.Name}', but you sent '{genreName}'.",
+                        nameof(request.Genre));
+            }
 
-                    case Genre found when request.GenreId.HasValue &&
-                              !string.IsNullOrEmpty(genreName) &&
-                              !string.Equals(found.Name, genreName, StringComparison.OrdinalIgnoreCase):
-                        return ServiceResult<MovieDTO>.Failure(ServiceError.Validation,
-                            $"Genre ID {found.Id} belongs to '{found.Name}', but you sent '{genreName}'.",
-                            nameof(request.Genre));
-                }
+            if (await ConflictsWithExistingMovieAsync(title))
+            {
+                return ServiceResult<MovieDTO>.Failure(
+                    ServiceError.Conflict,
+                    $"A movie with the title '{title}' already exists.",
+                    nameof(request.Title));
+            }
 
-                if (await ConflictsWithExistingMovieAsync(title))
-                {
-                    return ServiceResult<MovieDTO>.Failure(
-                        ServiceError.Conflict,
-                        $"A movie with the title '{title}' already exists.",
-                        nameof(request.Title));
-                }
+            var movie = new Movie
+            {
+                Title = title,
+                Year = request.Year,
+                GenreId = genre.Id,
+                Genre = genre,
+                Duration = request.Duration
+            };
 
-                var movie = new Movie
-                {
-                    Title = title,
-                    Year = request.Year,
-                    GenreId = genre.Id,
-                    Genre = genre,
-                    Duration = request.Duration
-                };
-
-                unitOfWork.Movies.StageMovieAddition(movie);
-                await unitOfWork.SaveChangesAsync();
-                return ServiceResult<MovieDTO>.Success(DtoMapper.ToMovieDTO(movie));
-            });
+            unitOfWork.Movies.StageMovieAddition(movie);
+            await unitOfWork.SaveChangesAsync();
+            return ServiceResult<MovieDTO>.Success(DtoMapper.ToMovieDTO(movie));
+        }
 
         /// <summary>Updates an existing movie.</summary>
         /// <remarks>
         /// Business rule: A movie may keep its current title. If another movie
         /// already has the requested title, return a conflict and leave the movie unchanged.
         /// </remarks>
-        public Task<ServiceResult<MovieDTO>> UpdateMovieAsync(int id, MovieUpdateDTO request)
-            => unitOfWork.ExecuteInTransactionAsync(async () =>
+        [UnitOfWork]
+        public async Task<ServiceResult<MovieDTO>> UpdateMovieAsync(int id, MovieUpdateDTO request)
+        {
+            var title = request.Title.Trim();
+            var movie = await unitOfWork.Movies.GetForUpdateAsync(id);
+            if (movie is null)
             {
-                var title = request.Title.Trim();
-                var movie = await unitOfWork.Movies.GetForUpdateAsync(id);
-                if (movie is null)
-                {
-                    return ServiceResult<MovieDTO>.Failure(ServiceError.NotFound, "The movie does not exist.");
-                }
+                return ServiceResult<MovieDTO>.Failure(ServiceError.NotFound, "The movie does not exist.");
+            }
 
-                var genre = await unitOfWork.Genres.GetGenreAsync(request.GenreId);
-                if (genre is null)
-                {
-                    return ServiceResult<MovieDTO>.Failure(ServiceError.Validation,
-                        "The genre does not exist.", nameof(request.GenreId));
-                }
-
-                if (await ConflictsWithExistingMovieAsync(title, currentMovieId: id))
-                {
-                    return ServiceResult<MovieDTO>.Failure(
-                        ServiceError.Conflict,
-                        $"A movie with the title '{title}' already exists.",
-                        nameof(request.Title));
-                }
-
-                var proposedMovie = new Movie { Title = title, Genre = genre };
-                var castError = ValidateCastLimit(proposedMovie, movie.Actors.Count);
-                if (castError is not null) return castError;
-                if (movie.Details?.Budget is Budget budget)
-                {
-                    var budgetError = ValidateBudgetLimit(proposedMovie, budget.Amount, budget.Currency.Name);
-                    if (budgetError is not null) return budgetError;
-                }
-
-                movie.Title = title;
-                movie.Year = request.Year;
-                movie.GenreId = genre.Id;
-                movie.Genre = genre;
-                movie.Duration = request.Duration;
-
-                await unitOfWork.SaveChangesAsync();
-                return ServiceResult<MovieDTO>.Success(DtoMapper.ToMovieDTO(movie));
-            });
-
-        public Task<ServiceResult<MovieDTO>> PatchMovieAsync(int id, JsonPatchDocument<MoviePatchDTO> patchDocument)
-            => unitOfWork.ExecuteInTransactionAsync(async () =>
+            var genre = await unitOfWork.Genres.GetGenreAsync(request.GenreId);
+            if (genre is null)
             {
-                var movie = await unitOfWork.Movies.GetForUpdateAsync(id);
-                if (movie is null)
-                    return ServiceResult<MovieDTO>.Failure(ServiceError.NotFound, "The movie does not exist.");
+                return ServiceResult<MovieDTO>.Failure(ServiceError.Validation,
+                    "The genre does not exist.", nameof(request.GenreId));
+            }
 
-                var target = new MoviePatchDTO
-                {
-                    Movie = new MovieUpdateDTO
-                    {
-                        Title = movie.Title, Year = movie.Year, GenreId = movie.GenreId, Duration = movie.Duration
-                    },
-                    Details = new MovieDetailsPatchFields
-                    {
-                        Synopsis = movie.Details?.Synopsis, LanguageId = movie.Details?.LanguageId,
-                        BudgetAmount = movie.Details?.Budget.Amount, CurrencyId = movie.Details?.Budget.CurrencyId
-                    }
-                };
+            if (await ConflictsWithExistingMovieAsync(title, currentMovieId: id))
+            {
+                return ServiceResult<MovieDTO>.Failure(
+                    ServiceError.Conflict,
+                    $"A movie with the title '{title}' already exists.",
+                    nameof(request.Title));
+            }
 
-                foreach (var operation in patchDocument.Operations)
+            var proposedMovie = new Movie { Title = title, Genre = genre };
+            var castError = ValidateCastLimit(proposedMovie, movie.Actors.Count);
+            if (castError is not null) return castError;
+            if (movie.Details?.Budget is Budget budget)
+            {
+                var budgetError = ValidateBudgetLimit(proposedMovie, budget.Amount, budget.Currency.Name);
+                if (budgetError is not null) return budgetError;
+            }
+
+            movie.Title = title;
+            movie.Year = request.Year;
+            movie.GenreId = genre.Id;
+            movie.Genre = genre;
+            movie.Duration = request.Duration;
+
+            return ServiceResult<MovieDTO>.Success(DtoMapper.ToMovieDTO(movie));
+        }
+
+        [UnitOfWork]
+        public async Task<ServiceResult<MovieDTO>> PatchMovieAsync(int id, JsonPatchDocument<MoviePatchDTO> patchDocument)
+        {
+            var movie = await unitOfWork.Movies.GetForUpdateAsync(id);
+            if (movie is null)
+                return ServiceResult<MovieDTO>.Failure(ServiceError.NotFound, "The movie does not exist.");
+
+            var target = new MoviePatchDTO
+            {
+                Movie = new MovieUpdateDTO
                 {
-                    if (operation.op != "replace" || operation.path is null ||
-                        operation.path.Count(character => character == '/') != 2)
-                        return InvalidPatch("Use replace with an individual movie or details field.");
+                    Title = movie.Title, Year = movie.Year, GenreId = movie.GenreId, Duration = movie.Duration
+                },
+                Details = new MovieDetailsPatchFields
+                {
+                    Synopsis = movie.Details?.Synopsis, LanguageId = movie.Details?.LanguageId,
+                    BudgetAmount = movie.Details?.Budget.Amount, CurrencyId = movie.Details?.Budget.CurrencyId
                 }
+            };
 
-                string? patchError = null;
-                patchDocument.ApplyTo(target, error => patchError = error.ErrorMessage);
-                if (patchError is not null)
-                    return InvalidPatch(patchError);
+            foreach (var operation in patchDocument.Operations)
+            {
+                if (operation.op != "replace" || operation.path is null ||
+                    operation.path.Count(character => character == '/') != 2)
+                    return InvalidPatch("Use replace with an individual movie or details field.");
+            }
 
-                var fields = target.Movie;
-                var errors = new List<ValidationResult>();
-                if (!Validator.TryValidateObject(fields, new ValidationContext(fields), errors, true))
-                    return InvalidPatch(errors[0].ErrorMessage!, errors[0].MemberNames.FirstOrDefault());
+            string? patchError = null;
+            patchDocument.ApplyTo(target, error => patchError = error.ErrorMessage);
+            if (patchError is not null)
+                return InvalidPatch(patchError);
 
-                var title = fields.Title.Trim();
-                if (title != movie.Title && await ConflictsWithExistingMovieAsync(title, id))
-                    return ServiceResult<MovieDTO>.Failure(ServiceError.Conflict, $"A movie with the title '{title}' already exists.", "Title");
+            var fields = target.Movie;
+            var errors = new List<ValidationResult>();
+            if (!Validator.TryValidateObject(fields, new ValidationContext(fields), errors, true))
+                return InvalidPatch(errors[0].ErrorMessage!, errors[0].MemberNames.FirstOrDefault());
 
-                var genre = fields.GenreId == movie.GenreId ? movie.Genre : await unitOfWork.Genres.GetGenreAsync(fields.GenreId);
-                if (genre is null)
-                    return InvalidPatch("The genre does not exist.", "GenreId");
+            var title = fields.Title.Trim();
+            if (title != movie.Title && await ConflictsWithExistingMovieAsync(title, id))
+                return ServiceResult<MovieDTO>.Failure(ServiceError.Conflict, $"A movie with the title '{title}' already exists.", "Title");
 
-                var proposedMovie = new Movie { Title = title, Genre = genre };
-                var castError = ValidateCastLimit(proposedMovie, movie.Actors.Count);
-                if (castError is not null) return castError;
+            var genre = fields.GenreId == movie.GenreId ? movie.Genre : await unitOfWork.Genres.GetGenreAsync(fields.GenreId);
+            if (genre is null)
+                return InvalidPatch("The genre does not exist.", "GenreId");
 
-                var changesDetails = patchDocument.Operations.Any(op =>
-                    op.path.StartsWith("/details/", StringComparison.OrdinalIgnoreCase));
-                if (changesDetails || movie.Details is not null && genre.Id != movie.GenreId)
-                {
-                    var error = await UpdatePatchedDetailsAsync(movie, proposedMovie, target.Details);
-                    if (error is not null) return error;
-                }
+            var proposedMovie = new Movie { Title = title, Genre = genre };
+            var castError = ValidateCastLimit(proposedMovie, movie.Actors.Count);
+            if (castError is not null) return castError;
 
-                movie.Title = title;
-                movie.Year = fields.Year;
-                movie.Duration = fields.Duration;
-                movie.Genre = genre;
-                movie.GenreId = genre.Id;
-                await unitOfWork.SaveChangesAsync();
-                return ServiceResult<MovieDTO>.Success(DtoMapper.ToMovieDTO(movie));
-            });
+            var changesDetails = patchDocument.Operations.Any(op =>
+                op.path.StartsWith("/details/", StringComparison.OrdinalIgnoreCase));
+            if (changesDetails || movie.Details is not null && genre.Id != movie.GenreId)
+            {
+                var error = await UpdatePatchedDetailsAsync(movie, proposedMovie, target.Details);
+                if (error is not null) return error;
+            }
+
+            movie.Title = title;
+            movie.Year = fields.Year;
+            movie.Duration = fields.Duration;
+            movie.Genre = genre;
+            movie.GenreId = genre.Id;
+            return ServiceResult<MovieDTO>.Success(DtoMapper.ToMovieDTO(movie));
+        }
 
         private static ServiceResult<MovieDTO> InvalidPatch(string message, string? field = null) =>
             ServiceResult<MovieDTO>.Failure(ServiceError.Validation, message, field);
