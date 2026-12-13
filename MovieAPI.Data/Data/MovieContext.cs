@@ -4,17 +4,36 @@ using MovieAPI.Core.Models;
 namespace MovieAPI.Data;
 public class MovieContext(DbContextOptions<MovieContext> options) : DbContext(options)
 {
-    public DbSet<MovieAPI.Core.Models.Movie> Movie { get; set; } = default!;
+    public DbSet<MovieAPI.Core.Models.MovieMetadata> MovieMetadata { get; set; } = default!;
     public DbSet<Actor> Actor => Set<Actor>();
+    internal DbSet<MovieAPI.Core.DTOs.ActorDTO> ActorView => Set<MovieAPI.Core.DTOs.ActorDTO>();
     public DbSet<Review> Review => Set<Review>();
 
     public DbSet<Genre> Genre => Set<Genre>();
+    internal DbSet<MovieDetailsViewRow> MovieDetailsView => Set<MovieDetailsViewRow>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
+        modelBuilder.Entity<MovieAPI.Core.DTOs.ActorDTO>(view =>
+        {
+            view.HasNoKey();
+            view.ToView("vw_Actor", "dbo");
+        });
+        modelBuilder.Entity<MovieMetadata>().ToTable("MovieMetadata");
+        modelBuilder.Entity<MovieMetadata>()
+            .HasMany(movie => movie.Reviews)
+            .WithOne()
+            .HasForeignKey(review => review.MovieId);
 
-        modelBuilder.Entity<Movie>()
+        modelBuilder.Entity<MovieDetailsViewRow>(view =>
+        {
+            view.HasNoKey();
+            view.ToView("Movie", "dbo");
+            view.Property(row => row.BudgetAmount).HasColumnType("decimal(18,4)");
+        });
+
+        modelBuilder.Entity<MovieMetadata>()
             .HasOne(movie => movie.Genre)
             .WithMany()
             .HasForeignKey(movie => movie.GenreId)
@@ -45,18 +64,18 @@ public class MovieContext(DbContextOptions<MovieContext> options) : DbContext(op
             .WithOne()
             .HasForeignKey<MovieDetails>(details => details.BudgetId);
 
-        modelBuilder.Entity<Movie>()
+        modelBuilder.Entity<MovieMetadata>()
             .HasOne(movie => movie.Details)
             .WithOne()
             .HasForeignKey<MovieDetails>(details => details.MovieId);   
 
-        modelBuilder.Entity<Movie>()
+        modelBuilder.Entity<MovieMetadata>()
             .HasMany(movie => movie.Actors)
             .WithMany(actor => actor.Movies)
             .UsingEntity<Dictionary<string, object>>(
                 "MovieActor",
                 j => j.HasOne<Actor>().WithMany().HasForeignKey("ActorId").OnDelete(DeleteBehavior.Restrict),
-                j => j.HasOne<Movie>().WithMany().HasForeignKey("MovieId"),
+                j => j.HasOne<MovieMetadata>().WithMany().HasForeignKey("MovieId"),
                 j =>
                 {
                     j.HasKey("MovieId", "ActorId");

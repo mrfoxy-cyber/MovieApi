@@ -1,32 +1,20 @@
-﻿using MovieAPI.Core.Models;
+using MovieAPI.Core.DTOs;
 using MovieAPI.Core.Pagination;
 
-namespace MovieAPI.Core.DomainContracts
+namespace MovieAPI.Core.DomainContracts;
+
+public interface IActorRepository
 {
-    public interface IActorRepository
-    {
-        Task<Actor?> GetActorAsync(int actorId);
-        Task<Actor?> GetActorWithMoviesAsync(int actorId);
+    Task<ActorDTO?> GetActorAsync(int actorId);
+    Task<PagedResult<ActorDTO>> GetAllActorsAsync(PagingParameters paging);
+    Task<PagedResult<ActorDTO>> GetActorsByMovieIdAsync(int movieId, PagingParameters paging);
+    Task<PagedResult<ActorDTO>> GetActorsByBirthYearAsync(int birthYear, PagingParameters paging);
+    Task<PagedResult<ActorDTO>> GetActorsByMovieTitleAsync(string title, PagingParameters paging);
+    Task<bool> HasMoviesAsync(int actorId);
 
-        Task<Actor?> GetActorByPersonIdAsync(int personId);
-
-        Task<PagedResult<Actor>> GetAllActorsAsync(PagingParameters paging);
-
-        Task<IEnumerable<Actor>> GetActorsWithoutMoviesAsync();
-
-        Task<PagedResult<Actor>> GetActorsByMovieIdAsync(int movieId, PagingParameters paging);
-        Task<PagedResult<Actor>> GetActorsByBirthYearAsync(int birthYear, PagingParameters paging);
-        Task<PagedResult<Actor>> GetActorsByMovieTitleAsync(string title, PagingParameters paging);
-
-        Task<Actor?> GetActorForVerificationAsync(int actorId);
-
-        // These methods only stage changes; SaveChangesAsync persists them.
-        void StageActorAddition(Actor actor);
-        void MarkActorForDeletion(Actor actor);
-
-        // Pass a tracked actor whose Movies collection has been loaded,
-        // for example by GetActorWithMoviesAsync. No database lookup occurs here.
-        void StageActorAssignmentToMovie(Actor actor, Movie movie);
-        void StageActorRemovalFromMovie(Actor actor, Movie movie);
-    }
+    // Stage changes only. The creation callback verifies the stored actor after the interceptor saves.
+    Func<int, Task<ActorDTO>> StageInsert(ActorDTO request);
+    Task<ActorDTO?> StageUpdateAsync(int actorId, ActorDTO request);
+    Task StageDeleteAsync(int actorId);
+    Task StageActorAssignmentToMovieAsync(int actorId, int movieId);
 }

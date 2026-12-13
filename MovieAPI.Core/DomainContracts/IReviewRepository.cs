@@ -1,17 +1,14 @@
-﻿using MovieAPI.Core.Models;
-
+using MovieAPI.Core.DTOs;
 using MovieAPI.Core.Pagination;
 
-namespace MovieAPI.Core.DomainContracts
+namespace MovieAPI.Core.DomainContracts;
+
+public interface IReviewRepository
 {
-    public interface IReviewRepository
-    {
-        Task<Review?> GetReviewAsync(int reviewId);
+    Task<ReviewDTO?> GetReviewAsync(int reviewId);
+    Task<PagedResult<ReviewDTO>> GetReviewsAsync(PagingParameters paging, int? movieId = null);
 
-        Task<PagedResult<Review>> GetReviewsAsync(PagingParameters paging, int? movieId = null);
-
-        // These methods only stage changes; SaveChangesAsync persists them.
-        void StageReviewAddition(Review review);
-        void MarkReviewForDeletion(Review review);
-    }
+    // Stage changes only; the interceptor saves them and then builds creation results.
+    Task<Func<ReviewDTO>> StageInsertAsync(int movieId, ReviewCreateDTO request);
+    Task<bool> StageDeleteAsync(int reviewId);
 }

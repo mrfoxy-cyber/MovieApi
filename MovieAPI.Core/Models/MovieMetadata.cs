@@ -1,6 +1,6 @@
 ﻿namespace MovieAPI.Core.Models
 {
-    public class Movie
+    public class MovieMetadata
     {
         public int Id { get; set; }
         public required string Title { get; set; }

@@ -1,61 +1,66 @@
-﻿using Microsoft.EntityFrameworkCore;
+using System.Linq.Expressions;
+using Microsoft.EntityFrameworkCore;
 using MovieAPI.Core.DomainContracts;
+using MovieAPI.Core.DTOs;
 using MovieAPI.Core.Models;
 using MovieAPI.Core.Pagination;
 using MovieAPI.Data.Extensions;
 
-namespace MovieAPI.Data.Repositories
+namespace MovieAPI.Data.Repositories;
+
+public class GenreRepository(MovieContext context) : IGenreRepository
 {
-    public class GenreRepository : IGenreRepository
+    private static readonly Expression<Func<Genre, GenreDTO>> Projection = genre => new GenreDTO
     {
-        private readonly MovieContext _context;
-        public GenreRepository(MovieContext context)
-        {
-            _context = context;
-        }
-        void IGenreRepository.StageGenreAddition(Genre genre)
-        {
-            _context.Genre.Add(genre);
-        }
+        Id = genre.Id,
+        Name = genre.Name
+    };
+    private static readonly Func<Genre, GenreDTO> ToDto = Projection.Compile();
 
-        async Task<PagedResult<Genre>> IGenreRepository.GetAllGenresAsync(PagingParameters pagingParameters)
-        {
-            return await _context.Set<Genre>()
-                                .AsNoTracking()
-                                .OrderBy(genre => genre.Id)
-                                .ToPagedResultAsync(pagingParameters);
-        }
+    public Task<PagedResult<GenreDTO>> GetAllGenresAsync(PagingParameters paging) =>
+        context.Genre.AsNoTracking().Select(Projection).OrderBy(genre => genre.Id)
+            .ToPagedResultAsync(paging);
 
-        async Task<Genre?> IGenreRepository.GetGenreAsync(int genreId)
-        {
-            return await _context.Set<Genre>().FirstOrDefaultAsync(g => g.Id == genreId);
-        }
+    public Task<GenreDTO?> GetGenreAsync(int genreId) =>
+        context.Genre.AsNoTracking().Where(genre => genre.Id == genreId)
+            .Select(Projection).FirstOrDefaultAsync();
 
-        async Task<Genre?> IGenreRepository.GetGenreByMovieIdAsync(int movieId)
-        {
-            return await _context.Movie
-                            .Where(movie => movie.Id == movieId)
-                            .Select(movie => movie.Genre)
-                            .SingleOrDefaultAsync();
-        }
+    public Task<GenreDTO?> GetGenreByNameAsync(string name) =>
+        context.Genre.AsNoTracking().Where(genre => genre.Name == name)
+            .Select(Projection).FirstOrDefaultAsync();
 
-        void IGenreRepository.MarkGenreForDeletion(Genre genre)
-        {
-            _context.Genre.Remove(genre);
-        }
+    public Task<GenreDTO?> GetGenreByMovieIdAsync(int movieId) =>
+        context.MovieMetadata.AsNoTracking().Where(movie => movie.Id == movieId)
+            .Select(movie => movie.Genre).Select(Projection).SingleOrDefaultAsync();
 
-        async Task<Genre?> IGenreRepository.GetGenreByNameAsync(string name)
-        {
-            return await _context.Genre.FirstOrDefaultAsync(g => g.Name == name);
-        }
+    public Task<PagedResult<GenreDTO>> GetGenresWithoutMoviesAsync(PagingParameters paging) =>
+        context.Genre.AsNoTracking()
+            .Where(genre => !context.MovieMetadata.Any(movie => movie.GenreId == genre.Id))
+            .Select(Projection).OrderBy(genre => genre.Id).ToPagedResultAsync(paging);
 
-        async Task<PagedResult<Genre>> IGenreRepository.GetGenresWithoutMoviesAsync(PagingParameters pagingParameters)
-        {
-            return await _context.Set<Genre>()
-                .AsNoTracking()
-                .Where(genre => !_context.Movie.Any(m => m.GenreId == genre.Id))
-                .OrderBy(genre => genre.Id)
-                .ToPagedResultAsync(pagingParameters);
-        }
+    public Func<GenreDTO> StageInsert(GenreWriteDTO request)
+    {
+        var genre = new Genre { Name = request.Name };
+        context.Genre.Add(genre);
+        // Build the DTO after saving, when the database has assigned the ID.
+        return () => ToDto(genre);
+    }
+
+    public async Task<GenreDTO?> StageUpdateAsync(int genreId, GenreWriteDTO request)
+    {
+        var genre = await context.Genre.FindAsync(genreId);
+        if (genre is null) return null;
+
+        genre.Name = request.Name;
+        return ToDto(genre);
+    }
+
+    public async Task<bool> StageDeleteAsync(int genreId)
+    {
+        var genre = await context.Genre.FindAsync(genreId);
+        if (genre is null) return false;
+
+        context.Genre.Remove(genre);
+        return true;
     }
 }

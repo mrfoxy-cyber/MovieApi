@@ -24,7 +24,7 @@ public class PersonsV2Controller(IServiceManager services) : ControllerBase
     }
 
     [HttpPut("{id:int}")]
-    public async Task<ActionResult<PersonDTO>> UpdatePerson(int id, PersonUpdateDTO request)
+    public async Task<ActionResult<PersonDTO>> UpdatePerson(int id, PersonDTO request)
     {
         var person = await services.Persons.UpdatePersonAsync(id, request);
         if (person is null) return NotFound();

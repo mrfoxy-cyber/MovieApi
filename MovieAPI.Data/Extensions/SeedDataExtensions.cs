@@ -161,9 +161,9 @@ namespace MovieAPI.Data.Extensions
             };
 
 
-            Movie[] movies =
+            MovieMetadata[] movies =
             [
-                new Movie
+                new MovieMetadata
                 {
                     Title = "Lost in Time",
                     Year = 2021,
@@ -173,7 +173,7 @@ namespace MovieAPI.Data.Extensions
                     Actors = [alexActor],
                     Reviews = [reviews[0], reviews[1]]
                 },
-                new Movie
+                new MovieMetadata
                 {
                     Title = "The Last Ferry",
                     Year = 2022,
@@ -183,7 +183,7 @@ namespace MovieAPI.Data.Extensions
                     Actors = [bellaActor, carlActor],
                     Reviews = [reviews[2], reviews[3]]
                 },
-                new Movie
+                new MovieMetadata
                 {
                     Title = "Signals at Dawn",
                     Year = 2023,
@@ -193,7 +193,7 @@ namespace MovieAPI.Data.Extensions
                     Actors = [dinaActor, eliasActor, freyaActor],
                     Reviews = [reviews[4], reviews[5]]
                 },
-                new Movie
+                new MovieMetadata
                 {
                     Title = "The Empty Platform",
                     Year = 2024,
@@ -203,7 +203,7 @@ namespace MovieAPI.Data.Extensions
                     Actors = [gabeActor, alexActor, bellaActor, dinaActor],
                     Reviews = [reviews[6], reviews[7]]
                 },
-                new Movie
+                new MovieMetadata
                 {
                     Title = "Winter Letters",
                     Year = 2025,
@@ -219,12 +219,12 @@ namespace MovieAPI.Data.Extensions
                 .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
             if (existingGenreNames.Count == 0
-                    && !context.Movie.Any()
+                    && !context.MovieMetadata.Any()
                     && !context.Set<Person>().Any()
                     && !context.Set<Languages>().Any()
                     && !context.Set<Currencies>().Any())
             {
-                context.Movie.AddRange(movies);
+                context.MovieMetadata.AddRange(movies);
             }
 
             context.Genre.AddRange(genres.Where(genre => !existingGenreNames.Contains(genre.Name)));

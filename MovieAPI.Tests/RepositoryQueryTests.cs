@@ -2,6 +2,8 @@ using System.Data.Common;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using MovieAPI.Core.DomainContracts;
+using MovieAPI.Core.DTOs;
+using MovieAPI.Core.Models;
 using MovieAPI.Core.Pagination;
 using MovieAPI.Data;
 using MovieAPI.Data.Repositories;
@@ -17,7 +19,18 @@ public class RepositoryQueryTests
     [InlineData("movie-details")]
     [InlineData("actor-birth-year")]
     [InlineData("actor-movie-title")]
+    [InlineData("actor-movie-id")]
+    [InlineData("actor-by-id")]
+    [InlineData("person-by-id")]
     [InlineData("persons")]
+    [InlineData("genres")]
+    [InlineData("genre-by-id")]
+    [InlineData("genre-by-name")]
+    [InlineData("genre-by-movie")]
+    [InlineData("genres-without-movies")]
+    [InlineData("reviews")]
+    [InlineData("reviews-by-movie")]
+    [InlineData("review-by-id")]
     public async Task QueriesCompileBeforeAnyDatabaseConnection(string query)
     {
         // EF translates the query before opening its connection. Opening is always blocked here.
@@ -29,6 +42,8 @@ public class RepositoryQueryTests
         IMovieRepository movies = new MovieRepository(context);
         IActorRepository actors = new ActorRepository(context);
         IPersonRepository persons = new PersonRepository(context);
+        IGenreRepository genres = new GenreRepository(context);
+        IReviewRepository reviews = new ReviewRepository(context);
 
         var paging = new PagingParameters();
         Func<Task> execute = query switch
@@ -38,11 +53,80 @@ public class RepositoryQueryTests
             "movie-details" => () => movies.GetDetailsAsync(7),
             "actor-birth-year" => () => actors.GetActorsByBirthYearAsync(1990, paging),
             "actor-movie-title" => () => actors.GetActorsByMovieTitleAsync("Example", paging),
+            "actor-movie-id" => () => actors.GetActorsByMovieIdAsync(7, paging),
+            "actor-by-id" => () => actors.GetActorAsync(3),
+            "person-by-id" => () => persons.GetPersonAsync(3),
             "persons" => () => persons.GetAllPersonsAsync(paging),
+            "genres" => () => genres.GetAllGenresAsync(paging),
+            "genre-by-id" => () => genres.GetGenreAsync(3),
+            "genre-by-name" => () => genres.GetGenreByNameAsync("Drama"),
+            "genre-by-movie" => () => genres.GetGenreByMovieIdAsync(7),
+            "genres-without-movies" => () => genres.GetGenresWithoutMoviesAsync(paging),
+            "reviews" => () => reviews.GetReviewsAsync(paging),
+            "reviews-by-movie" => () => reviews.GetReviewsAsync(paging, 7),
+            "review-by-id" => () => reviews.GetReviewAsync(3),
             _ => throw new ArgumentOutOfRangeException(nameof(query))
         };
 
         await Assert.ThrowsAsync<ConnectionBlockedException>(execute);
+    }
+
+    [Fact]
+    public void ActorCreationStagesBothTablesAndIgnoresClientId()
+    {
+        var options = new DbContextOptionsBuilder<MovieContext>()
+            .UseSqlServer("Server=localhost;Database=NotOpened;Integrated Security=true;TrustServerCertificate=true")
+            .AddInterceptors(new BlockDatabaseConnection()).Options;
+        using var context = new MovieContext(options);
+        var repository = new ActorRepository(context);
+
+        repository.StageInsert(new ActorDTO
+        {
+            Id = 987, Name = "Alex", LastName = "Rivera", StageName = "Alex Rivers", BirthDate = null
+        });
+
+        var actor = Assert.Single(context.ChangeTracker.Entries<Actor>());
+        var person = Assert.Single(context.ChangeTracker.Entries<Person>());
+        Assert.Equal(EntityState.Added, actor.State);
+        Assert.Equal(EntityState.Added, person.State);
+        Assert.NotEqual(987, actor.Entity.Id);
+        Assert.Same(person.Entity, actor.Entity.Person);
+        Assert.Equal("Alex Rivers", actor.Entity.StageName);
+        Assert.Equal(("Alex", "Rivera", default(DateTime)),
+            (person.Entity.Name, person.Entity.LastName, person.Entity.BirthDate));
+        Assert.Equal(2, context.ChangeTracker.Entries().Count());
+        Assert.Equal("vw_Actor", context.Model.FindEntityType(typeof(ActorDTO))!.GetViewName());
+        Assert.Null(context.Model.FindEntityType(typeof(ActorDTO))!.FindPrimaryKey());
+    }
+
+    [Fact]
+    public async Task RepositoryCreationResultsUseGeneratedIdsAndPreserveReviewerIdentity()
+    {
+        var options = new DbContextOptionsBuilder<MovieContext>()
+            .UseSqlServer("Server=localhost;Database=NotOpened;Integrated Security=true;TrustServerCertificate=true")
+            .AddInterceptors(new BlockDatabaseConnection()).Options;
+        using var context = new MovieContext(options);
+        var reviewer = new Person { Id = 3, Name = "Alex", LastName = "Rivera" };
+        context.Attach(reviewer);
+
+        var genreResult = new GenreRepository(context).StageInsert(new GenreWriteDTO { Name = "  Drama  " });
+        var reviewResult = await new ReviewRepository(context).StageInsertAsync(7,
+            new ReviewCreateDTO { ReviewerId = 3, Rating = 5, Comment = "Enjoyed it" });
+
+        var genre = Assert.Single(context.ChangeTracker.Entries<Genre>()).Entity;
+        var review = Assert.Single(context.ChangeTracker.Entries<Review>()).Entity;
+        Assert.Equal(7, review.MovieId);
+        Assert.Same(reviewer, review.Reviewer);
+        Assert.Equal(EntityState.Unchanged, context.Entry(reviewer).State);
+        Assert.Equal(2, context.ChangeTracker.Entries().Count(entry => entry.State == EntityState.Added));
+
+        // Simulate the generated keys becoming available when the interceptor saves.
+        genre.Id = 12;
+        review.Id = 42;
+        Assert.Equal((12, "Drama"), (genreResult().Id, genreResult().Name));
+        var result = reviewResult();
+        Assert.Equal((42, "Alex Rivera", 5, "Enjoyed it"),
+            (result.Id, result.ReviewerName, result.Rating, result.Comment));
     }
 
     private sealed class ConnectionBlockedException : Exception;

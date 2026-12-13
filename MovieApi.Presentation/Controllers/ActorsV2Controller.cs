@@ -21,9 +21,9 @@ namespace MovieAPI.Presentation.Controllers
         }
 
         [HttpPost("Create")]
-        public async Task<ActionResult<ActorDTO>> CreateActor(ActorWriteDTO actorWriteDto)
+        public async Task<ActionResult<ActorDTO>> CreateActor(ActorDTO request)
         {
-            var result = await services.Actors.CreateActorAsync(actorWriteDto);
+            var result = await services.Actors.CreateActorAsync(request);
             if (!result.IsSuccess) return ToErrorResult(result);
             var actor = result.Value!;
             return CreatedAtAction(nameof(GetActorById),
@@ -46,7 +46,7 @@ namespace MovieAPI.Presentation.Controllers
 
         // PUT /api/v2/actors/5 updates actor 5's stage name and personal details.
         [HttpPut("{id:int}")]
-        public async Task<IActionResult> PutActor(int id, ActorWriteDTO request)
+        public async Task<IActionResult> PutActor(int id, ActorDTO request)
         {
             var actor = await services.Actors.UpdateActorAsync(id, request);
 

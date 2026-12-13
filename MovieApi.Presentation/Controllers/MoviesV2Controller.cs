@@ -36,7 +36,7 @@ public class MoviesV2Controller(IServiceManager services) : ServiceControllerBas
     }
 
     [HttpGet("{id:int}/details")]
-    public async Task<ActionResult<MovieDetailDTO>> GetMovieDetails(int id)
+    public async Task<ActionResult<MovieDTO>> GetMovieDetails(int id)
     {
         var movie = await services.Movies.GetMovieDetailsAsync(id);
         if (movie is null) return NotFound();
@@ -44,7 +44,7 @@ public class MoviesV2Controller(IServiceManager services) : ServiceControllerBas
     }
 
     [HttpPost]
-    public async Task<ActionResult<MovieDTO>> CreateMovie(MovieCreateV2DTO request)
+    public async Task<ActionResult<MovieDTO>> CreateMovie(MovieCreateDTO request)
     {
         var result = await services.Movies.CreateMovieAsync(request);
         if (!result.IsSuccess) return ToErrorResult(result);
@@ -61,7 +61,7 @@ public class MoviesV2Controller(IServiceManager services) : ServiceControllerBas
 
     [HttpPatch("{id:int}")]
     [Consumes("application/json-patch+json")]
-    public async Task<IActionResult> PatchMovie(int id, [FromBody] JsonPatchDocument<MoviePatchDTO> patchDocument)
+    public async Task<IActionResult> PatchMovie(int id, [FromBody] JsonPatchDocument<MovieDTO> patchDocument)
     {
         var result = await services.Movies.PatchMovieAsync(id, patchDocument);
         if (!result.IsSuccess) return ToErrorResult(result);

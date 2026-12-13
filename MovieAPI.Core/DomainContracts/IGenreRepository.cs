@@ -1,21 +1,18 @@
-﻿using MovieAPI.Core.Models;
+using MovieAPI.Core.DTOs;
 using MovieAPI.Core.Pagination;
 
-namespace MovieAPI.Core.DomainContracts
+namespace MovieAPI.Core.DomainContracts;
+
+public interface IGenreRepository
 {
-    public interface IGenreRepository
-    {
-        Task<PagedResult<Genre>> GetAllGenresAsync(PagingParameters pagingParameters);
-        Task<Genre?> GetGenreAsync(int genreId);
+    Task<PagedResult<GenreDTO>> GetAllGenresAsync(PagingParameters paging);
+    Task<GenreDTO?> GetGenreAsync(int genreId);
+    Task<GenreDTO?> GetGenreByNameAsync(string name);
+    Task<PagedResult<GenreDTO>> GetGenresWithoutMoviesAsync(PagingParameters paging);
+    Task<GenreDTO?> GetGenreByMovieIdAsync(int movieId);
 
-        Task<Genre?> GetGenreByNameAsync(string name);
-
-        Task<PagedResult<Genre>> GetGenresWithoutMoviesAsync(PagingParameters pagingParameters);
-
-        Task<Genre?> GetGenreByMovieIdAsync(int movieId);
-
-        // These methods only stage changes; SaveChangesAsync persists them.
-        void StageGenreAddition(Genre genre);
-        void MarkGenreForDeletion(Genre genre);
-    }
+    // Stage changes only; the interceptor saves them and then builds creation results.
+    Func<GenreDTO> StageInsert(GenreWriteDTO request);
+    Task<GenreDTO?> StageUpdateAsync(int genreId, GenreWriteDTO request);
+    Task<bool> StageDeleteAsync(int genreId);
 }

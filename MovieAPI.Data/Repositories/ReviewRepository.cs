@@ -1,48 +1,60 @@
-﻿using Microsoft.EntityFrameworkCore;
+using System.Linq.Expressions;
+using Microsoft.EntityFrameworkCore;
 using MovieAPI.Core.DomainContracts;
+using MovieAPI.Core.DTOs;
 using MovieAPI.Core.Models;
 using MovieAPI.Core.Pagination;
 using MovieAPI.Data.Extensions;
 
-namespace MovieAPI.Data.Repositories
+namespace MovieAPI.Data.Repositories;
+
+public class ReviewRepository(MovieContext context) : IReviewRepository
 {
-    public class ReviewRepository : IReviewRepository
+    // Shared with movie reads so nested reviews have the same representation.
+    internal static readonly Expression<Func<Review, ReviewDTO>> Projection = review => new ReviewDTO
     {
-        private readonly MovieContext _context;
-        public ReviewRepository(MovieContext context)
-        {
-            _context = context;
-        }
+        Id = review.Id,
+        ReviewerName = review.Reviewer.Name + " " + review.Reviewer.LastName,
+        Comment = review.Comment,
+        Rating = (int)review.Rating
+    };
+    private static readonly Func<Review, ReviewDTO> ToDto = Projection.Compile();
 
-        void IReviewRepository.StageReviewAddition(Review review)
-        {
-            _context.Review.Add(review);
-        }
+    public Task<ReviewDTO?> GetReviewAsync(int reviewId) =>
+        context.Review.AsNoTracking().Where(review => review.Id == reviewId)
+            .Select(Projection).SingleOrDefaultAsync();
 
-        public Task<PagedResult<Review>> GetReviewsAsync(PagingParameters paging, int? movieId = null)
-        {
-            var reviews = _context.Review.AsNoTracking();
-            if (movieId.HasValue)
-            {
-                reviews = reviews.Where(review => review.MovieId == movieId.Value);
-            }
+    public Task<PagedResult<ReviewDTO>> GetReviewsAsync(PagingParameters paging, int? movieId = null)
+    {
+        var reviews = context.Review.AsNoTracking();
+        if (movieId.HasValue)
+            reviews = reviews.Where(review => review.MovieId == movieId.Value);
 
-            return reviews.Include(review => review.Reviewer)
-                .OrderBy(review => review.Id)
-                .ToPagedResultAsync(paging);
-        }
-
-        async Task<Review?> IReviewRepository.GetReviewAsync(int reviewId)
-        {
-            return await _context.Review
-                            .Include(review => review.Reviewer)
-                            .SingleOrDefaultAsync(review => review.Id == reviewId);
-        }
-
-        void IReviewRepository.MarkReviewForDeletion(Review review)
-        {
-            _context.Review.Remove(review);
-        }
+        return reviews.Select(Projection).OrderBy(review => review.Id).ToPagedResultAsync(paging);
     }
-   
+
+    public async Task<Func<ReviewDTO>> StageInsertAsync(int movieId, ReviewCreateDTO request)
+    {
+        var reviewer = await context.Set<Person>().FindAsync(request.ReviewerId)
+            ?? throw new InvalidOperationException("The reviewer does not exist.");
+        var review = new Review
+        {
+            MovieId = movieId,
+            ReviewerId = reviewer.Id,
+            Reviewer = reviewer,
+            Comment = request.Comment,
+            Rating = (Rating)request.Rating
+        };
+        context.Review.Add(review);
+        return () => ToDto(review);
+    }
+
+    public async Task<bool> StageDeleteAsync(int reviewId)
+    {
+        var review = await context.Review.FindAsync(reviewId);
+        if (review is null) return false;
+
+        context.Review.Remove(review);
+        return true;
+    }
 }

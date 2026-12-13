@@ -1,194 +1,73 @@
-﻿using MovieAPI.Contracts.Services;
+using MovieAPI.Contracts.Services;
 using MovieAPI.Core.DomainContracts;
 using MovieAPI.Core.DTOs;
-using MovieAPI.Core.Models;
 using MovieAPI.Core.Pagination;
 using MovieAPI.Core.ServiceResults;
 
-namespace MovieAPI.Services
+namespace MovieAPI.Services;
+
+internal sealed class ActorService(IUnitOfwork unitOfWork) : IActorService
 {
-    internal sealed class ActorService : IActorService
+    public Task<PagedResult<ActorDTO>> GetAllActorsAsync(PagingParameters paging) =>
+        unitOfWork.Actors.GetAllActorsAsync(paging);
+
+    public Task<ActorDTO?> GetActorByIdAsync(int id) => unitOfWork.Actors.GetActorAsync(id);
+
+    public Task<PagedResult<ActorDTO>> GetActorsByBirthYearAsync(int birthYear, PagingParameters paging) =>
+        unitOfWork.Actors.GetActorsByBirthYearAsync(birthYear, paging);
+
+    public Task<PagedResult<ActorDTO>> GetActorsByMovieIdAsync(int movieId, PagingParameters paging) =>
+        unitOfWork.Actors.GetActorsByMovieIdAsync(movieId, paging);
+
+    public Task<PagedResult<ActorDTO>> GetActorsByMovieTitleAsync(string title, PagingParameters paging) =>
+        unitOfWork.Actors.GetActorsByMovieTitleAsync(title.Trim(), paging);
+
+    [UnitOfWork]
+    public async Task<ServiceResult<bool>> AddActorToMovieAsync(int movieId, int actorId, bool allowExistingAssignment)
     {
-        private readonly IUnitOfwork _unitOfWork;
-        private readonly IPersonService _personService;
+        // The repository locks this movie for the transaction, including the cast-limit check.
+        var movie = await unitOfWork.Movies.GetForCastAssignmentAsync(movieId);
+        if (movie is null)
+            return ServiceResult<bool>.Failure(ServiceError.NotFound, "The movie does not exist.");
 
-        public ActorService(IUnitOfwork unitOfWork, IPersonService personService)
-        {
-            _unitOfWork = unitOfWork;
-            _personService = personService;
-        }
+        var actor = await unitOfWork.Actors.GetActorAsync(actorId);
+        if (actor is null)
+            return ServiceResult<bool>.Failure(ServiceError.NotFound, "The actor does not exist.");
 
-        public async Task<PagedResult<ActorDTO>> GetAllActorsAsync(PagingParameters paging)
-        {
-            var actorsPage = await _unitOfWork.Actors.GetAllActorsAsync(paging);
+        if (movie.Actors.Any(assignedActor => assignedActor.Id == actorId))
+            return allowExistingAssignment
+                ? ServiceResult<bool>.Success(true)
+                : ServiceResult<bool>.Failure(ServiceError.Conflict, "The actor is already assigned to this movie.");
 
-            var actorsDTOs = actorsPage.Items.Select(DtoMapper.ToActorDTO).ToList();
+        if (string.Equals(movie.Genre, "Documentary", StringComparison.OrdinalIgnoreCase) && movie.Actors.Count >= 10)
+            return ServiceResult<bool>.Failure(ServiceError.Conflict,
+                $"A movie in the '{movie.Genre}' genre can have at most 10 actors.");
 
-            return new PagedResult<ActorDTO>(
-                actorsDTOs,
-                actorsPage.TotalItems,
-                actorsPage.CurrentPage,
-                actorsPage.PageSize
-                );
-            
-        }
-
-        [UnitOfWork]
-        async Task<ServiceResult<bool>> IActorService.AddActorToMovieAsync(int movieId, int actorId, bool allowExistingAssignment)
-        {
-            var movie = await _unitOfWork.Movies.GetForCastAssignmentAsync(movieId);
-            if (movie is null)
-            {
-                return ServiceResult<bool>.Failure(ServiceError.NotFound, "The movie does not exist.");
-            }
-
-            var actor = await _unitOfWork.Actors.GetActorWithMoviesAsync(actorId);
-            if (actor is null)
-            {
-                return ServiceResult<bool>.Failure(ServiceError.NotFound, "The actor does not exist.");
-            }
-
-            if (actor.Movies.Any(assignedMovie => assignedMovie.Id == movieId))
-            {
-                if (allowExistingAssignment)
-                {
-                    return ServiceResult<bool>.Success(true);
-                }
-
-                return ServiceResult<bool>.Failure(ServiceError.Conflict,
-                    "The actor is already assigned to this movie.");
-            }
-
-            if (movie.CastLimit is int limit && movie.Actors.Count >= limit)
-            {
-                return ServiceResult<bool>.Failure(
-                    ServiceError.Conflict,
-                    $"A movie in the '{movie.Genre.Name}' genre can have at most {limit} actors.");
-            }
-
-            _unitOfWork.Actors.StageActorAssignmentToMovie(actor, movie);
-            return ServiceResult<bool>.Success(true);
-        }
-
-        [UnitOfWork]
-        Task<ServiceResult<ActorDTO>> IActorService.CreateActorAsync(ActorWriteDTO actorWriterDto)
-        {
-            var actor = new Actor
-            {
-                StageName = actorWriterDto.StageName,
-                Person = new Person
-                {
-                    Name = actorWriterDto.Name,
-                    LastName = actorWriterDto.LastName,
-                    BirthDate = actorWriterDto.BirthDate ?? default
-                }
-            };
-
-            _unitOfWork.Actors.StageActorAddition(actor);
-            return Task.FromResult(ServiceResult<ActorDTO>.SuccessAfterSave(
-                savedEntries => VerifyCreatedActorAsync(actor, savedEntries)));
-        }
-
-        private async Task<ActorDTO> VerifyCreatedActorAsync(Actor actor, int savedEntries)
-        {
-            if (savedEntries != 2)
-            {
-                throw new InvalidOperationException(
-                    $"Expected 2 saved entries, but EF reported {savedEntries}.");
-            }
-
-            var actorInDatabase = await _unitOfWork.Actors.GetActorForVerificationAsync(actor.Id);
-
-            if (actorInDatabase == null || actorInDatabase.Id != actor.Id || actorInDatabase.StageName != actor.StageName || actorInDatabase.Person.Id != actor.Person.Id ||
-                actorInDatabase.Person.Name != actor.Person.Name || actorInDatabase.Person.LastName != actor.Person.LastName ||
-                actorInDatabase.Person.BirthDate != actor.Person.BirthDate)
-            {
-                throw new InvalidOperationException(
-                    "The created actor could not be found in the database or database actor does not match up.");
-            }
-
-            return DtoMapper.ToActorDTO(actor);
-        }
-
-        [UnitOfWork]
-        async Task<DeleteActorResult> IActorService.DeleteActorAsync(int id)
-        {
-            var actor = await _unitOfWork.Actors.GetActorWithMoviesAsync(id);
-
-            if (actor is null)
-            {
-                return DeleteActorResult.NotFound;
-            }
-
-            if (actor.Movies.Any())
-            {
-                return DeleteActorResult.HasMovies;
-            }
-
-            // Only marks the Actor for deletion in memory; its Person is kept.
-            _unitOfWork.Actors.MarkActorForDeletion(actor);
-
-
-            return DeleteActorResult.Deleted;
-        }
-
-        async Task<ActorDTO?> IActorService.GetActorByIdAsync(int id)
-        {
-            var actor = await _unitOfWork.Actors.GetActorAsync(id);
-
-            if (actor is null)
-            {
-                return null;
-            }
-
-            return DtoMapper.ToActorDTO(actor);
-        }
-
-        async Task<PagedResult<ActorDTO>> IActorService.GetActorsByBirthYearAsync(int birthYear, PagingParameters pagingParameters)
-        {
-            var actorsPage = await _unitOfWork.Actors.GetActorsByBirthYearAsync(birthYear, pagingParameters);
-            var actorsDTOs = actorsPage.Items.Select(DtoMapper.ToActorDTO).ToList();
-
-            return new PagedResult<ActorDTO>(actorsDTOs, actorsPage.TotalItems, actorsPage.CurrentPage, actorsPage.PageSize);
-        }
-
-        async Task<PagedResult<ActorDTO>> IActorService.GetActorsByMovieIdAsync(int movieId, PagingParameters pagingParameters)
-        {
-            var actorsPage = await _unitOfWork.Actors.GetActorsByMovieIdAsync(movieId, pagingParameters);
-            var actorsDTOs = actorsPage.Items.Select(DtoMapper.ToActorDTO).ToList();
-
-            return new PagedResult<ActorDTO>(actorsDTOs, actorsPage.TotalItems, actorsPage.CurrentPage, actorsPage.PageSize);
-        }
-
-        async Task<PagedResult<ActorDTO>> IActorService.GetActorsByMovieTitleAsync(string title, PagingParameters pagingParameters)
-        {
-            var actorsPage = await _unitOfWork.Actors.GetActorsByMovieTitleAsync(title.Trim(), pagingParameters);
-            var actorsDTOs = actorsPage.Items.Select(DtoMapper.ToActorDTO).ToList();
-
-            return new PagedResult<ActorDTO>(actorsDTOs, actorsPage.TotalItems, actorsPage.CurrentPage, actorsPage.PageSize);
-        }
-
-        [UnitOfWork]
-        async Task<ActorDTO?> IActorService.UpdateActorAsync(int id, ActorWriteDTO actorWriterDto)
-        {
-            var actor = await _unitOfWork.Actors.GetActorAsync(id);
-
-            if (actor is null)
-            {
-                return null;
-            }
-
-            actor.StageName = actorWriterDto.StageName;
-
-            _personService.UpdatePersonInMemory(actor.Person, new PersonUpdateDTO
-            {
-                Name = actorWriterDto.Name,
-                LastName = actorWriterDto.LastName,
-                BirthDate = actorWriterDto.BirthDate
-            });
-
-
-            return DtoMapper.ToActorDTO(actor);
-        }
+        await unitOfWork.Actors.StageActorAssignmentToMovieAsync(actorId, movieId);
+        return ServiceResult<bool>.Success(true);
     }
+
+    [UnitOfWork]
+    public Task<ServiceResult<ActorDTO>> CreateActorAsync(ActorDTO request)
+    {
+        var verifyAfterSave = unitOfWork.Actors.StageInsert(request);
+        return Task.FromResult(ServiceResult<ActorDTO>.SuccessAfterSave(verifyAfterSave));
+    }
+
+    [UnitOfWork]
+    public async Task<DeleteActorResult> DeleteActorAsync(int id)
+    {
+        if (await unitOfWork.Actors.GetActorAsync(id) is null)
+            return DeleteActorResult.NotFound;
+
+        if (await unitOfWork.Actors.HasMoviesAsync(id))
+            return DeleteActorResult.HasMovies;
+
+        await unitOfWork.Actors.StageDeleteAsync(id);
+        return DeleteActorResult.Deleted;
+    }
+
+    [UnitOfWork]
+    public Task<ActorDTO?> UpdateActorAsync(int id, ActorDTO request) =>
+        unitOfWork.Actors.StageUpdateAsync(id, request);
 }

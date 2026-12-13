@@ -1,5 +1,6 @@
-﻿using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore;
 using MovieAPI.Core.DomainContracts;
+using MovieAPI.Core.DTOs;
 using MovieAPI.Core.Models;
 using MovieAPI.Core.Pagination;
 using MovieAPI.Data.Extensions;
@@ -16,45 +17,58 @@ namespace MovieAPI.Data.Repositories
             _context = context;
         }
 
-        async Task<IEnumerable<Movie>> IMovieRepository.GetAllAsync()
-        {
-            return await _context.Movie.ToListAsync();
-        }
-
-        async Task<Movie?> IMovieRepository.GetAsync(int id)
-        {
-            return await _context.Movie.Include(movie => movie.Genre).SingleOrDefaultAsync(movie => movie.Id == id);
-        }
-
-        public async Task<Movie?> GetForCastAssignmentAsync(int id)
+        public async Task<MovieDTO?> GetForCastAssignmentAsync(int id)
         {
             // Hold the movie lock until assignment commits so two requests cannot take the last place.
-            return await _context.Movie
-                .FromSql($"SELECT * FROM [Movie] WITH (UPDLOCK) WHERE [Id] = {id}")
+            var metadata = await _context.MovieMetadata
+                .FromSql($"SELECT * FROM [MovieMetadata] WITH (UPDLOCK) WHERE [Id] = {id}")
                 .AsSplitQuery()
                 .Include(movie => movie.Genre)
                 .Include(movie => movie.Actors)
                 .SingleOrDefaultAsync();
+            return metadata is null ? null : await GetDetailsAsync(id);
         }
 
         async Task<bool> IMovieRepository.AnyAsync(int id)
         {
-            return await _context.Movie.AnyAsync(m => m.Id == id);
+            return await _context.MovieMetadata.AnyAsync(m => m.Id == id);
         }
 
         public async Task<bool> AnyByGenreAsync(int genreId)
         {
-            return await _context.Movie.AnyAsync(movie => movie.GenreId == genreId);
+            return await _context.MovieMetadata.AnyAsync(movie => movie.GenreId == genreId);
         }
 
-        public async Task<PagedResult<Movie>> GetFilteredAsync(string? genre, int? year, string? actor, string? title, PagingParameters paging)
+        public Task<bool> TitleExistsAsync(string title, int? excludingMovieId) =>
+            _context.MovieMetadata.AnyAsync(movie => movie.Title == title && movie.Id != excludingMovieId);
+
+        private IQueryable<MovieDTO> MovieSummaries => _context.MovieDetailsView.Select(row => new MovieDTO
         {
-            IQueryable<Movie> query = _context.Movie.AsNoTracking().Include(movie => movie.Genre);
+            Id = row.MovieId,
+            Title = row.Title,
+            Year = row.Year,
+            Duration = row.Duration,
+            GenreId = row.GenreId,
+            Genre = row.GenreName,
+            Synopsis = row.Synopsis,
+            LanguageId = row.LanguageId,
+            Language = row.LanguageName,
+            BudgetAmount = row.BudgetAmount,
+            CurrencyId = row.CurrencyId,
+            Currency = row.CurrencyName
+        });
+
+        public Task<MovieDTO?> GetSummaryAsync(int id) =>
+            MovieSummaries.SingleOrDefaultAsync(movie => movie.Id == id);
+
+        public async Task<PagedResult<MovieDTO>> GetFilteredAsync(string? genre, int? year, string? actor, string? title, PagingParameters paging)
+        {
+            var query = MovieSummaries;
 
             if (!string.IsNullOrWhiteSpace(genre))
             {
                 var name = genre.Trim();
-                query = query.Where(movie => movie.Genre.Name == name);
+                query = query.Where(movie => movie.Genre == name);
             }
 
             if (year is int releaseYear)
@@ -65,8 +79,10 @@ namespace MovieAPI.Data.Repositories
             if (!string.IsNullOrWhiteSpace(actor))
             {
                 var name = actor.Trim();
-                query = query.Where(movie => movie.Actors.Any(castMember =>
-                    castMember.Person.Name + " " + castMember.Person.LastName == name));
+                var matchingMovieIds = _context.Actor
+                    .Where(castMember => castMember.Person.Name + " " + castMember.Person.LastName == name)
+                    .SelectMany(castMember => castMember.Movies.Select(movie => movie.Id));
+                query = query.Where(movie => matchingMovieIds.Contains(movie.Id));
             }
 
             if (!string.IsNullOrWhiteSpace(title))
@@ -79,35 +95,97 @@ namespace MovieAPI.Data.Repositories
                                 .ToPagedResultAsync(paging);
         }
 
-        public async Task<Movie?> GetWithActorsAsync(int id)
+        public async Task<MovieDTO?> GetWithActorsAsync(int id)
         {
-            return await _context.Movie
-                .AsNoTracking()
-                .Include(movie => movie.Genre)
-                .Include(movie => movie.Actors)
-                .ThenInclude(actor => actor.Person)
-                .SingleOrDefaultAsync(movie => movie.Id == id);
+            var summary = await GetSummaryAsync(id);
+            if (summary is null) return null;
+            summary.Actors = await GetCastAsync(id);
+            return summary;
         }
 
-        public async Task<Movie?> GetDetailsAsync(int id)
+        private Task<List<ActorDTO>> GetCastAsync(int id) => _context.ActorView
+            .Where(actor => _context.Actor.Any(stored => stored.Id == actor.Id &&
+                stored.Movies.Any(movie => movie.Id == id)))
+            .OrderBy(actor => actor.Id)
+            .ToListAsync();
+
+        public async Task<MovieDTO?> GetDetailsAsync(int id)
         {
-            return await _context.Movie
-                .AsNoTracking()
-                .AsSplitQuery()
-                .Include(movie => movie.Genre)
-                .Include(movie => movie.Details)
-                    .ThenInclude(details => details!.Language)
-                .Include(movie => movie.Details)
-                    .ThenInclude(details => details!.Budget)
-                    .ThenInclude(budget => budget.Currency)
-                .Include(movie => movie.Actors)
-                    .ThenInclude(actor => actor.Person)
-                .Include(movie => movie.Reviews)
-                    .ThenInclude(review => review.Reviewer)
-                .SingleOrDefaultAsync(movie => movie.Id == id);
+            var result = await GetSummaryAsync(id);
+            if (result is null) return null;
+
+            result.Actors = await GetCastAsync(id);
+            result.Reviews = await _context.Review.AsNoTracking()
+                .Where(review => review.MovieId == id)
+                .OrderBy(review => review.Id)
+                .Select(ReviewRepository.Projection)
+                .ToListAsync();
+            return result;
         }
 
-        public Task<Movie?> GetForUpdateAsync(int id) => _context.Movie
+        public Task<Func<MovieDTO>> StageInsertAsync(MovieDTO proposed)
+        {
+            var metadata = new MovieMetadata { Title = proposed.Title };
+            ApplyFields(metadata, proposed);
+            _context.MovieMetadata.Add(metadata);
+            // The interceptor invokes this after EF has assigned the generated ID.
+            return Task.FromResult<Func<MovieDTO>>(() =>
+            {
+                proposed.Id = metadata.Id;
+                return proposed;
+            });
+        }
+
+        public async Task StageUpdateAsync(MovieDTO proposed)
+        {
+            var metadata = await GetForUpdateAsync(proposed.Id)
+                ?? throw new InvalidOperationException("The movie disappeared during the transaction.");
+            ApplyFields(metadata, proposed);
+        }
+
+        private void ApplyFields(MovieMetadata metadata, MovieDTO proposed)
+        {
+            metadata.Title = proposed.Title;
+            metadata.Year = proposed.Year;
+            metadata.Duration = proposed.Duration;
+            metadata.GenreId = proposed.GenreId!.Value;
+            if (proposed.Synopsis is null && proposed.LanguageId is null &&
+                proposed.BudgetAmount is null && proposed.CurrencyId is null)
+            {
+                if (metadata.Details is { } removed)
+                {
+                    _context.Remove(removed);
+                    _context.Remove(removed.Budget);
+                    metadata.Details = null;
+                }
+                return;
+            }
+            var budget = metadata.Details?.Budget ?? new Budget();
+            budget.Amount = proposed.BudgetAmount!.Value;
+            budget.CurrencyId = proposed.CurrencyId!.Value;
+            if (metadata.Details is null)
+                metadata.Details = new MovieDetails
+                {
+                    Synopsis = proposed.Synopsis!, LanguageId = proposed.LanguageId!.Value,
+                    Language = null!, Budget = budget
+                };
+            else
+            {
+                metadata.Details.Synopsis = proposed.Synopsis!;
+                metadata.Details.LanguageId = proposed.LanguageId!.Value;
+            }
+        }
+
+        public async Task<bool> StageDeleteAsync(int id)
+        {
+            var metadata = await GetForUpdateAsync(id);
+            if (metadata is null) return false;
+            if (metadata.Details is { } details) _context.Remove(details.Budget);
+            _context.MovieMetadata.Remove(metadata);
+            return true;
+        }
+
+        private Task<MovieMetadata?> GetForUpdateAsync(int id) => _context.MovieMetadata
             .AsSplitQuery()
             .Include(movie => movie.Genre)
             .Include(movie => movie.Actors)
@@ -121,19 +199,5 @@ namespace MovieAPI.Data.Repositories
         public Task<Currencies?> GetCurrencyAsync(int id) =>
             _context.Set<Currencies>().SingleOrDefaultAsync(currency => currency.Id == id);
 
-        void IMovieRepository.StageMovieAddition(Movie movie)
-        {
-            _context.Movie.Add(movie);
-        }
-
-        void IMovieRepository.StageMovieUpdate(Movie movie)
-        {
-            _context.Movie.Update(movie);
-        }
-
-        void IMovieRepository.MarkMovieForDeletion(Movie movie)
-        {
-            _context.Movie.Remove(movie);
-        }
     }
 }

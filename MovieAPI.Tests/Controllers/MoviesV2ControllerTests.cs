@@ -44,8 +44,8 @@ public class MoviesV2ControllerTests
     public async Task GetMovieIncludesCastWhenRequested()
     {
         var summary = new MovieDTO { Id = 7, Title = "Example" };
-        var withCast = new MovieWithActorsDTO { Movie = summary, Actors = [] };
-        var service = ControllerTestServices.Returns<IMovieService, MovieWithActorsDTO?>(
+        var withCast = summary;
+        var service = ControllerTestServices.Returns<IMovieService, MovieDTO?>(
             nameof(IMovieService.GetMovieWithActorsAsync), withCast, 7);
         var controller = new MoviesV2Controller(new ControllerTestServices { Movies = service });
 
@@ -57,7 +57,7 @@ public class MoviesV2ControllerTests
     [Fact]
     public async Task GetMovieDetailsReturnsNotFoundForMissingMovie()
     {
-        var service = ControllerTestServices.Returns<IMovieService, MovieDetailDTO?>(
+        var service = ControllerTestServices.Returns<IMovieService, MovieDTO?>(
             nameof(IMovieService.GetMovieDetailsAsync), null, 7);
         var controller = new MoviesV2Controller(new ControllerTestServices { Movies = service });
 
@@ -69,7 +69,7 @@ public class MoviesV2ControllerTests
     [Fact]
     public async Task CreateMovieReturnsSavedMovieAndLookupRoute()
     {
-        var request = new MovieCreateV2DTO { Title = "Example", Year = 2024, GenreId = 2, Duration = 6000 };
+        var request = new MovieCreateDTO { Title = "Example", Year = 2024, GenreId = 2, Duration = 6000 };
         var saved = new MovieDTO { Id = 17, Title = request.Title };
         var service = ControllerTestServices.Returns<IMovieService, ServiceResult<MovieDTO>>(
             nameof(IMovieService.CreateMovieAsync), ServiceResult<MovieDTO>.Success(saved), request);
@@ -100,7 +100,7 @@ public class MoviesV2ControllerTests
     [Fact]
     public async Task EmptyPatchReturnsConfirmationAndMovie()
     {
-        var patch = new JsonPatchDocument<MoviePatchDTO>();
+        var patch = new JsonPatchDocument<MovieDTO>();
         var saved = new MovieDTO { Id = 7, Title = "Example" };
         var service = ControllerTestServices.Returns<IMovieService, ServiceResult<MovieDTO>>(
             nameof(IMovieService.PatchMovieAsync), ServiceResult<MovieDTO>.Success(saved), 7, patch);

@@ -19,6 +19,6 @@
 
         public string? StageName { get; set; }
 
-        public ICollection<Movie> Movies { get; set; } = new List<Movie>(); // Navigation property for the movies the actor has acted in
+        public ICollection<MovieMetadata> Movies { get; set; } = new List<MovieMetadata>(); // Navigation property for the movies the actor has acted in
     }
 }
