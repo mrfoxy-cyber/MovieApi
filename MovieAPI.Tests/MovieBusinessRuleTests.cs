@@ -100,6 +100,7 @@ public class MovieBusinessRuleTests
             })
         };
 
+        work.PendingChanges = accepted;
         var result = await ServiceManager.Create(work).Reviews.CreateReviewAsync(movieId,
             new ReviewCreateDTO { ReviewerId = reviewer.Id, Rating = 5, Comment = "New review" });
 

@@ -71,7 +71,7 @@ namespace MovieAPI.Services
         }
 
         [UnitOfWork]
-        async Task<ActorDTO> IActorService.CreateActorAsync(ActorWriteDTO actorWriterDto)
+        Task<ServiceResult<ActorDTO>> IActorService.CreateActorAsync(ActorWriteDTO actorWriterDto)
         {
             var actor = new Actor
             {
@@ -85,10 +85,12 @@ namespace MovieAPI.Services
             };
 
             _unitOfWork.Actors.StageActorAddition(actor);
+            return Task.FromResult(ServiceResult<ActorDTO>.SuccessAfterSave(
+                savedEntries => VerifyCreatedActorAsync(actor, savedEntries)));
+        }
 
-
-            var savedEntries = await _unitOfWork.SaveChangesAsync();
-
+        private async Task<ActorDTO> VerifyCreatedActorAsync(Actor actor, int savedEntries)
+        {
             if (savedEntries != 2)
             {
                 throw new InvalidOperationException(

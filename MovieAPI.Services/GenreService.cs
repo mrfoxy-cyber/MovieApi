@@ -33,18 +33,17 @@ namespace MovieAPI.Services
         }
 
         [UnitOfWork]
-        public async Task<ServiceResult<GenreDTO>> CreateGenreAsync(GenreWriteDTO request)
+        public Task<ServiceResult<GenreDTO>> CreateGenreAsync(GenreWriteDTO request)
         {
             if (string.IsNullOrWhiteSpace(request.Name))
             {
-                return ServiceResult<GenreDTO>.Failure(ServiceError.Validation,
-                    "A genre name is required.", nameof(request.Name));
+                return Task.FromResult(ServiceResult<GenreDTO>.Failure(ServiceError.Validation,
+                    "A genre name is required.", nameof(request.Name)));
             }
 
             var genre = new Genre { Name = request.Name };
             unitOfWork.Genres.StageGenreAddition(genre);
-            await unitOfWork.SaveChangesAsync();
-            return ServiceResult<GenreDTO>.Success(DtoMapper.ToGenreDTO(genre));
+            return Task.FromResult(ServiceResult<GenreDTO>.SuccessAfterSave(() => DtoMapper.ToGenreDTO(genre)));
         }
 
         [UnitOfWork]

@@ -32,6 +32,24 @@ internal static class DtoMapper
         Duration = movie.Duration
     };
 
+    public static MoviePatchDTO ToMoviePatchDTO(Movie movie) => new()
+    {
+        Movie = new MovieUpdateDTO
+        {
+            Title = movie.Title,
+            Year = movie.Year,
+            GenreId = movie.GenreId,
+            Duration = movie.Duration
+        },
+        Details = new MovieDetailsPatchFields
+        {
+            Synopsis = movie.Details?.Synopsis,
+            LanguageId = movie.Details?.LanguageId,
+            BudgetAmount = movie.Details?.Budget.Amount,
+            CurrencyId = movie.Details?.Budget.CurrencyId
+        }
+    };
+
     public static ReviewDTO ToReviewDTO(Review review) => new()
     {
         Id = review.Id,

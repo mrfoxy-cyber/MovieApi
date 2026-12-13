@@ -23,7 +23,9 @@ namespace MovieAPI.Presentation.Controllers
         [HttpPost("Create")]
         public async Task<ActionResult<ActorDTO>> CreateActor(ActorWriteDTO actorWriteDto)
         {
-            var actor = await services.Actors.CreateActorAsync(actorWriteDto);
+            var result = await services.Actors.CreateActorAsync(actorWriteDto);
+            if (!result.IsSuccess) return ToErrorResult(result);
+            var actor = result.Value!;
             return CreatedAtAction(nameof(GetActorById),
                                     new { id = actor.Id },
                                     actor);

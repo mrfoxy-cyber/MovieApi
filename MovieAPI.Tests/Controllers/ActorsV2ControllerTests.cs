@@ -42,8 +42,8 @@ public class ActorsV2ControllerTests
     {
         var request = new ActorWriteDTO { Name = "Alex", LastName = "Rivera" };
         var saved = new ActorDTO { Id = 3, Name = request.Name, LastName = request.LastName };
-        var service = ControllerTestServices.Returns<IActorService, ActorDTO>(
-            nameof(IActorService.CreateActorAsync), saved, request);
+        var service = ControllerTestServices.Returns<IActorService, ServiceResult<ActorDTO>>(
+            nameof(IActorService.CreateActorAsync), ServiceResult<ActorDTO>.Success(saved), request);
         var controller = new ActorsV2Controller(new ControllerTestServices { Actors = service });
 
         var response = await controller.CreateActor(request);

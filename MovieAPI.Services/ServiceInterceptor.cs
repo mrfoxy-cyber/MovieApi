@@ -45,8 +45,11 @@ public class ServiceInterceptor<TService> : DispatchProxy where TService : class
         {
             var operation = (Task<TResult>)method.Invoke(service, BindingFlags.DoNotWrapExceptions, null, args, null)!;
             var result = await operation;
-            if (ShouldSave(result) && unitOfWork.HasPendingChanges())
-                await unitOfWork.SaveChangesAsync();
+            if (!ShouldSave(result)) return result;
+
+            var savedEntries = unitOfWork.HasPendingChanges() ? await unitOfWork.SaveChangesAsync() : 0;
+            if (result is IServiceResult outcome)
+                await outcome.CompleteAfterSaveAsync(savedEntries);
             return result;
         });
     }

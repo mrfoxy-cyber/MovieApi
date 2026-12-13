@@ -91,8 +91,7 @@ namespace MovieAPI.Services
             };
 
             unitOfWork.Reviews.StageReviewAddition(review);
-            await unitOfWork.SaveChangesAsync();
-            return ServiceResult<ReviewDTO>.Success(DtoMapper.ToReviewDTO(review));
+            return ServiceResult<ReviewDTO>.SuccessAfterSave(() => DtoMapper.ToReviewDTO(review));
         }
 
         [UnitOfWork]

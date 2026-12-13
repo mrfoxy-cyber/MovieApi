@@ -73,19 +73,36 @@ public class ServiceBehaviorTests
         Assert.False(work.InTransaction);
     }
 
-    [Fact]
-    public async Task CreatingMovieWithMissingGenreDoesNotSave()
+    [Theory]
+    [InlineData(99, "Drama", null, "GenreId")]
+    [InlineData(null, "Missing", null, "Genre")]
+    [InlineData(1, "Comedy", "Drama", "Genre")]
+    public async Task CreatingMovieWithUnknownOrConflictingGenreDoesNotSave(
+        int? genreId, string genreName, string? storedName, string expectedField)
     {
         var work = new TestUnitOfWork
         {
-            Genres = RepositoryStub.For<IGenreRepository>((_, _) => Task.FromResult<Genre?>(null))
+            Genres = RepositoryStub.For<IGenreRepository>((method, args) =>
+            {
+                if (genreId is int id)
+                {
+                    Assert.Equal(nameof(IGenreRepository.GetGenreAsync), method);
+                    Assert.Equal(id, args![0]);
+                }
+                else
+                {
+                    Assert.Equal(nameof(IGenreRepository.GetGenreByNameAsync), method);
+                    Assert.Equal(genreName, args![0]);
+                }
+                return Task.FromResult(storedName is null ? null : new Genre { Id = 1, Name = storedName });
+            })
         };
 
         var result = await ServiceManager.Create(work).Movies.CreateMovieAsync(
-            new MovieCreateV2DTO { Title = "Example", Year = 2020, GenreId = 99, Duration = 120 });
+            new MovieCreateV2DTO { Title = "Example", Year = 2020, GenreId = genreId, Genre = genreName, Duration = 120 });
 
         Assert.Equal(ServiceError.Validation, result.Error);
-        Assert.Equal("GenreId", result.Field);
+        Assert.Equal(expectedField, result.Field);
         Assert.Equal(0, work.SaveCalls);
     }
 
@@ -96,7 +113,12 @@ public class ServiceBehaviorTests
         var work = new TestUnitOfWork
         {
             Movies = RepositoryStub.For<IMovieRepository>((_, _) => Task.FromResult<Movie?>(movie)),
-            Genres = RepositoryStub.For<IGenreRepository>((_, _) => Task.FromResult<Genre?>(null))
+            Genres = RepositoryStub.For<IGenreRepository>((method, args) =>
+            {
+                Assert.Equal(nameof(IGenreRepository.GetGenreAsync), method);
+                Assert.Equal(99, args![0]);
+                return Task.FromResult<Genre?>(null);
+            })
         };
 
         var result = await ServiceManager.Create(work).Movies.UpdateMovieAsync(7,
@@ -109,16 +131,30 @@ public class ServiceBehaviorTests
         Assert.Equal(0, work.SaveCalls);
     }
 
-    [Fact]
-    public async Task MovieCreationWaitsForSaveAndReturnsGeneratedId()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task MovieCreationWaitsForSaveAndReturnsGeneratedId(bool useGenreName)
     {
         Movie? staged = null;
         var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var work = new TestUnitOfWork
         {
             PendingChanges = true,
-            Genres = RepositoryStub.For<IGenreRepository>((_, _) =>
-                Task.FromResult<Genre?>(new Genre { Id = 1, Name = "Drama" })),
+            Genres = RepositoryStub.For<IGenreRepository>((method, args) =>
+            {
+                if (useGenreName)
+                {
+                    Assert.Equal(nameof(IGenreRepository.GetGenreByNameAsync), method);
+                    Assert.Equal("Drama", args![0]);
+                }
+                else
+                {
+                    Assert.Equal(nameof(IGenreRepository.GetGenreAsync), method);
+                    Assert.Equal(1, args![0]);
+                }
+                return Task.FromResult<Genre?>(new Genre { Id = 1, Name = "Drama" });
+            }),
             Movies = RepositoryStub.For<IMovieRepository>((name, args) =>
             {
                 if (name == nameof(IMovieRepository.GetFilteredAsync))
@@ -136,7 +172,11 @@ public class ServiceBehaviorTests
         };
 
         var operation = ServiceManager.Create(work).Movies.CreateMovieAsync(
-            new MovieCreateV2DTO { Title = "Example", Year = 2020, GenreId = 1, Duration = 120 });
+            new MovieCreateV2DTO
+            {
+                Title = "Example", Year = 2020, Duration = 120,
+                Genre = useGenreName ? "Drama" : null, GenreId = useGenreName ? null : 1
+            });
 
         Assert.False(operation.IsCompleted);
         Assert.Equal(1, work.SaveCalls);
@@ -144,7 +184,34 @@ public class ServiceBehaviorTests
         var result = await operation;
         Assert.True(result.IsSuccess);
         Assert.Equal(42, result.Value!.Id);
+        Assert.Equal(1, staged!.GenreId);
+        Assert.Equal("Drama", result.Value.Genre);
         Assert.Equal(1, work.SaveCalls);
+    }
+
+    [Theory]
+    [InlineData("POST", 3001)]
+    [InlineData("PUT", 10000)]
+    public async Task MovieDraftValidatesYearForDirectServiceCalls(string method, int invalidYear)
+    {
+        var movie = new Movie { Id = 7, Title = "Original", Year = 2020 };
+        var work = new TestUnitOfWork
+        {
+            Movies = RepositoryStub.For<IMovieRepository>((name, _) =>
+            {
+                Assert.Equal(nameof(IMovieRepository.GetForUpdateAsync), name);
+                return Task.FromResult<Movie?>(movie);
+            })
+        };
+        var service = ServiceManager.Create(work).Movies;
+        var result = method == "POST"
+            ? await service.CreateMovieAsync(new MovieCreateV2DTO { Title = "New", GenreId = 1, Duration = 120, Year = invalidYear })
+            : await service.UpdateMovieAsync(movie.Id, new MovieUpdateDTO { Title = "Edited", GenreId = 1, Duration = 120, Year = invalidYear });
+
+        Assert.Equal(ServiceError.Validation, result.Error);
+        Assert.Equal("Year", result.Field);
+        Assert.Equal(("Original", 2020), (movie.Title, movie.Year));
+        Assert.Equal(0, work.SaveCalls);
     }
 
     [Fact]
@@ -153,6 +220,7 @@ public class ServiceBehaviorTests
         var failure = new InvalidOperationException("Save failed");
         var work = new TestUnitOfWork
         {
+            PendingChanges = true,
             Genres = RepositoryStub.For<IGenreRepository>((_, _) =>
                 Task.FromResult<Genre?>(new Genre { Id = 1, Name = "Drama" })),
             Movies = RepositoryStub.For<IMovieRepository>((name, _) => name switch
@@ -261,6 +329,51 @@ public class ServiceBehaviorTests
     }
 
     [Fact]
+    public async Task GenreCreationReturnsGeneratedIdAfterOneSave()
+    {
+        var work = new TestUnitOfWork();
+        Genre? staged = null;
+        work.Genres = RepositoryStub.For<IGenreRepository>((method, args) =>
+        {
+            Assert.Equal(nameof(IGenreRepository.StageGenreAddition), method);
+            staged = Assert.IsType<Genre>(args![0]);
+            work.PendingChanges = true;
+            return null;
+        });
+        work.Save = () =>
+        {
+            Assert.True(work.InTransaction);
+            staged!.Id = 12;
+            return Task.FromResult(1);
+        };
+
+        var result = await ServiceManager.Create(work).Genres.CreateGenreAsync(new GenreWriteDTO { Name = "Drama" });
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(12, result.Value!.Id);
+        Assert.Equal(1, work.SaveCalls);
+    }
+
+    [Fact]
+    public async Task ActorCreationRejectsIncompleteSaveBeforeVerification()
+    {
+        var work = new TestUnitOfWork();
+        work.Actors = RepositoryStub.For<IActorRepository>((method, _) =>
+        {
+            Assert.Equal(nameof(IActorRepository.StageActorAddition), method);
+            work.PendingChanges = true;
+            return null;
+        });
+        work.Save = () => Task.FromResult(1);
+
+        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            ServiceManager.Create(work).Actors.CreateActorAsync(new ActorWriteDTO { Name = "Alex", LastName = "Rivera" }));
+
+        Assert.Contains("Expected 2 saved entries", failure.Message);
+        Assert.Equal(1, work.SaveCalls);
+    }
+
+    [Fact]
     public async Task ActorCreationSavesOnceBeforeVerifyingGeneratedIds()
     {
         var work = new TestUnitOfWork();
@@ -293,7 +406,7 @@ public class ServiceBehaviorTests
             new ActorWriteDTO { Name = "Alex", LastName = "Rivera" });
 
         Assert.True(verified);
-        Assert.Equal(42, result.Id);
+        Assert.Equal(42, result.Value!.Id);
         Assert.Equal(1, work.SaveCalls);
     }
 
