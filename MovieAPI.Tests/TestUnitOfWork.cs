@@ -30,7 +30,14 @@ public sealed class TestUnitOfWork : IUnitOfwork
     public IPersonRepository Persons { get; set; } = RepositoryStub.Unexpected<IPersonRepository>();
     public int SaveCalls { get; private set; }
     public Func<Task<int>> Save { get; set; } = () => Task.FromResult(1);
-    public Task<T> ExecuteInTransactionAsync<T>(Func<Task<T>> action) => action();
+    public bool InTransaction { get; private set; }
+    public async Task<T> ExecuteInTransactionAsync<T>(Func<Task<T>> action)
+    {
+        if (InTransaction) return await action();
+        InTransaction = true;
+        try { return await action(); }
+        finally { InTransaction = false; }
+    }
 
     public Task<int> SaveChangesAsync()
     {

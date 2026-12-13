@@ -46,6 +46,7 @@ namespace MovieAPI.Data.Repositories
                     // Keep the rows and ranges checked by a business rule stable until commit.
                     await using var transaction = await _context.Database.BeginTransactionAsync(IsolationLevel.Serializable);
                     var result = await action();
+
                     await transaction.CommitAsync();
                     return result;
                 }

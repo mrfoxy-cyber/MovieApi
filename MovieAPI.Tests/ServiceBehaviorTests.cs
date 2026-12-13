@@ -11,6 +11,66 @@ namespace MovieAPI.Tests;
 
 public class ServiceBehaviorTests
 {
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task MovieDeletionSavesOnlyWhenFound(bool exists)
+    {
+        var movie = new Movie { Id = 7, Title = "Example" };
+        var work = new TestUnitOfWork();
+        bool staged = false;
+        work.Movies = RepositoryStub.For<IMovieRepository>((method, args) =>
+        {
+            Assert.True(work.InTransaction);
+            if (method == nameof(IMovieRepository.GetAsync))
+            {
+                Assert.Equal(movie.Id, args![0]);
+                return Task.FromResult<Movie?>(exists ? movie : null);
+            }
+
+            Assert.Equal(nameof(IMovieRepository.MarkMovieForDeletion), method);
+            Assert.Same(movie, args![0]);
+            staged = true;
+            return null;
+        });
+        work.Save = () =>
+        {
+            Assert.True(work.InTransaction);
+            Assert.True(staged);
+            return Task.FromResult(1);
+        };
+
+        var deleted = await MovieServiceInterceptor.Create(work).DeleteMovieAsync(movie.Id);
+
+        Assert.Equal(exists, deleted);
+        Assert.Equal(exists, staged);
+        Assert.Equal(exists ? 1 : 0, work.SaveCalls);
+        Assert.False(work.InTransaction);
+    }
+
+    [Fact]
+    public async Task MovieDeletionPropagatesSaveFailure()
+    {
+        var movie = new Movie { Id = 7, Title = "Example" };
+        var failure = new InvalidOperationException("Save failed");
+        var work = new TestUnitOfWork
+        {
+            Movies = RepositoryStub.For<IMovieRepository>((method, _) => method switch
+            {
+                nameof(IMovieRepository.GetAsync) => Task.FromResult<Movie?>(movie),
+                nameof(IMovieRepository.MarkMovieForDeletion) => null,
+                _ => throw new InvalidOperationException(method)
+            }),
+            Save = () => Task.FromException<int>(failure)
+        };
+
+        var thrown = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => MovieServiceInterceptor.Create(work).DeleteMovieAsync(movie.Id));
+        Assert.Same(failure, thrown);
+        Assert.Equal(1, work.SaveCalls);
+        Assert.False(work.InTransaction);
+    }
+
     [Fact]
     public async Task CreatingMovieWithMissingGenreDoesNotSave()
     {
@@ -19,7 +79,7 @@ public class ServiceBehaviorTests
             Genres = RepositoryStub.For<IGenreRepository>((_, _) => Task.FromResult<Genre?>(null))
         };
 
-        var result = await new MovieService(work).CreateMovieAsync(
+        var result = await MovieServiceInterceptor.Create(work).CreateMovieAsync(
             new MovieCreateV2DTO { Title = "Example", Year = 2020, GenreId = 99, Duration = 120 });
 
         Assert.Equal(ServiceError.Validation, result.Error);
@@ -37,7 +97,7 @@ public class ServiceBehaviorTests
             Genres = RepositoryStub.For<IGenreRepository>((_, _) => Task.FromResult<Genre?>(null))
         };
 
-        var result = await new MovieService(work).UpdateMovieAsync(7,
+        var result = await MovieServiceInterceptor.Create(work).UpdateMovieAsync(7,
             new MovieUpdateDTO { Title = "Changed", Year = 2021, GenreId = 99, Duration = 150 });
 
         Assert.Equal(ServiceError.Validation, result.Error);
@@ -72,7 +132,7 @@ public class ServiceBehaviorTests
             return 1;
         };
 
-        var operation = new MovieService(work).CreateMovieAsync(
+        var operation = MovieServiceInterceptor.Create(work).CreateMovieAsync(
             new MovieCreateV2DTO { Title = "Example", Year = 2020, GenreId = 1, Duration = 120 });
 
         Assert.False(operation.IsCompleted);
@@ -101,7 +161,7 @@ public class ServiceBehaviorTests
         };
 
         var thrown = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            new MovieService(work).CreateMovieAsync(
+            MovieServiceInterceptor.Create(work).CreateMovieAsync(
                 new MovieCreateV2DTO { Title = "Example", GenreId = 1, Year = 2020, Duration = 120 }));
 
         Assert.Same(failure, thrown);

@@ -124,7 +124,7 @@ public class MovieBusinessRuleTests
         var owner = new Movie { Id = 2, Title = "Taken" };
         var work = WithExistingTitle(owner);
 
-        var result = await new MovieService(work).CreateMovieAsync(
+        var result = await MovieServiceInterceptor.Create(work).CreateMovieAsync(
             new MovieCreateV2DTO { Title = owner.Title, GenreId = 1, Year = 2024, Duration = 6000 });
 
         Assert.Equal(ServiceError.Conflict, result.Error);
@@ -140,7 +140,7 @@ public class MovieBusinessRuleTests
         var owner = new Movie { Id = 2, Title = "Taken" };
         var movie = new Movie { Id = 7, Title = "Original", GenreId = 1, Year = 2020, Duration = 6000 };
         var work = WithExistingTitle(owner, movie);
-        var service = new MovieService(work);
+        var service = MovieServiceInterceptor.Create(work);
 
         ServiceResult<MovieDTO> result;
         if (operation == "PUT")

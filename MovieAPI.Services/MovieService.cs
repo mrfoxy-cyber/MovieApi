@@ -13,7 +13,7 @@ using Microsoft.AspNetCore.JsonPatch.SystemTextJson;
 
 namespace MovieAPI.Services
 {
-    public class MovieService(IUnitOfwork unitOfWork) : IMovieService
+    internal sealed class MovieService(IUnitOfwork unitOfWork) : IMovieService
     {
         public async Task<PagedResult<MovieDTO>> GetMoviesAsync(
                                                                 string? genre = null,
@@ -291,16 +291,15 @@ namespace MovieAPI.Services
             return null;
         }
 
-        public Task<bool> DeleteMovieAsync(int id)
-            => unitOfWork.ExecuteInTransactionAsync(async () =>
-            {
-                var movie = await unitOfWork.Movies.GetAsync(id);
-                if (movie is null) return false;
+        [UnitOfWork]
+        public async Task<bool> DeleteMovieAsync(int id)
+        {
+            var movie = await unitOfWork.Movies.GetAsync(id);
+            if (movie is null) return false;
 
-                unitOfWork.Movies.MarkMovieForDeletion(movie);
-                await unitOfWork.SaveChangesAsync();
-                return true;
-            });
+            unitOfWork.Movies.MarkMovieForDeletion(movie);
+            return true;
+        }
 
         /// <summary>Checks whether another movie already uses the requested title.</summary>
         private async Task<bool> ConflictsWithExistingMovieAsync(string title, int? currentMovieId = null)
