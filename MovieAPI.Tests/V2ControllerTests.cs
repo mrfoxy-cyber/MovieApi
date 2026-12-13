@@ -70,6 +70,56 @@ public class V2ControllerTests
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
 
+    [Theory]
+    [InlineData("POST")]
+    [InlineData("PUT")]
+    [InlineData("PATCH")]
+    public async Task WhitespaceOnlyTitleReturnsFieldValidationError(string method)
+    {
+        var movie = new Movie { Id = 7, Title = "Original", Year = 2020, GenreId = 1, Duration = 120 };
+        var work = new TestUnitOfWork
+        {
+            Movies = RepositoryStub.For<IMovieRepository>((name, _) =>
+            {
+                Assert.Equal(nameof(IMovieRepository.GetForUpdateAsync), name);
+                return Task.FromResult<Movie?>(movie);
+            })
+        };
+        await using var app = await StartApp(work);
+        using var client = app.GetTestClient();
+        using var request = new HttpRequestMessage(new HttpMethod(method),
+            method == "POST" ? "/api/v2/movies" : "/api/v2/movies/7");
+        request.Content = method == "PATCH"
+            ? new StringContent("""[{"op":"replace","path":"/movie/title","value":"   "}]""",
+                System.Text.Encoding.UTF8, "application/json-patch+json")
+            : JsonContent.Create(new { title = "   ", year = 2020, genreId = 1, duration = 120 });
+
+        using var response = await client.SendAsync(request);
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        Assert.True(body.RootElement.GetProperty("errors").TryGetProperty("Title", out _));
+        Assert.Equal("Original", movie.Title);
+        Assert.Equal(0, work.SaveCalls);
+    }
+
+    [Fact]
+    public async Task MovieResponseTrimsStoredTitleAndGenre()
+    {
+        var movie = new Movie { Id = 7, Title = "  The  Movie  ", Genre = new Genre { Name = " Drama " } };
+        var work = new TestUnitOfWork
+        {
+            Movies = RepositoryStub.For<IMovieRepository>((_, _) => Task.FromResult<Movie?>(movie))
+        };
+        await using var app = await StartApp(work);
+        using var client = app.GetTestClient();
+        using var response = await client.GetAsync("/api/v2/movies/7");
+        response.EnsureSuccessStatusCode();
+        using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        Assert.Equal("The  Movie", body.RootElement.GetProperty("title").GetString());
+        Assert.Equal("Drama", body.RootElement.GetProperty("genre").GetString());
+        Assert.Equal("  The  Movie  ", movie.Title);
+    }
+
     [Fact]
     public async Task InvalidGenreReturnsValidationProblemDetails()
     {
@@ -298,6 +348,40 @@ public class V2ControllerTests
         Assert.Equal("Original", movie.Title);
     }
 
+    [Theory]
+    [InlineData("/movie", """{"title":"Original","year":2024,"genreId":1,"duration":120}""", HttpStatusCode.BadRequest)]
+    [InlineData("/movie/year", "2024", HttpStatusCode.OK)]
+    public async Task PatchRejectsWholeMovieAndAllowsYearField(string path, string value, HttpStatusCode expected)
+    {
+        var movie = new Movie
+        {
+            Id = 7, Title = "Original", Year = 2020, Duration = 120,
+            GenreId = 1, Genre = new Genre { Id = 1, Name = "Drama" }
+        };
+        var work = new TestUnitOfWork
+        {
+            PendingChanges = true,
+            Movies = RepositoryStub.For<IMovieRepository>((method, args) =>
+            {
+                Assert.Equal(nameof(IMovieRepository.GetForUpdateAsync), method);
+                Assert.Equal(movie.Id, args![0]);
+                return Task.FromResult<Movie?>(movie);
+            })
+        };
+        await using var app = await StartApp(work);
+        using var client = app.GetTestClient();
+        using var body = new StringContent(
+            $$"""[{"op":"replace","path":"{{path}}","value":{{value}}}]""",
+            System.Text.Encoding.UTF8, "application/json-patch+json");
+
+        using var response = await client.PatchAsync("/api/v2/movies/7", body);
+
+        Assert.Equal(expected, response.StatusCode);
+        bool accepted = expected == HttpStatusCode.OK;
+        Assert.Equal(accepted ? 2024 : 2020, movie.Year);
+        Assert.Equal(accepted ? 1 : 0, work.SaveCalls);
+    }
+
     [Fact]
     public async Task PatchCanEditEveryFieldAndCreateMissingDetails()
     {
@@ -320,7 +404,7 @@ public class V2ControllerTests
         using var client = app.GetTestClient();
         using var body = new StringContent("""
             [
-                {"op":"replace","path":"/movie/title","value":"New title"},
+                {"op":"replace","path":"/movie/title","value":"  New title  "},
                 {"op":"replace","path":"/movie/year","value":2021},
                 {"op":"replace","path":"/movie/duration","value":6000},
                 {"op":"replace","path":"/movie/genreId","value":2},

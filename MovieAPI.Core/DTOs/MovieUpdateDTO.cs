@@ -5,7 +5,11 @@
     public class MovieUpdateDTO
     {
         [Required(ErrorMessage = "Please enter a movie title.")]
-        public string Title { get; set; } = string.Empty;
+        public string Title
+        {
+            get => field;
+            set => field = TextCleanup.Trim(value);
+        } = string.Empty;
 
         [Range(1, 9999)]
         public int Year { get; set; }

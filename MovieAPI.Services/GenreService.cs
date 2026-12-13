@@ -41,7 +41,7 @@ namespace MovieAPI.Services
                     "A genre name is required.", nameof(request.Name));
             }
 
-            var genre = new Genre { Name = request.Name.Trim() };
+            var genre = new Genre { Name = request.Name };
             unitOfWork.Genres.StageGenreAddition(genre);
             await unitOfWork.SaveChangesAsync();
             return ServiceResult<GenreDTO>.Success(DtoMapper.ToGenreDTO(genre));
@@ -62,7 +62,7 @@ namespace MovieAPI.Services
                     "A genre name is required.", nameof(request.Name));
             }
 
-            genre.Name = request.Name.Trim();
+            genre.Name = request.Name;
             return ServiceResult<GenreDTO>.Success(DtoMapper.ToGenreDTO(genre));
         }
 

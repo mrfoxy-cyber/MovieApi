@@ -70,8 +70,7 @@ namespace MovieAPI.Services
         [UnitOfWork]
         public async Task<ServiceResult<MovieDTO>> CreateMovieAsync(MovieCreateV2DTO request)
         {
-            var title = request.Title.Trim();
-            var genreName = request.Genre?.Trim();
+            var genreName = request.Genre;
 
             // Determine the genre based on the provided GenreId or Genre name
             // Switch expression is used to handle different scenarios for genre retrieval.
@@ -105,17 +104,17 @@ namespace MovieAPI.Services
                         nameof(request.Genre));
             }
 
-            if (await ConflictsWithExistingMovieAsync(title))
+            if (await ConflictsWithExistingMovieAsync(request.Title))
             {
                 return ServiceResult<MovieDTO>.Failure(
                     ServiceError.Conflict,
-                    $"A movie with the title '{title}' already exists.",
+                    $"A movie with the title '{request.Title}' already exists.",
                     nameof(request.Title));
             }
 
             var movie = new Movie
             {
-                Title = title,
+                Title = request.Title,
                 Year = request.Year,
                 GenreId = genre.Id,
                 Genre = genre,
@@ -135,7 +134,6 @@ namespace MovieAPI.Services
         [UnitOfWork]
         public async Task<ServiceResult<MovieDTO>> UpdateMovieAsync(int id, MovieUpdateDTO request)
         {
-            var title = request.Title.Trim();
             var movie = await unitOfWork.Movies.GetForUpdateAsync(id);
             if (movie is null)
             {
@@ -149,15 +147,15 @@ namespace MovieAPI.Services
                     "The genre does not exist.", nameof(request.GenreId));
             }
 
-            if (await ConflictsWithExistingMovieAsync(title, currentMovieId: id))
+            if (await ConflictsWithExistingMovieAsync(request.Title, currentMovieId: id))
             {
                 return ServiceResult<MovieDTO>.Failure(
                     ServiceError.Conflict,
-                    $"A movie with the title '{title}' already exists.",
+                    $"A movie with the title '{request.Title}' already exists.",
                     nameof(request.Title));
             }
 
-            var proposedMovie = new Movie { Title = title, Genre = genre };
+            var proposedMovie = new Movie { Title = request.Title, Genre = genre };
             var castError = ValidateCastLimit(proposedMovie, movie.Actors.Count);
             if (castError is not null) return castError;
             if (movie.Details?.Budget is Budget budget)
@@ -166,7 +164,7 @@ namespace MovieAPI.Services
                 if (budgetError is not null) return budgetError;
             }
 
-            movie.Title = title;
+            movie.Title = request.Title;
             movie.Year = request.Year;
             movie.GenreId = genre.Id;
             movie.Genre = genre;
@@ -182,6 +180,9 @@ namespace MovieAPI.Services
             if (movie is null)
                 return ServiceResult<MovieDTO>.Failure(ServiceError.NotFound, "The movie does not exist.");
 
+            var operationError = ValidatePatchOperations(patchDocument);
+            if (operationError is not null) return operationError;
+
             var target = new MoviePatchDTO
             {
                 Movie = new MovieUpdateDTO
@@ -195,14 +196,8 @@ namespace MovieAPI.Services
                 }
             };
 
-            foreach (var operation in patchDocument.Operations)
-            {
-                if (operation.op != "replace" || operation.path is null ||
-                    operation.path.Count(character => character == '/') != 2)
-                    return InvalidPatch("Use replace with an individual movie or details field.");
-            }
-
             string? patchError = null;
+            // ApplyTo resolves each field on the patch DTO. An unknown field such as /movie/id produces an error.
             patchDocument.ApplyTo(target, error => patchError = error.ErrorMessage);
             if (patchError is not null)
                 return InvalidPatch(patchError);
@@ -212,15 +207,14 @@ namespace MovieAPI.Services
             if (!Validator.TryValidateObject(fields, new ValidationContext(fields), errors, true))
                 return InvalidPatch(errors[0].ErrorMessage!, errors[0].MemberNames.FirstOrDefault());
 
-            var title = fields.Title.Trim();
-            if (title != movie.Title && await ConflictsWithExistingMovieAsync(title, id))
-                return ServiceResult<MovieDTO>.Failure(ServiceError.Conflict, $"A movie with the title '{title}' already exists.", "Title");
+            if (fields.Title != movie.Title && await ConflictsWithExistingMovieAsync(fields.Title, id))
+                return ServiceResult<MovieDTO>.Failure(ServiceError.Conflict, $"A movie with the title '{fields.Title}' already exists.", "Title");
 
             var genre = fields.GenreId == movie.GenreId ? movie.Genre : await unitOfWork.Genres.GetGenreAsync(fields.GenreId);
             if (genre is null)
                 return InvalidPatch("The genre does not exist.", "GenreId");
 
-            var proposedMovie = new Movie { Title = title, Genre = genre };
+            var proposedMovie = new Movie { Title = fields.Title, Genre = genre };
             var castError = ValidateCastLimit(proposedMovie, movie.Actors.Count);
             if (castError is not null) return castError;
 
@@ -232,12 +226,25 @@ namespace MovieAPI.Services
                 if (error is not null) return error;
             }
 
-            movie.Title = title;
+            movie.Title = fields.Title;
             movie.Year = fields.Year;
             movie.Duration = fields.Duration;
             movie.Genre = genre;
             movie.GenreId = genre.Id;
             return ServiceResult<MovieDTO>.Success(DtoMapper.ToMovieDTO(movie));
+        }
+
+        private static ServiceResult<MovieDTO>? ValidatePatchOperations(JsonPatchDocument<MoviePatchDTO> patchDocument)
+        {
+            // Require a field path such as /movie/year. A path like /movie would replace the whole object.
+            foreach (var operation in patchDocument.Operations)
+            {
+                if (operation.op != "replace" || operation.path is null ||
+                    operation.path.Count(character => character == '/') != 2)
+                    return InvalidPatch("Use replace with an individual movie or details field.");
+            }
+
+            return null;
         }
 
         private static ServiceResult<MovieDTO> InvalidPatch(string message, string? field = null) =>

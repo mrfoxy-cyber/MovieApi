@@ -126,7 +126,7 @@ public class MovieBusinessRuleTests
         var work = WithExistingTitle(owner);
 
         var result = await ServiceManager.Create(work).Movies.CreateMovieAsync(
-            new MovieCreateV2DTO { Title = owner.Title, GenreId = 1, Year = 2024, Duration = 6000 });
+            new MovieCreateV2DTO { Title = $" {owner.Title} ", GenreId = 1, Year = 2024, Duration = 6000 });
 
         Assert.Equal(ServiceError.Conflict, result.Error);
         Assert.Equal("Title", result.Field);
@@ -148,14 +148,14 @@ public class MovieBusinessRuleTests
         {
             result = await service.UpdateMovieAsync(movie.Id, new MovieUpdateDTO
             {
-                Title = owner.Title, GenreId = movie.GenreId, Year = 2024, Duration = movie.Duration
+                Title = $" {owner.Title} ", GenreId = movie.GenreId, Year = 2024, Duration = movie.Duration
             });
         }
         else
         {
             var patch = new JsonPatchDocument<MoviePatchDTO>();
             patch.Replace(dto => dto.Movie.Year, 2024);
-            patch.Replace(dto => dto.Movie.Title, owner.Title);
+            patch.Replace(dto => dto.Movie.Title, $" {owner.Title} ");
             result = await service.PatchMovieAsync(movie.Id, patch);
         }
 
