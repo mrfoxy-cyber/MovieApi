@@ -16,9 +16,9 @@ public class MoviesV2ControllerTests
     public async Task GetMoviesReturnsRequestedPage()
     {
         var paging = new PagingParameters { Page = 2, PageSize = 3 };
-        var item = new MovieDTO { Id = 7, Title = "Example" };
-        var page = new PagedResult<MovieDTO>([item], 4, 2, 3);
-        var service = ControllerTestServices.Returns<IMovieService, PagedResult<MovieDTO>>(
+        var item = new MovieSummaryDTO { Id = 7, Title = "Example" };
+        var page = new PagedResult<MovieSummaryDTO>([item], 4, 2, 3);
+        var service = ControllerTestServices.Returns<IMovieService, PagedResult<MovieSummaryDTO>>(
             nameof(IMovieService.GetMoviesAsync), page, "Drama", 2024, "Alex Rivera", "Example", paging);
         var controller = new MoviesV2Controller(new ControllerTestServices { Movies = service });
 

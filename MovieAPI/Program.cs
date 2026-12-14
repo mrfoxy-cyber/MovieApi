@@ -10,6 +10,8 @@ using MovieAPI.Services;
 
 using MovieAPI.Core.Errors;
 
+using Asp.Versioning;
+
 namespace MovieAPI
 {
     public class Program
@@ -34,6 +36,15 @@ namespace MovieAPI
             builder.Services.AddControllers(options => options.ReturnHttpNotAcceptable = true);
             // Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
             builder.Services.AddOpenApi();
+
+            builder.Services.AddApiVersioning(options =>
+            {
+                options.DefaultApiVersion = new ApiVersion(2, 0);
+                options.AssumeDefaultVersionWhenUnspecified = true;
+                options.ReportApiVersions = true;
+                options.ApiVersionReader = new UrlSegmentApiVersionReader();
+            })
+            .AddMvc();
 
             var app = builder.Build();
 

@@ -1,3 +1,4 @@
+using Asp.Versioning;
 using Microsoft.AspNetCore.JsonPatch.SystemTextJson;
 using Microsoft.AspNetCore.Mvc;
 using MovieAPI.Contracts.Services;
@@ -7,11 +8,12 @@ using MovieAPI.Core.Pagination;
 namespace MovieAPI.Presentation.Controllers;
 
 [ApiController]
-[Route("api/v2/movies")]
+[ApiVersion("2.0")]
+[Route("api/v{version:apiVersion}/movies")]
 public class MoviesV2Controller(IServiceManager services) : ServiceControllerBase
 {
     [HttpGet]
-    public async Task<ActionResult<PagedResult<MovieDTO>>> GetMovies(
+    public async Task<ActionResult<PagedResult<MovieSummaryDTO>>> GetMovies(
         [FromQuery] PagingParameters paging,
         [FromQuery] string? genre = null,
         [FromQuery] int? year = null,

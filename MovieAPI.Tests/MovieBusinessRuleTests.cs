@@ -134,7 +134,7 @@ public class MovieBusinessRuleTests
         var work = WithExistingTitle(owner);
 
         var result = await ServiceManager.Create(work).Movies.CreateMovieAsync(
-            new MovieDTO { Title = $" {owner.Title} ", GenreId = 1, Year = 2024, Duration = 6000 });
+            new MovieCreateDTO { Title = $" {owner.Title} ", GenreId = 1, Year = 2024, Duration = 6000 });
 
         Assert.Equal(ServiceError.Conflict, result.Error);
         Assert.Equal("Title", result.Field);
@@ -154,7 +154,7 @@ public class MovieBusinessRuleTests
         ServiceResult<MovieDTO> result;
         if (operation == "PUT")
         {
-            result = await service.UpdateMovieAsync(movie.Id, new MovieDTO
+            result = await service.UpdateMovieAsync(movie.Id, new MovieUpdateDTO
             {
                 Title = $" {owner.Title} ", GenreId = movie.GenreId, Year = 2024, Duration = movie.Duration
             });

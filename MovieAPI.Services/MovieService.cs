@@ -11,7 +11,7 @@ namespace MovieAPI.Services;
 
 internal sealed class MovieService(IUnitOfwork unitOfWork) : IMovieService
 {
-    public Task<PagedResult<MovieDTO>> GetMoviesAsync(string? genre = null, int? year = null,
+    public Task<PagedResult<MovieSummaryDTO>> GetMoviesAsync(string? genre = null, int? year = null,
         string? actor = null, string? title = null, PagingParameters? paging = null) =>
         unitOfWork.Movies.GetFilteredAsync(genre, year, actor, title, paging ?? new PagingParameters());
 
@@ -20,12 +20,21 @@ internal sealed class MovieService(IUnitOfwork unitOfWork) : IMovieService
     public Task<MovieDTO?> GetMovieDetailsAsync(int id) => GetMovieByIdAsync(id);
 
     [UnitOfWork]
-    public async Task<ServiceResult<MovieDTO>> CreateMovieAsync(MovieDTO request)
+    public async Task<ServiceResult<MovieDTO>> CreateMovieAsync(MovieCreateDTO request)
     {
-        var proposed = request.Copy();
-        proposed.Id = 0;
-        proposed.Actors = [];
-        proposed.Reviews = [];
+        var proposed = new MovieDTO
+        {
+            Title = request.Title,
+            Year = request.Year,
+            Duration = request.Duration,
+            Country = request.Country,
+            GenreId = request.GenreId,
+            Genre = request.Genre,
+            Synopsis = request.Synopsis,
+            LanguageId = request.LanguageId,
+            BudgetAmount = request.BudgetAmount,
+            CurrencyId = request.CurrencyId
+        };
         var error = await ValidateAsync(proposed, null, true);
         if (error is not null) return error;
         var afterSave = await unitOfWork.Movies.StageInsertAsync(proposed);
@@ -33,14 +42,26 @@ internal sealed class MovieService(IUnitOfwork unitOfWork) : IMovieService
     }
 
     [UnitOfWork]
-    public async Task<ServiceResult<MovieDTO>> UpdateMovieAsync(int id, MovieDTO request)
+    public async Task<ServiceResult<MovieDTO>> UpdateMovieAsync(int id, MovieUpdateDTO request)
     {
         var current = await GetMovieByIdAsync(id);
         if (current is null) return MissingMovie();
-        var proposed = request.Copy();
-        proposed.Id = id;
-        proposed.Actors = current.Actors;
-        proposed.Reviews = current.Reviews;
+        var proposed = new MovieDTO
+        {
+            Id = id,
+            Title = request.Title,
+            Year = request.Year,
+            Duration = request.Duration,
+            Country = request.Country,
+            GenreId = request.GenreId,
+            Genre = request.Genre,
+            Synopsis = request.Synopsis,
+            LanguageId = request.LanguageId,
+            BudgetAmount = request.BudgetAmount,
+            CurrencyId = request.CurrencyId,
+            Actors = current.Actors,
+            Reviews = current.Reviews
+        };
         var error = await ValidateAsync(proposed, current);
         if (error is not null) return error;
         await unitOfWork.Movies.StageUpdateAsync(proposed);

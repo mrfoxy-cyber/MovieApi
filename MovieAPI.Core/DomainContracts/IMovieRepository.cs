@@ -10,7 +10,7 @@ namespace MovieAPI.Core.DomainContracts
         Task<bool> AnyAsync(int id);
         Task<bool> AnyByGenreAsync(int genreId);
         Task<bool> TitleExistsAsync(string title, int? excludingMovieId);
-        Task<PagedResult<MovieDTO>> GetFilteredAsync(string? genre, int? year, string? actor, string? title, PagingParameters paging);
+        Task<PagedResult<MovieSummaryDTO>> GetFilteredAsync(string? genre, int? year, string? actor, string? title, PagingParameters paging);
         Task<MovieDTO?> GetSummaryAsync(int id);
         Task<MovieDTO?> GetWithActorsAsync(int id);
         Task<MovieDTO?> GetDetailsAsync(int id);

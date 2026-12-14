@@ -64,7 +64,7 @@ namespace MovieAPI.Data.Repositories
         public Task<MovieDTO?> GetSummaryAsync(int id) =>
             MovieSummaries.SingleOrDefaultAsync(movie => movie.Id == id);
 
-        public async Task<PagedResult<MovieDTO>> GetFilteredAsync(string? genre, int? year, string? actor, string? title, PagingParameters paging)
+        public async Task<PagedResult<MovieSummaryDTO>> GetFilteredAsync(string? genre, int? year, string? actor, string? title, PagingParameters paging)
         {
             var query = MovieSummaries;
 
@@ -94,7 +94,23 @@ namespace MovieAPI.Data.Repositories
                 query = query.Where(movie => movie.Title == movieTitle);
             }
 
-            return await query.OrderBy(movie => movie.Id)
+            return await query.Select(movie => new MovieSummaryDTO
+                                {
+                                    Id = movie.Id,
+                                    Title = movie.Title,
+                                    Year = movie.Year,
+                                    Duration = movie.Duration,
+                                    Country = movie.Country,
+                                    GenreId = movie.GenreId,
+                                    Genre = movie.Genre,
+                                    Synopsis = movie.Synopsis,
+                                    LanguageId = movie.LanguageId,
+                                    Language = movie.Language,
+                                    BudgetAmount = movie.BudgetAmount,
+                                    CurrencyId = movie.CurrencyId,
+                                    Currency = movie.Currency
+                                })
+                                .OrderBy(movie => movie.Id)
                                 .ToPagedResultAsync(paging);
         }
 

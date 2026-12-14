@@ -55,7 +55,7 @@ public class V2ControllerTests
         var work = new TestUnitOfWork
         {
             Actors = RepositoryStub.For<IActorRepository>((_, _) => Task.FromResult(new PagedResult<ActorDTO>([], 0, 1, 10))),
-            Movies = RepositoryStub.For<IMovieRepository>((_, _) => Task.FromResult(new PagedResult<MovieDTO>([], 0, 1, 10))),
+            Movies = RepositoryStub.For<IMovieRepository>((_, _) => Task.FromResult(new PagedResult<MovieSummaryDTO>([], 0, 1, 10))),
             Reviews = RepositoryStub.For<IReviewRepository>((_, _) => Task.FromResult(new PagedResult<ReviewDTO>([], 0, 1, 10))),
             Genres = RepositoryStub.For<IGenreRepository>((_, _) => Task.FromResult(new PagedResult<GenreDTO>([], 0, 1, 10))),
             Persons = RepositoryStub.For<IPersonRepository>((_, _) => Task.FromResult(new PagedResult<PersonDTO>([], 0, 1, 10)))
@@ -83,7 +83,7 @@ public class V2ControllerTests
                 Assert.Equal("Drama", args![0]);
                 Assert.Equal(2020, args[1]);
                 Assert.Equal("Alex Rivera", args[2]);
-                return Task.FromResult(new PagedResult<MovieDTO>([], 0, 1, 10));
+                return Task.FromResult(new PagedResult<MovieSummaryDTO>([], 0, 1, 10));
             })
         };
         await using var app = await StartApp(work);
@@ -92,6 +92,65 @@ public class V2ControllerTests
         var response = await client.GetAsync("/api/v2/movies?genre=Drama&year=2020&actor=Alex%20Rivera");
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task MovieListOmitsCollectionsWhileSingleMovieIncludesThem(bool hasRelations)
+    {
+        var summary = new MovieSummaryDTO
+        {
+            Id = 7, Title = "Example", Year = 2024, Duration = 6000, Country = "Sweden",
+            GenreId = 1, Genre = "Drama", Synopsis = "A story",
+            LanguageId = 2, Language = "English", BudgetAmount = 500_000m,
+            CurrencyId = 3, Currency = "SEK"
+        };
+        var movie = new MovieDTO
+        {
+            Id = summary.Id, Title = summary.Title,
+            Actors = hasRelations ? [new ActorDTO { Id = 4, Name = "Alex", LastName = "Rivera" }] : [],
+            Reviews = hasRelations ? [new ReviewDTO { Id = 5, ReviewerName = "Sam" }] : []
+        };
+        var work = new TestUnitOfWork
+        {
+            Movies = RepositoryStub.For<IMovieRepository>((name, _) => name switch
+            {
+                nameof(IMovieRepository.GetFilteredAsync) =>
+                    Task.FromResult(new PagedResult<MovieSummaryDTO>([summary], 1, 1, 10)),
+                nameof(IMovieRepository.GetDetailsAsync) => Task.FromResult<MovieDTO?>(movie),
+                _ => throw new InvalidOperationException(name)
+            })
+        };
+        await using var app = await StartApp(work);
+        using var client = app.GetTestClient();
+
+        using var listResponse = await client.GetAsync("/api/v2/movies");
+        Assert.Equal(HttpStatusCode.OK, listResponse.StatusCode);
+        using var listBody = JsonDocument.Parse(await listResponse.Content.ReadAsStringAsync());
+        var item = listBody.RootElement.GetProperty("items")[0];
+        Assert.False(item.TryGetProperty("actors", out _));
+        Assert.False(item.TryGetProperty("reviews", out _));
+        Assert.Equal(7, item.GetProperty("id").GetInt32());
+        Assert.Equal("A story", item.GetProperty("synopsis").GetString());
+        Assert.Equal("Sweden", item.GetProperty("country").GetString());
+        Assert.Equal("English", item.GetProperty("language").GetString());
+        Assert.Equal(500_000m, item.GetProperty("budgetAmount").GetDecimal());
+        Assert.Equal("SEK", item.GetProperty("currency").GetString());
+        Assert.Equal(1, listBody.RootElement.GetProperty("totalItems").GetInt32());
+
+        using var detailResponse = await client.GetAsync("/api/v2/movies/7");
+        Assert.Equal(HttpStatusCode.OK, detailResponse.StatusCode);
+        using var detailBody = JsonDocument.Parse(await detailResponse.Content.ReadAsStringAsync());
+        var actors = detailBody.RootElement.GetProperty("actors");
+        var reviews = detailBody.RootElement.GetProperty("reviews");
+        Assert.Equal(hasRelations ? 1 : 0, actors.GetArrayLength());
+        Assert.Equal(hasRelations ? 1 : 0, reviews.GetArrayLength());
+        if (hasRelations)
+        {
+            Assert.Equal(4, actors[0].GetProperty("id").GetInt32());
+            Assert.Equal(5, reviews[0].GetProperty("id").GetInt32());
+        }
     }
 
     [Theory]
@@ -161,7 +220,7 @@ public class V2ControllerTests
         using var client = app.GetTestClient();
 
         var response = await client.PostAsJsonAsync("/api/v2/movies",
-            new MovieDTO { Title = "Example", Year = 2020, GenreId = 99, Duration = 120 });
+            new MovieCreateDTO { Title = "Example", Year = 2020, GenreId = 99, Duration = 120 });
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Equal("application/problem+json", response.Content.Headers.ContentType!.MediaType);
@@ -262,7 +321,8 @@ public class V2ControllerTests
     {
         await using var app = await StartApp(new TestUnitOfWork());
         var actions = app.Services.GetRequiredService<IActionDescriptorCollectionProvider>().ActionDescriptors.Items;
-        var routes = actions.Select(action => action.AttributeRouteInfo?.Template).ToList();
+        var routes = actions.Select(action => action.AttributeRouteInfo?.Template
+            ?.Replace("v{version:apiVersion}", "v2", StringComparison.Ordinal)).ToList();
         var reportAliases = new[]
         {
             "api/reports/movies/top5pergenre", "api/reports/movies/average-ratings",
@@ -329,7 +389,7 @@ public class V2ControllerTests
         await using var app = await StartApp(work);
         using var client = app.GetTestClient();
         using var response = await client.PutAsJsonAsync("/api/v2/movies/7",
-            new MovieDTO { Title = "Changed", Year = 2026, Duration = 180, GenreId = 2, Synopsis = movie.Synopsis, LanguageId = movie.LanguageId, CurrencyId = movie.CurrencyId, BudgetAmount = movie.BudgetAmount });
+            new MovieUpdateDTO { Title = "Changed", Year = 2026, Duration = 180, GenreId = 2, Synopsis = movie.Synopsis, LanguageId = movie.LanguageId, CurrencyId = movie.CurrencyId, BudgetAmount = movie.BudgetAmount });
 
         if (errorField is null)
         {
@@ -580,6 +640,89 @@ public class V2ControllerTests
         Assert.Equal(accepted ? 1 : 0, work.SaveCalls);
     }
 
+    [Theory]
+    [InlineData("POST")]
+    [InlineData("PUT")]
+    public async Task MovieWriteRequestsMapEditableFieldsAndIgnoreResponseOnlyFields(string method)
+    {
+        var current = new MovieDTO
+        {
+            Id = 7, Title = "Original", Year = 2020, Duration = 120,
+            GenreId = 1, Genre = "Drama",
+            Actors = [new ActorDTO { Id = 4, Name = "Alex", LastName = "Rivera" }],
+            Reviews = [new ReviewDTO { Id = 5, ReviewerName = "Sam" }]
+        };
+        MovieDTO? staged = null;
+        var work = new TestUnitOfWork
+        {
+            PendingChanges = true,
+            Genres = RepositoryStub.For<IGenreRepository>((_, _) =>
+                Task.FromResult<GenreDTO?>(new GenreDTO { Id = 1, Name = "Drama" })),
+            Movies = RepositoryStub.For<IMovieRepository>((name, args) =>
+            {
+                switch (name)
+                {
+                    case nameof(IMovieRepository.GetDetailsAsync):
+                        return Task.FromResult<MovieDTO?>(current);
+                    case nameof(IMovieRepository.TitleExistsAsync):
+                        return Task.FromResult(false);
+                    case nameof(IMovieRepository.GetLanguageAsync):
+                        Assert.Equal(2, args![0]);
+                        return Task.FromResult<Languages?>(new Languages { Id = 2, Name = "English" });
+                    case nameof(IMovieRepository.GetCurrencyAsync):
+                        Assert.Equal(3, args![0]);
+                        return Task.FromResult<Currencies?>(new Currencies { Id = 3, Name = "SEK" });
+                    case nameof(IMovieRepository.StageInsertAsync):
+                        staged = (MovieDTO)args![0]!;
+                        Assert.Equal(0, staged.Id);
+                        return Task.FromResult<Func<MovieDTO>>(() => staged!);
+                    case nameof(IMovieRepository.StageUpdateAsync):
+                        staged = (MovieDTO)args![0]!;
+                        return Task.CompletedTask;
+                    default:
+                        throw new InvalidOperationException(name);
+                }
+            })
+        };
+        work.Save = () =>
+        {
+            if (method == "POST") staged!.Id = 42;
+            return Task.FromResult(1);
+        };
+        await using var app = await StartApp(work);
+        using var client = app.GetTestClient();
+        using var request = new HttpRequestMessage(new HttpMethod(method),
+            method == "POST" ? "/api/v2/movies" : "/api/v2/movies/7")
+        {
+            Content = JsonContent.Create(new
+            {
+                title = " Changed ", year = 2024, duration = 6000, country = " Sweden ",
+                genreId = 1, genre = " Drama ", synopsis = "A story", languageId = 2,
+                budgetAmount = 500_000m, currencyId = 3,
+                id = 999, language = "Fake language", currency = "Fake currency",
+                actors = new[] { new { id = 999 } }, reviews = new[] { new { id = 999 } }
+            })
+        };
+        using var response = await client.SendAsync(request);
+
+        Assert.Equal(method == "POST" ? HttpStatusCode.Created : HttpStatusCode.NoContent, response.StatusCode);
+        Assert.NotNull(staged);
+        Assert.Equal(method == "POST" ? 42 : 7, staged.Id);
+        Assert.Equal(("Changed", 2024, 6000, "Sweden"), (staged.Title, staged.Year, staged.Duration, staged.Country));
+        Assert.Equal((1, "Drama", "A story"), (staged.GenreId, staged.Genre, staged.Synopsis));
+        Assert.Equal((2, "English", 3, "SEK", 500_000m),
+            (staged.LanguageId, staged.Language, staged.CurrencyId, staged.Currency, staged.BudgetAmount));
+        Assert.Equal(method == "POST" ? [] : new[] { 4 }, staged.Actors.Select(actor => actor.Id));
+        Assert.Equal(method == "POST" ? [] : new[] { 5 }, staged.Reviews.Select(review => review.Id));
+        Assert.Equal(1, work.SaveCalls);
+        if (method == "POST")
+        {
+            var saved = await response.Content.ReadFromJsonAsync<MovieDTO>();
+            Assert.Equal(42, saved!.Id);
+            Assert.EndsWith("/api/v2/movies/42", response.Headers.Location!.ToString());
+        }
+    }
+
     private static async Task<WebApplication> StartApp(IUnitOfwork work)
     {
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "Testing" });
@@ -593,6 +736,13 @@ public class V2ControllerTests
         builder.Services.AddScoped<IGenreService>(sp => sp.GetRequiredService<IServiceManager>().Genres);
         builder.Services.AddScoped<IServiceManager>(sp => ServiceManager.Create(sp.GetRequiredService<IUnitOfwork>()));
         builder.Services.AddControllers().AddApplicationPart(typeof(MoviesV2Controller).Assembly);
+        builder.Services.AddApiVersioning(options =>
+        {
+            options.DefaultApiVersion = new Asp.Versioning.ApiVersion(2, 0);
+            options.AssumeDefaultVersionWhenUnspecified = true;
+            options.ReportApiVersions = true;
+            options.ApiVersionReader = new Asp.Versioning.UrlSegmentApiVersionReader();
+        }).AddMvc();
         var app = builder.Build();
         app.MapControllers();
         await app.StartAsync();

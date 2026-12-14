@@ -98,6 +98,13 @@ public class ReportEndpointTests
         builder.WebHost.UseTestServer();
         builder.Services.AddScoped<IServiceManager>(_ => ServiceManager.Create(work));
         builder.Services.AddControllers().AddApplicationPart(typeof(ReportsV2Controller).Assembly);
+        builder.Services.AddApiVersioning(options =>
+        {
+            options.DefaultApiVersion = new Asp.Versioning.ApiVersion(2, 0);
+            options.AssumeDefaultVersionWhenUnspecified = true;
+            options.ReportApiVersions = true;
+            options.ApiVersionReader = new Asp.Versioning.UrlSegmentApiVersionReader();
+        }).AddMvc();
         var app = builder.Build();
         app.MapControllers();
         await app.StartAsync();

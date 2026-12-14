@@ -129,7 +129,7 @@ public class ServiceBehaviorTests
         };
 
         var result = await ServiceManager.Create(work).Movies.CreateMovieAsync(
-            new MovieDTO { Title = "Example", Year = 2020, GenreId = genreId, Genre = genreName, Duration = 120 });
+            new MovieCreateDTO { Title = "Example", Year = 2020, GenreId = genreId, Genre = genreName, Duration = 120 });
 
         Assert.Equal(ServiceError.Validation, result.Error);
         Assert.Equal(expectedField, result.Field);
@@ -152,7 +152,7 @@ public class ServiceBehaviorTests
         };
 
         var result = await ServiceManager.Create(work).Movies.UpdateMovieAsync(7,
-            new MovieDTO { Title = "Changed", Year = 2021, GenreId = 99, Duration = 150 });
+            new MovieUpdateDTO { Title = "Changed", Year = 2021, GenreId = 99, Duration = 150 });
 
         Assert.Equal(ServiceError.Validation, result.Error);
         Assert.Equal("Original", movie.Title);
@@ -202,7 +202,7 @@ public class ServiceBehaviorTests
         };
 
         var operation = ServiceManager.Create(work).Movies.CreateMovieAsync(
-            new MovieDTO
+            new MovieCreateDTO
             {
                 Title = "Example", Year = 2020, Duration = 120,
                 Genre = useGenreName ? "Drama" : null, GenreId = useGenreName ? null : 1
@@ -222,7 +222,7 @@ public class ServiceBehaviorTests
     [Theory]
     [InlineData("POST", 3001)]
     [InlineData("PUT", 10000)]
-    public async Task MovieDraftValidatesYearForDirectServiceCalls(string method, int invalidYear)
+    public async Task MovieValidationRejectsInvalidYearForDirectServiceCalls(string method, int invalidYear)
     {
         var movie = new MovieDTO { Id = 7, Title = "Original", Year = 2020 };
         var work = new TestUnitOfWork
@@ -235,8 +235,8 @@ public class ServiceBehaviorTests
         };
         var service = ServiceManager.Create(work).Movies;
         var result = method == "POST"
-            ? await service.CreateMovieAsync(new MovieDTO { Title = "New", GenreId = 1, Duration = 120, Year = invalidYear })
-            : await service.UpdateMovieAsync(movie.Id, new MovieDTO { Title = "Edited", GenreId = 1, Duration = 120, Year = invalidYear });
+            ? await service.CreateMovieAsync(new MovieCreateDTO { Title = "New", GenreId = 1, Duration = 120, Year = invalidYear })
+            : await service.UpdateMovieAsync(movie.Id, new MovieUpdateDTO { Title = "Edited", GenreId = 1, Duration = 120, Year = invalidYear });
 
         Assert.Equal(ServiceError.Validation, result.Error);
         Assert.Equal("Year", result.Field);
@@ -264,7 +264,7 @@ public class ServiceBehaviorTests
 
         var thrown = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             ServiceManager.Create(work).Movies.CreateMovieAsync(
-                new MovieDTO { Title = "Example", GenreId = 1, Year = 2020, Duration = 120 }));
+                new MovieCreateDTO { Title = "Example", GenreId = 1, Year = 2020, Duration = 120 }));
 
         Assert.Same(failure, thrown);
         Assert.Equal(1, work.SaveCalls);
