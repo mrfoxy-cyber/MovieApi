@@ -336,12 +336,11 @@ public class V2ControllerTests
     }
 
     [Fact]
-    public async Task OnlyVersionTwoRoutesAndRequestedReportAliasesAreRegistered()
+    public async Task VersionedRoutesAndRequestedReportAliasesAreRegistered()
     {
         await using var app = await StartApp(new TestUnitOfWork());
         var actions = app.Services.GetRequiredService<IActionDescriptorCollectionProvider>().ActionDescriptors.Items;
-        var routes = actions.Select(action => action.AttributeRouteInfo?.Template
-            ?.Replace("v{version:apiVersion}", "v2", StringComparison.Ordinal)).ToList();
+        var routes = actions.Select(action => action.AttributeRouteInfo?.Template).ToList();
         var reportAliases = new[]
         {
             "api/reports/movies/top5pergenre", "api/reports/movies/average-ratings",
@@ -349,12 +348,14 @@ public class V2ControllerTests
             "api/reports/movies/with-most-reviews", "api/reports/genres/popular"
         };
         Assert.All(routes, route => Assert.True(
-            route?.StartsWith("api/v2/", StringComparison.Ordinal) == true || reportAliases.Contains(route)));
+            route?.StartsWith("api/v{version:apiVersion}/", StringComparison.Ordinal) == true || reportAliases.Contains(route)));
         Assert.All(reportAliases, route => Assert.Contains(route, routes));
 
         foreach (var route in new[]
         {
-            "api/v2/actors", "api/v2/movies", "api/v2/reviews", "api/v2/genres", "api/v2/persons"
+            "api/v{version:apiVersion}/actors", "api/v{version:apiVersion}/movies",
+            "api/v{version:apiVersion}/reviews", "api/v{version:apiVersion}/genres",
+            "api/v{version:apiVersion}/persons"
         })
         {
             Assert.Contains(routes, registered => string.Equals(route, registered, StringComparison.OrdinalIgnoreCase));
@@ -740,6 +741,73 @@ public class V2ControllerTests
             Assert.Equal(42, saved!.Id);
             Assert.EndsWith("/api/v2/movies/42", response.Headers.Location!.ToString());
         }
+    }
+
+    [Theory]
+    [InlineData(2, "year", "releaseYear")]
+    [InlineData(3, "releaseYear", "year")]
+    public async Task MovieVersionSelectsTheResponseContract(int version, string yearField, string absentField)
+    {
+        var movie = new MovieDTO { Id = 7, Title = "Lost in Time", Year = 2026 };
+        var work = new TestUnitOfWork
+        {
+            Movies = RepositoryStub.For<IMovieRepository>((name, args) =>
+            {
+                Assert.Equal(nameof(IMovieRepository.GetDetailsAsync), name);
+                Assert.Equal(7, args![0]);
+                return Task.FromResult<MovieDTO?>(movie);
+            })
+        };
+        await using var app = await StartApp(work);
+        using var client = app.GetTestClient();
+        using var response = await client.GetAsync($"/api/v{version}/movies/7");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        var result = body.RootElement;
+        Assert.Equal(7, result.GetProperty("id").GetInt32());
+        Assert.Equal("Lost in Time", result.GetProperty("title").GetString());
+        Assert.Equal(2026, result.GetProperty(yearField).GetInt32());
+        Assert.False(result.TryGetProperty(absentField, out _));
+        if (version == 3)
+            Assert.Equal(3, result.EnumerateObject().Count());
+        else
+        {
+            Assert.True(result.TryGetProperty("actors", out _));
+            Assert.True(result.TryGetProperty("reviews", out _));
+        }
+    }
+
+    [Fact]
+    public async Task V3MovieReturnsNotFoundWhenMissing()
+    {
+        var work = new TestUnitOfWork
+        {
+            Movies = RepositoryStub.For<IMovieRepository>((name, _) =>
+            {
+                Assert.Equal(nameof(IMovieRepository.GetDetailsAsync), name);
+                return Task.FromResult<MovieDTO?>(null);
+            })
+        };
+        await using var app = await StartApp(work);
+        using var client = app.GetTestClient();
+        using var response = await client.GetAsync("/api/v3/movies/999");
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
+
+    [Theory]
+    [InlineData("GET", "movies/7/details", HttpStatusCode.NotFound)]
+    [InlineData("POST", "movies", HttpStatusCode.NotFound)]
+    [InlineData("PUT", "movies/7", HttpStatusCode.BadRequest)]
+    [InlineData("PATCH", "movies/7", HttpStatusCode.BadRequest)]
+    [InlineData("DELETE", "movies/7", HttpStatusCode.BadRequest)]
+    public async Task V2OnlyMovieActionsAreUnavailableInV3(string method, string resource, HttpStatusCode expectedStatus)
+    {
+        await using var app = await StartApp(new TestUnitOfWork());
+        using var client = app.GetTestClient();
+        using var request = new HttpRequestMessage(new HttpMethod(method), $"/api/v3/{resource}");
+        using var response = await client.SendAsync(request);
+        Assert.Equal(expectedStatus, response.StatusCode);
     }
 
     private static async Task<WebApplication> StartApp(IUnitOfwork work)

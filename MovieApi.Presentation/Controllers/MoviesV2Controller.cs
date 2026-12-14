@@ -9,10 +9,12 @@ namespace MovieAPI.Presentation.Controllers;
 
 [ApiController]
 [ApiVersion("2.0")]
+[ApiVersion("3.0")]
 [Route("api/v{version:apiVersion}/movies")]
 public class MoviesV2Controller(IServiceManager services) : ServiceControllerBase
 {
     [HttpGet]
+    [MapToApiVersion("2.0")]
     public async Task<ActionResult<PagedResult<MovieSummaryDTO>>> GetMovies(
         [FromQuery] PagingParameters paging,
         [FromQuery] string? genre = null,
@@ -25,6 +27,7 @@ public class MoviesV2Controller(IServiceManager services) : ServiceControllerBas
     }
 
     [HttpGet("{id:int}")]
+    [MapToApiVersion("2.0")]
     public async Task<IActionResult> GetMovie(int id, [FromQuery] bool withActors = false)
     {
         if (withActors)
@@ -37,7 +40,23 @@ public class MoviesV2Controller(IServiceManager services) : ServiceControllerBas
         return movie is null ? NotFound() : Ok(movie);
     }
 
+    [HttpGet("{id:int}")]
+    [MapToApiVersion("3.0")]
+    public async Task<ActionResult<MovieV3DTO>> GetMovieV3(int id)
+    {
+        var movie = await services.Movies.GetMovieByIdAsync(id);
+        if (movie is null) return NotFound();
+
+        return Ok(new MovieV3DTO
+        {
+            Id = movie.Id,
+            Title = movie.Title,
+            ReleaseYear = movie.Year
+        });
+    }
+
     [HttpGet("{id:int}/details")]
+    [MapToApiVersion("2.0")]
     public async Task<ActionResult<MovieDTO>> GetMovieDetails(int id)
     {
         var movie = await services.Movies.GetMovieDetailsAsync(id);
@@ -46,6 +65,7 @@ public class MoviesV2Controller(IServiceManager services) : ServiceControllerBas
     }
 
     [HttpPost]
+    [MapToApiVersion("2.0")]
     public async Task<ActionResult<MovieDTO>> CreateMovie(MovieCreateDTO request)
     {
         var result = await services.Movies.CreateMovieAsync(request);
@@ -55,6 +75,7 @@ public class MoviesV2Controller(IServiceManager services) : ServiceControllerBas
     }
 
     [HttpPut("{id:int}")]
+    [MapToApiVersion("2.0")]
     public async Task<IActionResult> UpdateMovie(int id, MovieUpdateDTO request)
     {
         var result = await services.Movies.UpdateMovieAsync(id, request);
@@ -62,6 +83,7 @@ public class MoviesV2Controller(IServiceManager services) : ServiceControllerBas
     }
 
     [HttpPatch("{id:int}")]
+    [MapToApiVersion("2.0")]
     [Consumes("application/json-patch+json")]
     public async Task<IActionResult> PatchMovie(int id, [FromBody] JsonPatchDocument<MovieDTO> patchDocument)
     {
@@ -77,6 +99,7 @@ public class MoviesV2Controller(IServiceManager services) : ServiceControllerBas
     }
 
     [HttpDelete("{id:int}")]
+    [MapToApiVersion("2.0")]
     public async Task<IActionResult> DeleteMovie(int id)
     {
         return await services.Movies.DeleteMovieAsync(id) ? NoContent() : NotFound();
