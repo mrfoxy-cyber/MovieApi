@@ -117,13 +117,41 @@ namespace MovieAPI.Data.Repositories
             var result = await GetSummaryAsync(id);
             if (result is null) return null;
 
-            result.Actors = await GetCastAsync(id);
-            result.Reviews = await _context.Review.AsNoTracking()
-                .Where(review => review.MovieId == id)
-                .OrderBy(review => review.Id)
-                .Select(ReviewRepository.Projection)
-                .ToListAsync();
+            await LoadRelatedDataAsync([result]);
             return result;
+        }
+
+        internal async Task LoadRelatedDataAsync(IReadOnlyList<MovieDTO> movies)
+        {
+            if (movies.Count == 0) return;
+            var movieIds = movies.Select(movie => movie.Id).ToArray();
+
+            // Load the selected movies' relations in two batches, rather than querying once per movie.
+            var cast = await (
+                from movie in _context.MovieMetadata.AsNoTracking()
+                where movieIds.Contains(movie.Id)
+                from storedActor in movie.Actors
+                join actor in _context.ActorView on storedActor.Id equals actor.Id
+                orderby movie.Id, actor.Id
+                select new { MovieId = movie.Id, Actor = actor })
+                .ToListAsync();
+
+            var reviews = await (
+                from movie in _context.MovieMetadata.AsNoTracking()
+                where movieIds.Contains(movie.Id)
+                from review in _context.Review.Where(review => review.MovieId == movie.Id)
+                    .Select(ReviewRepository.Projection)
+                orderby movie.Id, review.Id
+                select new { MovieId = movie.Id, Review = review })
+                .ToListAsync();
+
+            var castByMovie = cast.ToLookup(item => item.MovieId, item => item.Actor);
+            var reviewsByMovie = reviews.ToLookup(item => item.MovieId, item => item.Review);
+            foreach (var movie in movies)
+            {
+                movie.Actors = castByMovie[movie.Id].ToList();
+                movie.Reviews = reviewsByMovie[movie.Id].ToList();
+            }
         }
 
         public Task<Func<MovieDTO>> StageInsertAsync(MovieDTO proposed)

@@ -9,9 +9,11 @@ namespace MovieAPI.Data.Repositories;
 
 public class ReportRepository(MovieContext context) : IReportRepository
 {
+    private readonly MovieRepository movies = new(context);
+
     // Use the same joined movie representation as ordinary movie reads.
     private IQueryable<MovieReportDTO> Movies =>
-        from movie in new MovieRepository(context).MovieSummaries
+        from movie in movies.MovieSummaries
         join metadata in context.MovieMetadata.AsNoTracking() on movie.Id equals metadata.Id
         select new MovieReportDTO
         {
@@ -50,10 +52,10 @@ public class ReportRepository(MovieContext context) : IReportRepository
             WHERE ranked.Position <= 5
             """);
 
-        return Movies.Where(row => ids.Contains(row.Movie.Id))
+        var query = Movies.Where(row => ids.Contains(row.Movie.Id))
             .OrderBy(row => row.Movie.GenreId).ThenByDescending(row => row.AverageRating)
-            .ThenByDescending(row => row.ReviewCount).ThenBy(row => row.Movie.Id)
-            .ToPagedResultAsync(paging);
+            .ThenByDescending(row => row.ReviewCount).ThenBy(row => row.Movie.Id);
+        return GetMoviePageAsync(query, paging);
     }
 
     public Task<PagedResult<GenreReportDTO>> GetAverageRatingsAsync(PagingParameters paging) =>
@@ -79,13 +81,26 @@ public class ReportRepository(MovieContext context) : IReportRepository
             WHERE ranked.Position = 1
             """);
 
-        return Movies.Where(row => ids.Contains(row.Movie.Id))
-            .OrderBy(row => row.Movie.Country).ThenBy(row => row.Movie.Id).ToPagedResultAsync(paging);
+        var query = Movies.Where(row => ids.Contains(row.Movie.Id))
+            .OrderBy(row => row.Movie.Country).ThenBy(row => row.Movie.Id);
+        return GetMoviePageAsync(query, paging);
     }
 
-    public Task<MovieReportDTO?> GetMovieWithMostReviewsAsync() =>
-        Movies.Where(row => row.ReviewCount > 0).OrderByDescending(row => row.ReviewCount)
+    public async Task<MovieReportDTO?> GetMovieWithMostReviewsAsync()
+    {
+        var result = await Movies.Where(row => row.ReviewCount > 0).OrderByDescending(row => row.ReviewCount)
             .ThenBy(row => row.Movie.Id).FirstOrDefaultAsync();
+        if (result is not null) await movies.LoadRelatedDataAsync([result.Movie]);
+        return result;
+    }
+
+    private async Task<PagedResult<MovieReportDTO>> GetMoviePageAsync(
+        IOrderedQueryable<MovieReportDTO> query, PagingParameters paging)
+    {
+        var page = await query.ToPagedResultAsync(paging);
+        await movies.LoadRelatedDataAsync(page.Items.Select(row => row.Movie).ToArray());
+        return page;
+    }
 
     public Task<PagedResult<GenreReportDTO>> GetPopularGenresAsync(PagingParameters paging) =>
         Genres.OrderByDescending(row => row.MovieCount).ThenBy(row => row.Genre.Id).ToPagedResultAsync(paging);
