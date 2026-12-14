@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Mvc;
+using Asp.Versioning;
 using MovieAPI.Contracts.Services;
 using MovieAPI.Core.DTOs;
 using MovieAPI.Core.Pagination;
@@ -6,7 +7,8 @@ using MovieAPI.Core.Pagination;
 namespace MovieAPI.Presentation.Controllers;
 
 [ApiController]
-[Route("api/v2/reviews")]
+[ApiVersion("2.0")]
+[Route("api/v{version:apiVersion}/reviews")]
 public class ReviewsV2Controller(IServiceManager services) : ServiceControllerBase
 {
     [HttpGet]
@@ -23,7 +25,7 @@ public class ReviewsV2Controller(IServiceManager services) : ServiceControllerBa
         return Ok(review);
     }
 
-    [HttpGet("/api/v2/movies/{movieId:int}/reviews")]
+    [HttpGet("/api/v{version:apiVersion}/movies/{movieId:int}/reviews")]
     public async Task<ActionResult<PagedResult<ReviewDTO>>> GetReviews(int movieId, [FromQuery] PagingParameters paging)
     {
         var result = await services.Reviews.GetReviewsByMovieIdAsync(movieId, paging);
@@ -31,7 +33,7 @@ public class ReviewsV2Controller(IServiceManager services) : ServiceControllerBa
         return Ok(result.Value);
     }
 
-    [HttpPost("/api/v2/movies/{movieId:int}/reviews")]
+    [HttpPost("/api/v{version:apiVersion}/movies/{movieId:int}/reviews")]
     public async Task<ActionResult<ReviewDTO>> CreateReview(int movieId, ReviewCreateDTO request)
     {
         var result = await services.Reviews.CreateReviewAsync(movieId, request);

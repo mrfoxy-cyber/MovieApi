@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Mvc;
+using Asp.Versioning;
 using MovieAPI.Contracts.Services;
 using MovieAPI.Core.DTOs.Reports;
 using MovieAPI.Core.Errors;
@@ -8,7 +9,8 @@ namespace MovieAPI.Presentation.Controllers;
 
 [ApiController]
 [Route("api/reports")]
-[Route("api/v2/reports")]
+[ApiVersion("2.0")]
+[Route("api/v{version:apiVersion}/reports")]
 public class ReportsV2Controller(IServiceManager services) : ControllerBase
 {
     /// <summary>Up to five rated movies per genre, ranked before paging.</summary>

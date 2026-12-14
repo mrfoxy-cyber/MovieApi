@@ -1,4 +1,5 @@
 ﻿using Microsoft.AspNetCore.Mvc;
+using Asp.Versioning;
 using MovieAPI.Contracts.Services;
 using MovieAPI.Core.DTOs;
 using MovieAPI.Core.Pagination;
@@ -9,7 +10,8 @@ using MovieAPI.Core.Errors;
 namespace MovieAPI.Presentation.Controllers
 {
     [ApiController]
-    [Route("api/v2/actors")]
+    [ApiVersion("2.0")]
+    [Route("api/v{version:apiVersion}/actors")]
     public class ActorsV2Controller(IServiceManager services) : ServiceControllerBase
     {
         [HttpGet]
@@ -86,7 +88,7 @@ namespace MovieAPI.Presentation.Controllers
             };
         }
 
-        [HttpPost("/api/v2/movies/{movieId:int}/actors/{actorId:int}")]
+        [HttpPost("/api/v{version:apiVersion}/movies/{movieId:int}/actors/{actorId:int}")]
         public async Task<IActionResult> AddActorToMovie(int movieId, int actorId)
         {
             var result = await services.Actors.AddActorToMovieAsync(movieId, actorId);

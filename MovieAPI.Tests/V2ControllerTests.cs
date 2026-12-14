@@ -95,6 +95,25 @@ public class V2ControllerTests
     }
 
     [Theory]
+    [InlineData("movies")]
+    [InlineData("actors")]
+    [InlineData("genres")]
+    [InlineData("persons")]
+    [InlineData("reviews")]
+    [InlineData("movies/7/reviews")]
+    [InlineData("reports/genres/popular")]
+    public async Task UnsupportedUrlVersionsDoNotReachRepositories(string resource)
+    {
+        await using var app = await StartApp(new TestUnitOfWork());
+        using var client = app.GetTestClient();
+        foreach (var version in new[] { 1, 3 })
+        {
+            using var response = await client.GetAsync($"/api/v{version}/{resource}");
+            Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        }
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task MovieListOmitsCollectionsWhileSingleMovieIncludesThem(bool hasRelations)

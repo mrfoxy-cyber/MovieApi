@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Mvc;
+using Asp.Versioning;
 using MovieAPI.Contracts.Services;
 using MovieAPI.Core.DTOs;
 using MovieAPI.Core.Pagination;
@@ -6,7 +7,8 @@ using MovieAPI.Core.Pagination;
 namespace MovieAPI.Presentation.Controllers;
 
 [ApiController]
-[Route("api/v2/genres")]
+[ApiVersion("2.0")]
+[Route("api/v{version:apiVersion}/genres")]
 public class GenresV2Controller(IServiceManager services) : ServiceControllerBase
 {
     [HttpGet]
