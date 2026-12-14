@@ -31,6 +31,12 @@ public class RepositoryQueryTests
     [InlineData("reviews")]
     [InlineData("reviews-by-movie")]
     [InlineData("review-by-id")]
+    [InlineData("report-top-five")]
+    [InlineData("report-averages")]
+    [InlineData("report-active-actors")]
+    [InlineData("report-longest")]
+    [InlineData("report-most-reviews")]
+    [InlineData("report-popular-genres")]
     public async Task QueriesCompileBeforeAnyDatabaseConnection(string query)
     {
         // EF translates the query before opening its connection. Opening is always blocked here.
@@ -44,6 +50,7 @@ public class RepositoryQueryTests
         IPersonRepository persons = new PersonRepository(context);
         IGenreRepository genres = new GenreRepository(context);
         IReviewRepository reviews = new ReviewRepository(context);
+        IReportRepository reports = new ReportRepository(context);
 
         var paging = new PagingParameters();
         Func<Task> execute = query switch
@@ -65,6 +72,12 @@ public class RepositoryQueryTests
             "reviews" => () => reviews.GetReviewsAsync(paging),
             "reviews-by-movie" => () => reviews.GetReviewsAsync(paging, 7),
             "review-by-id" => () => reviews.GetReviewAsync(3),
+            "report-top-five" => () => reports.GetTopFivePerGenreAsync(paging),
+            "report-averages" => () => reports.GetAverageRatingsAsync(paging),
+            "report-active-actors" => () => reports.GetMostActiveActorsAsync(paging),
+            "report-longest" => () => reports.GetLongestPerCountryAsync(paging),
+            "report-most-reviews" => () => reports.GetMovieWithMostReviewsAsync(),
+            "report-popular-genres" => () => reports.GetPopularGenresAsync(paging),
             _ => throw new ArgumentOutOfRangeException(nameof(query))
         };
 

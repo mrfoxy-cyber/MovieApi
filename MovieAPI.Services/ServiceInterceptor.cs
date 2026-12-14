@@ -3,6 +3,8 @@ using MovieAPI.Contracts.Services;
 using MovieAPI.Core.DomainContracts;
 using MovieAPI.Core.ServiceResults;
 
+using MovieAPI.Core.Errors;
+
 namespace MovieAPI.Services;
 
 public class ServiceInterceptor<TService> : DispatchProxy where TService : class
@@ -33,7 +35,7 @@ public class ServiceInterceptor<TService> : DispatchProxy where TService : class
 
         var returnType = method.ReturnType;
         if (!returnType.IsGenericType || returnType.GetGenericTypeDefinition() != typeof(Task<>))
-            throw new InvalidOperationException($"[UnitOfWork] requires {method.Name} to return Task<T>.");
+            throw new InvalidOperationException(ErrorMessages.UnitOfWorkRequiresTask(method.Name));
 
         return TransactionMethod.MakeGenericMethod(returnType.GetGenericArguments())
             .Invoke(this, BindingFlags.DoNotWrapExceptions, null, [method, args], null);

@@ -28,6 +28,7 @@ public sealed class TestUnitOfWork : IUnitOfwork
     public IReviewRepository Reviews { get; set; } = RepositoryStub.Unexpected<IReviewRepository>();
     public IGenreRepository Genres { get; set; } = RepositoryStub.Unexpected<IGenreRepository>();
     public IPersonRepository Persons { get; set; } = RepositoryStub.Unexpected<IPersonRepository>();
+    public IReportRepository Reports { get; set; } = RepositoryStub.Unexpected<IReportRepository>();
     public int SaveCalls { get; private set; }
     public bool PendingChanges { get; set; }
     public bool HasPendingChanges() => PendingChanges;

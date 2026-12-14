@@ -258,12 +258,20 @@ public class V2ControllerTests
     }
 
     [Fact]
-    public async Task OnlyVersionTwoControllerRoutesAreRegistered()
+    public async Task OnlyVersionTwoRoutesAndRequestedReportAliasesAreRegistered()
     {
         await using var app = await StartApp(new TestUnitOfWork());
         var actions = app.Services.GetRequiredService<IActionDescriptorCollectionProvider>().ActionDescriptors.Items;
         var routes = actions.Select(action => action.AttributeRouteInfo?.Template).ToList();
-        Assert.All(routes, route => Assert.StartsWith("api/v2/", route));
+        var reportAliases = new[]
+        {
+            "api/reports/movies/top5pergenre", "api/reports/movies/average-ratings",
+            "api/reports/actors/most-active", "api/reports/movies/longest-per-country",
+            "api/reports/movies/with-most-reviews", "api/reports/genres/popular"
+        };
+        Assert.All(routes, route => Assert.True(
+            route?.StartsWith("api/v2/", StringComparison.Ordinal) == true || reportAliases.Contains(route)));
+        Assert.All(reportAliases, route => Assert.Contains(route, routes));
 
         foreach (var route in new[]
         {
@@ -280,7 +288,7 @@ public class V2ControllerTests
         foreach (var controller in new[]
         {
             typeof(ActorsV2Controller), typeof(MoviesV2Controller), typeof(ReviewsV2Controller),
-            typeof(GenresV2Controller), typeof(PersonsV2Controller)
+            typeof(GenresV2Controller), typeof(PersonsV2Controller), typeof(ReportsV2Controller)
         })
         {
             var constructor = Assert.Single(controller.GetConstructors());

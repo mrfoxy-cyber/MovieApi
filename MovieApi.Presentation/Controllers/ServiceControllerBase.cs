@@ -1,6 +1,8 @@
 using Microsoft.AspNetCore.Mvc;
 using MovieAPI.Core.ServiceResults;
 
+using MovieAPI.Core.Errors;
+
 namespace MovieAPI.Presentation.Controllers;
 
 public abstract class ServiceControllerBase : ControllerBase
@@ -15,9 +17,9 @@ public abstract class ServiceControllerBase : ControllerBase
 
         return result.Error switch
         {
-            ServiceError.NotFound => Problem(statusCode: 404, title: "Resource not found", detail: result.Message),
-            ServiceError.Conflict => Problem(statusCode: 409, title: "Request conflicts with existing data", detail: result.Message),
-            _ => throw new InvalidOperationException("Expected a service error result.")
+            ServiceError.NotFound => Problem(statusCode: 404, title: ErrorMessages.ResourceNotFoundTitle, detail: result.Message),
+            ServiceError.Conflict => Problem(statusCode: 409, title: ErrorMessages.ConflictTitle, detail: result.Message),
+            _ => throw new InvalidOperationException(ErrorMessages.ExpectedServiceErrorResult)
         };
     }
 }

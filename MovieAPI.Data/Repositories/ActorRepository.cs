@@ -5,6 +5,8 @@ using MovieAPI.Core.Models;
 using MovieAPI.Core.Pagination;
 using MovieAPI.Data.Extensions;
 
+using MovieAPI.Core.Errors;
+
 namespace MovieAPI.Data.Repositories;
 
 public class ActorRepository(MovieContext context) : IActorRepository
@@ -57,7 +59,7 @@ public class ActorRepository(MovieContext context) : IActorRepository
     {
         // The assignment requires both stored rows to be inserted and verified.
         if (savedEntries != 2)
-            throw new InvalidOperationException($"Expected 2 saved entries, but EF reported {savedEntries}.");
+            throw new InvalidOperationException(ErrorMessages.UnexpectedActorSaveCount(savedEntries));
 
         // Read fresh values inside the interceptor's transaction, after SaveChangesAsync.
         var stored = await context.Actor.AsNoTracking().Include(item => item.Person)
@@ -67,7 +69,7 @@ public class ActorRepository(MovieContext context) : IActorRepository
             stored.Person.Name != actor.Person.Name || stored.Person.LastName != actor.Person.LastName ||
             stored.Person.BirthDate != actor.Person.BirthDate)
             throw new InvalidOperationException(
-                "The created actor could not be found in the database or database actor does not match up.");
+                ErrorMessages.CreatedActorVerificationFailed);
 
         return ToDto(stored);
     }

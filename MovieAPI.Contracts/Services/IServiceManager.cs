@@ -11,5 +11,6 @@ namespace MovieAPI.Contracts.Services
         IReviewService Reviews { get; }
         IGenreService Genres { get; }
         IPersonService Persons { get; }
+        IReportService Reports { get; }
     }
 }

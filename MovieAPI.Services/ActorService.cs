@@ -4,6 +4,8 @@ using MovieAPI.Core.DTOs;
 using MovieAPI.Core.Pagination;
 using MovieAPI.Core.ServiceResults;
 
+using MovieAPI.Core.Errors;
+
 namespace MovieAPI.Services;
 
 internal sealed class ActorService(IUnitOfwork unitOfWork) : IActorService
@@ -28,20 +30,20 @@ internal sealed class ActorService(IUnitOfwork unitOfWork) : IActorService
         // The repository locks this movie for the transaction, including the cast-limit check.
         var movie = await unitOfWork.Movies.GetForCastAssignmentAsync(movieId);
         if (movie is null)
-            return ServiceResult<bool>.Failure(ServiceError.NotFound, "The movie does not exist.");
+            return ServiceResult<bool>.Failure(ServiceError.NotFound, ErrorMessages.MovieNotFound);
 
         var actor = await unitOfWork.Actors.GetActorAsync(actorId);
         if (actor is null)
-            return ServiceResult<bool>.Failure(ServiceError.NotFound, "The actor does not exist.");
+            return ServiceResult<bool>.Failure(ServiceError.NotFound, ErrorMessages.ActorNotFound);
 
         if (movie.Actors.Any(assignedActor => assignedActor.Id == actorId))
             return allowExistingAssignment
                 ? ServiceResult<bool>.Success(true)
-                : ServiceResult<bool>.Failure(ServiceError.Conflict, "The actor is already assigned to this movie.");
+                : ServiceResult<bool>.Failure(ServiceError.Conflict, ErrorMessages.ActorAlreadyAssigned);
 
         if (string.Equals(movie.Genre, "Documentary", StringComparison.OrdinalIgnoreCase) && movie.Actors.Count >= 10)
             return ServiceResult<bool>.Failure(ServiceError.Conflict,
-                $"A movie in the '{movie.Genre}' genre can have at most 10 actors.");
+                ErrorMessages.GenreActorLimitReached(movie.Genre));
 
         await unitOfWork.Actors.StageActorAssignmentToMovieAsync(actorId, movieId);
         return ServiceResult<bool>.Success(true);

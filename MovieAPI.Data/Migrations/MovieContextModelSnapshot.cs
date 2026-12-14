@@ -181,6 +181,10 @@ namespace MovieAPI.Data.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
 
+                    b.Property<string>("Country")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
                     b.Property<int>("Duration")
                         .HasColumnType("int");
 
@@ -261,6 +265,9 @@ namespace MovieAPI.Data.Migrations
 
                     b.Property<int?>("BudgetId")
                         .HasColumnType("int");
+
+                    b.Property<string>("Country")
+                        .HasColumnType("nvarchar(max)");
 
                     b.Property<int?>("CurrencyId")
                         .HasColumnType("int");

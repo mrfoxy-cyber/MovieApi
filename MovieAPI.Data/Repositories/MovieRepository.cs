@@ -6,6 +6,8 @@ using MovieAPI.Core.Pagination;
 using MovieAPI.Data.Extensions;
 using System.Net.NetworkInformation;
 
+using MovieAPI.Core.Errors;
+
 namespace MovieAPI.Data.Repositories
 {
     public class MovieRepository : IMovieRepository
@@ -42,12 +44,13 @@ namespace MovieAPI.Data.Repositories
         public Task<bool> TitleExistsAsync(string title, int? excludingMovieId) =>
             _context.MovieMetadata.AnyAsync(movie => movie.Title == title && movie.Id != excludingMovieId);
 
-        private IQueryable<MovieDTO> MovieSummaries => _context.MovieDetailsView.Select(row => new MovieDTO
+        internal IQueryable<MovieDTO> MovieSummaries => _context.MovieDetailsView.Select(row => new MovieDTO
         {
             Id = row.MovieId,
             Title = row.Title,
             Year = row.Year,
             Duration = row.Duration,
+            Country = row.Country,
             GenreId = row.GenreId,
             Genre = row.GenreName,
             Synopsis = row.Synopsis,
@@ -139,7 +142,7 @@ namespace MovieAPI.Data.Repositories
         public async Task StageUpdateAsync(MovieDTO proposed)
         {
             var metadata = await GetForUpdateAsync(proposed.Id)
-                ?? throw new InvalidOperationException("The movie disappeared during the transaction.");
+                ?? throw new InvalidOperationException(ErrorMessages.MovieDisappearedDuringTransaction);
             ApplyFields(metadata, proposed);
         }
 
@@ -148,6 +151,7 @@ namespace MovieAPI.Data.Repositories
             metadata.Title = proposed.Title;
             metadata.Year = proposed.Year;
             metadata.Duration = proposed.Duration;
+            metadata.Country = proposed.Country;
             metadata.GenreId = proposed.GenreId!.Value;
             if (proposed.Synopsis is null && proposed.LanguageId is null &&
                 proposed.BudgetAmount is null && proposed.CurrencyId is null)

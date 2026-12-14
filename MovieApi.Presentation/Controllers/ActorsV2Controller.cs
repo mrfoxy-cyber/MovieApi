@@ -4,6 +4,8 @@ using MovieAPI.Core.DTOs;
 using MovieAPI.Core.Pagination;
 using MovieAPI.Core.ServiceResults;
 
+using MovieAPI.Core.Errors;
+
 namespace MovieAPI.Presentation.Controllers
 {
     [ApiController]
@@ -73,14 +75,14 @@ namespace MovieAPI.Presentation.Controllers
                 DeleteActorResult.NotFound => NotFound(),
                 DeleteActorResult.HasMovies => Problem(
                     statusCode: 409,
-                    title: "Actor cannot be deleted",
-                    detail: $"Actor {id} is assigned to one or more movies. Remove its movie associations before deleting it."),
+                    title: ErrorMessages.ActorCannotBeDeletedTitle,
+                    detail: ErrorMessages.ActorHasMovies(id)),
                 DeleteActorResult.Deleted => Ok(new
                 {
                     message = "Actor deleted successfully.",
                     actorId = id
                 }),
-                _ => throw new InvalidOperationException("Unknown actor deletion result.")
+                _ => throw new InvalidOperationException(ErrorMessages.UnknownActorDeletionResult)
             };
         }
 

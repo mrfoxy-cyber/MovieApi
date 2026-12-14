@@ -8,6 +8,8 @@ using MovieAPI.Data.Repositories;
 using MovieAPI.Contracts.Services;
 using MovieAPI.Services;
 
+using MovieAPI.Core.Errors;
+
 namespace MovieAPI
 {
     public class Program
@@ -15,7 +17,7 @@ namespace MovieAPI
         public static void Main(string[] args)
         {
             var builder = WebApplication.CreateBuilder(args);
-            var connectionString = builder.Configuration.GetConnectionString("MovieContext") ?? throw new InvalidOperationException("Connection string 'MovieContext' not found.");
+            var connectionString = builder.Configuration.GetConnectionString("MovieContext") ?? throw new InvalidOperationException(ErrorMessages.MovieConnectionStringMissing);
 
             builder.Services.AddDbContext<MovieContext>(options => options.UseSqlServer(connectionString));
             builder.Services.AddScoped<IUnitOfwork, UnitOfWork>();
@@ -24,6 +26,7 @@ namespace MovieAPI
             builder.Services.AddScoped<IMovieService>(sp => sp.GetRequiredService<IServiceManager>().Movies);
             builder.Services.AddScoped<IReviewService>(sp => sp.GetRequiredService<IServiceManager>().Reviews);
             builder.Services.AddScoped<IGenreService>(sp => sp.GetRequiredService<IServiceManager>().Genres);
+            builder.Services.AddScoped<IReportService>(sp => sp.GetRequiredService<IServiceManager>().Reports);
             builder.Services.AddScoped<IServiceManager>(sp => ServiceManager.Create(sp.GetRequiredService<IUnitOfwork>()));
 
             // Add services to the container.
@@ -49,8 +52,8 @@ namespace MovieAPI
                 {
                     await Results.Problem(
                         statusCode: StatusCodes.Status406NotAcceptable,
-                        title: "Not Acceptable",
-                        detail: "The requested response format is unavailable. Use Accept: application/json.")
+                        title: ErrorMessages.NotAcceptableTitle,
+                        detail: ErrorMessages.ResponseFormatNotSupported)
                         .ExecuteAsync(context.HttpContext);
                 }
             });

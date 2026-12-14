@@ -11,6 +11,7 @@ namespace MovieAPI.Services
         public IReviewService Reviews { get; }
         public IGenreService Genres { get; }
         public IPersonService Persons { get; }
+        public IReportService Reports { get; }
 
         public static ServiceManager Create(IUnitOfwork work)
         {
@@ -20,17 +21,18 @@ namespace MovieAPI.Services
                 ServiceInterceptor<IMovieService>.Wrap(new MovieService(work), work),
                 ServiceInterceptor<IReviewService>.Wrap(new ReviewService(work), work),
                 ServiceInterceptor<IGenreService>.Wrap(new GenreService(work), work),
-                persons);
+                persons, new ReportService(work));
         }
 
         public ServiceManager(IActorService actors, IMovieService movies,
-            IReviewService reviews, IGenreService genres, IPersonService persons)
+            IReviewService reviews, IGenreService genres, IPersonService persons, IReportService reports)
         {
             Actors = actors;
             Movies = movies;
             Reviews = reviews;
             Genres = genres;
             Persons = persons;
+            Reports = reports;
         }
     }
 }

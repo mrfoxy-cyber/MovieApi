@@ -1,4 +1,6 @@
-﻿namespace MovieAPI.Core.Models
+using MovieAPI.Core.Errors;
+
+namespace MovieAPI.Core.Models
 {
     public class Budget
     {
@@ -22,7 +24,7 @@
             set
             {
                 if (value < 0)
-                    throw new ArgumentOutOfRangeException(nameof(Amount), "Budget cannot be negative.");
+                    throw new ArgumentOutOfRangeException(nameof(Amount), ErrorMessages.BudgetNegative);
 
                 _amount = value;
             }

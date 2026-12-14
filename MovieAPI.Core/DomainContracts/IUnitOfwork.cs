@@ -13,6 +13,7 @@ namespace MovieAPI.Core.DomainContracts
 
         IGenreRepository Genres { get; }
         IPersonRepository Persons { get; }
+        IReportRepository Reports { get; }
         bool HasPendingChanges();
         Task<int> SaveChangesAsync();
 

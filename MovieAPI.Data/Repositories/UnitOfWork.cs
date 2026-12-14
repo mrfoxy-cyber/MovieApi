@@ -16,6 +16,7 @@ namespace MovieAPI.Data.Repositories
         public IReviewRepository Reviews { get; }
         public IGenreRepository Genres { get; }
         public IPersonRepository Persons { get; }
+        public IReportRepository Reports { get; }
 
         public UnitOfWork(MovieContext context)
         {
@@ -26,6 +27,7 @@ namespace MovieAPI.Data.Repositories
             Reviews = new ReviewRepository(context);
             Genres = new GenreRepository(context);
             Persons = new PersonRepository(context);
+            Reports = new ReportRepository(context);
         }
 
         public bool HasPendingChanges() => _context.ChangeTracker.HasChanges();

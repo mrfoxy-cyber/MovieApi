@@ -5,6 +5,8 @@ using MovieAPI.Core.DTOs;
 using MovieAPI.Core.Pagination;
 using MovieAPI.Core.ServiceResults;
 
+using MovieAPI.Core.Errors;
+
 namespace MovieAPI.Services;
 
 internal sealed class MovieService(IUnitOfwork unitOfWork) : IMovieService
@@ -77,15 +79,15 @@ internal sealed class MovieService(IUnitOfwork unitOfWork) : IMovieService
         {
             switch (operation.path?.ToLowerInvariant())
             {
-                case "/title": case "/year": case "/duration": case "/genreid": case "/genre":
+                case "/title": case "/year": case "/duration": case "/genreid": case "/genre": case "/country":
                 case "/synopsis": case "/languageid": case "/budgetamount": case "/currencyid":
                     break;
                 default:
-                    return ValidationService.InvalidMovie("The requested movie field cannot be patched.");
+                    return ValidationService.InvalidMovie(ErrorMessages.MovieFieldCannotBePatched);
             }
 
             if (operation.op != "replace")
-                return ValidationService.InvalidMovie("Use replace with an individual field.");
+                return ValidationService.InvalidMovie(ErrorMessages.PatchMustReplaceField);
         }
 
         // ApplyTo handles property names and value conversion. ValidateAsync checks the final values.
@@ -101,9 +103,9 @@ internal sealed class MovieService(IUnitOfwork unitOfWork) : IMovieService
         if (inputError is not null)
             return ValidationService.InvalidMovie(inputError.ErrorMessage!, inputError.MemberNames.FirstOrDefault());
         if (creating && proposed.Year > 3000)
-            return ValidationService.InvalidMovie("Year must be between 1 and 3000.", nameof(proposed.Year));
+            return ValidationService.InvalidMovie(ErrorMessages.MovieCreationYearOutOfRange, nameof(proposed.Year));
         if (proposed.GenreId is null && string.IsNullOrWhiteSpace(proposed.Genre))
-            return ValidationService.InvalidMovie("Provide a genre name or a genre ID.", nameof(proposed.Genre));
+            return ValidationService.InvalidMovie(ErrorMessages.GenreNameOrIdRequired, nameof(proposed.Genre));
 
         if (current is null || proposed.GenreId != current.GenreId || proposed.Genre != current.Genre)
         {
@@ -131,14 +133,14 @@ internal sealed class MovieService(IUnitOfwork unitOfWork) : IMovieService
             if (current is null || proposed.LanguageId != current.LanguageId)
             {
                 var language = await unitOfWork.Movies.GetLanguageAsync(proposed.LanguageId!.Value);
-                if (language is null) return ValidationService.InvalidMovie("The language does not exist.", nameof(proposed.LanguageId));
+                if (language is null) return ValidationService.InvalidMovie(ErrorMessages.LanguageNotFound, nameof(proposed.LanguageId));
                 proposed.Language = language.Name;
             }
             else proposed.Language = current!.Language;
             if (current is null || proposed.CurrencyId != current.CurrencyId)
             {
                 var currency = await unitOfWork.Movies.GetCurrencyAsync(proposed.CurrencyId!.Value);
-                if (currency is null) return ValidationService.InvalidMovie("The currency does not exist.", nameof(proposed.CurrencyId));
+                if (currency is null) return ValidationService.InvalidMovie(ErrorMessages.CurrencyNotFound, nameof(proposed.CurrencyId));
                 proposed.Currency = currency.Name;
             }
             else proposed.Currency = current!.Currency;
@@ -148,7 +150,7 @@ internal sealed class MovieService(IUnitOfwork unitOfWork) : IMovieService
     }
 
     private static ServiceResult<MovieDTO> MissingMovie() =>
-        ServiceResult<MovieDTO>.Failure(ServiceError.NotFound, "The movie does not exist.");
+        ServiceResult<MovieDTO>.Failure(ServiceError.NotFound, ErrorMessages.MovieNotFound);
 
     [UnitOfWork]
     public Task<bool> DeleteMovieAsync(int id) => unitOfWork.Movies.StageDeleteAsync(id);

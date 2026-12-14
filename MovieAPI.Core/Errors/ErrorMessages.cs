@@ -1,0 +1,73 @@
+namespace MovieAPI.Core.Errors;
+
+// Application-defined error text shared by validation, services, repositories, and controllers.
+// Constants also work in validation attributes; methods supply values for contextual messages.
+public static class ErrorMessages
+{
+    public const string MovieNotFound = "The movie does not exist.";
+    public const string NoReviewedMovies = "No movies have reviews yet.";
+    public const string ActorNotFound = "The actor does not exist.";
+    public const string GenreNotFound = "The genre does not exist.";
+    public const string ReviewerNotFound = "The reviewer does not exist.";
+    public const string LanguageNotFound = "The language does not exist.";
+    public const string CurrencyNotFound = "The currency does not exist.";
+
+    public const string MovieTitleRequired = "Please enter a movie title.";
+    public const string GenreNameRequired = "A genre name is required.";
+    public const string GenreNameOrIdRequired = "Provide a genre name or a genre ID.";
+    public const string MovieCreationYearOutOfRange = "Year must be between 1 and 3000.";
+    public const string LanguageIdRequired = "Language ID is required.";
+    public const string CurrencyIdRequired = "Currency ID is required.";
+    public const string BudgetAmountRequired = "Budget amount is required.";
+    public const string SynopsisRequired = "Synopsis is required.";
+    public const string BudgetAmountNegative = "Budget amount cannot be negative.";
+    public const string BudgetAmountTooLarge = "Budget amount cannot exceed 99,999,999,999,999.9999.";
+    public const string BudgetAmountTooPrecise = "Budget amount can have at most four decimal places.";
+    public const string BudgetNegative = "Budget cannot be negative.";
+    public const string MovieFieldCannotBePatched = "The requested movie field cannot be patched.";
+    public const string PatchMustReplaceField = "Use replace with an individual field.";
+
+    public const string ActorAlreadyAssigned = "The actor is already assigned to this movie.";
+    public const string MovieReviewLimitReached = "This movie already has the maximum of 10 reviews.";
+    public const string GenreInUse = "The genre is used by one or more movies and cannot be deleted.";
+    public const string DocumentaryActorLimitReached = "A Documentary movie can have at most 10 actors.";
+
+    public const string ResourceNotFoundTitle = "Resource not found";
+    public const string ConflictTitle = "Request conflicts with existing data";
+    public const string ActorCannotBeDeletedTitle = "Actor cannot be deleted";
+    public const string NotAcceptableTitle = "Not Acceptable";
+    public const string ResponseFormatNotSupported = "The requested response format is unavailable. Use Accept: application/json.";
+
+    public const string UnknownActorDeletionResult = "Unknown actor deletion result.";
+    public const string ExpectedServiceErrorResult = "Expected a service error result.";
+    public const string CreatedActorVerificationFailed = "The created actor could not be found in the database or database actor does not match up.";
+    public const string MovieDisappearedDuringTransaction = "The movie disappeared during the transaction.";
+    public const string MovieConnectionStringMissing = "Connection string 'MovieContext' not found.";
+
+    public static string GenreIdNotFound(int id) =>
+        $"No genre exists with ID {id}.";
+
+    public static string GenreNameNotFound(string? name) =>
+        $"The genre '{name}' does not exist.";
+
+    public static string GenreIdentityMismatch(int id, string actualName, string? requestedName) =>
+        $"Genre ID {id} belongs to '{actualName}', but you sent '{requestedName}'.";
+
+    public static string DuplicateMovieTitle(string title) =>
+        $"A movie with the title '{title}' already exists.";
+
+    public static string GenreActorLimitReached(string? genre) =>
+        $"A movie in the '{genre}' genre can have at most 10 actors.";
+
+    public static string DocumentaryBudgetLimitExceeded(string currency) =>
+        $"A Documentary budget cannot exceed 1000000 {currency}.";
+
+    public static string ActorHasMovies(int id) =>
+        $"Actor {id} is assigned to one or more movies. Remove its movie associations before deleting it.";
+
+    public static string UnexpectedActorSaveCount(int savedEntries) =>
+        $"Expected 2 saved entries, but EF reported {savedEntries}.";
+
+    public static string UnitOfWorkRequiresTask(string methodName) =>
+        $"[UnitOfWork] requires {methodName} to return Task<T>.";
+}

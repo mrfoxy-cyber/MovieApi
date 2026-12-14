@@ -3,6 +3,8 @@ using MovieAPI.Core.DomainContracts;
 using MovieAPI.Core.DTOs;
 using MovieAPI.Core.ServiceResults;
 
+using MovieAPI.Core.Errors;
+
 namespace MovieAPI.Services;
 
 internal static class ValidationService
@@ -20,16 +22,16 @@ internal static class ValidationService
         {
             case null when request.GenreId is int id:
                 return ServiceResult<MovieDTO>.Failure(ServiceError.Validation,
-                    $"No genre exists with ID {id}.", nameof(request.GenreId));
+                    ErrorMessages.GenreIdNotFound(id), nameof(request.GenreId));
 
             case null:
                 return ServiceResult<MovieDTO>.Failure(ServiceError.Validation,
-                    $"The genre '{request.Genre}' does not exist.", nameof(request.Genre));
+                    ErrorMessages.GenreNameNotFound(request.Genre), nameof(request.Genre));
 
             case GenreDTO found when request.GenreId.HasValue && !string.IsNullOrEmpty(request.Genre) &&
                 !string.Equals(found.Name, request.Genre, StringComparison.OrdinalIgnoreCase):
                 return ServiceResult<MovieDTO>.Failure(ServiceError.Validation,
-                    $"Genre ID {found.Id} belongs to '{found.Name}', but you sent '{request.Genre}'.", nameof(request.Genre));
+                    ErrorMessages.GenreIdentityMismatch(found.Id, found.Name, request.Genre), nameof(request.Genre));
 
             default:
                 return null;
@@ -41,7 +43,7 @@ internal static class ValidationService
     {
         if (await movies.TitleExistsAsync(title, currentMovieId))
             return ServiceResult<MovieDTO>.Failure(ServiceError.Conflict,
-                $"A movie with the title '{title}' already exists.", nameof(MovieDTO.Title));
+                ErrorMessages.DuplicateMovieTitle(title), nameof(MovieDTO.Title));
 
         return null;
     }
@@ -51,25 +53,25 @@ internal static class ValidationService
         switch (fields)
         {
             case { LanguageId: null }:
-                return InvalidMovie("Language ID is required.", nameof(fields.LanguageId));
+                return InvalidMovie(ErrorMessages.LanguageIdRequired, nameof(fields.LanguageId));
 
             case { CurrencyId: null }:
-                return InvalidMovie("Currency ID is required.", nameof(fields.CurrencyId));
+                return InvalidMovie(ErrorMessages.CurrencyIdRequired, nameof(fields.CurrencyId));
 
             case { BudgetAmount: null }:
-                return InvalidMovie("Budget amount is required.", nameof(fields.BudgetAmount));
+                return InvalidMovie(ErrorMessages.BudgetAmountRequired, nameof(fields.BudgetAmount));
 
             case var _ when string.IsNullOrWhiteSpace(fields.Synopsis):
-                return InvalidMovie("Synopsis is required.", nameof(fields.Synopsis));
+                return InvalidMovie(ErrorMessages.SynopsisRequired, nameof(fields.Synopsis));
 
             case { BudgetAmount: < 0 }:
-                return InvalidMovie("Budget amount cannot be negative.", nameof(fields.BudgetAmount));
+                return InvalidMovie(ErrorMessages.BudgetAmountNegative, nameof(fields.BudgetAmount));
 
             case { BudgetAmount: > 99_999_999_999_999.9999m }:
-                return InvalidMovie("Budget amount cannot exceed 99,999,999,999,999.9999.", nameof(fields.BudgetAmount));
+                return InvalidMovie(ErrorMessages.BudgetAmountTooLarge, nameof(fields.BudgetAmount));
 
             case { BudgetAmount: decimal value } when decimal.Round(value, 4) != value:
-                return InvalidMovie("Budget amount can have at most four decimal places.", nameof(fields.BudgetAmount));
+                return InvalidMovie(ErrorMessages.BudgetAmountTooPrecise, nameof(fields.BudgetAmount));
         }
 
         return null;
@@ -81,7 +83,7 @@ internal static class ValidationService
     internal static ServiceResult<MovieDTO>? ValidateCastLimit(MovieDTO proposedMovie, int actorCount)
     {
         if (string.Equals(proposedMovie.Genre, "Documentary", StringComparison.OrdinalIgnoreCase) && actorCount > 10)
-            return InvalidMovie("A Documentary movie can have at most 10 actors.", nameof(MovieDTO.GenreId));
+            return InvalidMovie(ErrorMessages.DocumentaryActorLimitReached, nameof(MovieDTO.GenreId));
         return null;
     }
 
@@ -89,7 +91,7 @@ internal static class ValidationService
     {
         if (string.Equals(proposedMovie.Genre, "Documentary", StringComparison.OrdinalIgnoreCase) &&
             currency.ToUpperInvariant() is "SEK" or "USD" or "EUR" && amount > 1_000_000m)
-            return InvalidMovie($"A Documentary budget cannot exceed 1000000 {currency}.", nameof(MovieDTO.BudgetAmount));
+            return InvalidMovie(ErrorMessages.DocumentaryBudgetLimitExceeded(currency), nameof(MovieDTO.BudgetAmount));
         return null;
     }
 }

@@ -6,6 +6,8 @@ using MovieAPI.Core.Models;
 using MovieAPI.Core.Pagination;
 using MovieAPI.Data.Extensions;
 
+using MovieAPI.Core.Errors;
+
 namespace MovieAPI.Data.Repositories;
 
 public class ReviewRepository(MovieContext context) : IReviewRepository
@@ -36,7 +38,7 @@ public class ReviewRepository(MovieContext context) : IReviewRepository
     public async Task<Func<ReviewDTO>> StageInsertAsync(int movieId, ReviewCreateDTO request)
     {
         var reviewer = await context.Set<Person>().FindAsync(request.ReviewerId)
-            ?? throw new InvalidOperationException("The reviewer does not exist.");
+            ?? throw new InvalidOperationException(ErrorMessages.ReviewerNotFound);
         var review = new Review
         {
             MovieId = movieId,

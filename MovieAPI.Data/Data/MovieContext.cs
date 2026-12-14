@@ -21,6 +21,7 @@ public class MovieContext(DbContextOptions<MovieContext> options) : DbContext(op
             view.ToView("vw_Actor", "dbo");
         });
         modelBuilder.Entity<MovieMetadata>().ToTable("MovieMetadata");
+        modelBuilder.Entity<MovieMetadata>().Property(movie => movie.Country).HasMaxLength(100);
         modelBuilder.Entity<MovieMetadata>()
             .HasMany(movie => movie.Reviews)
             .WithOne()
