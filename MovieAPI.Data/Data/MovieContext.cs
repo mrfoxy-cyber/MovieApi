@@ -34,11 +34,14 @@ public class MovieContext(DbContextOptions<MovieContext> options) : DbContext(op
             view.Property(row => row.BudgetAmount).HasColumnType("decimal(18,4)");
         });
 
+        // BR-010 start
+        // BR-010 notes: FK_MovieMetadata_Genre_GenreId restricts genre deletion.
         modelBuilder.Entity<MovieMetadata>()
             .HasOne(movie => movie.Genre)
             .WithMany()
             .HasForeignKey(movie => movie.GenreId)
             .OnDelete(DeleteBehavior.Restrict);
+        // BR-010 finish
 
         modelBuilder.Entity<MovieDetails>()
             .HasOne(details => details.Language)
@@ -60,26 +63,38 @@ public class MovieContext(DbContextOptions<MovieContext> options) : DbContext(op
             .WithMany()
             .HasForeignKey(review => review.ReviewerId);
 
+        // BR-007 start
+        // BR-007 notes: The one-to-one mapping creates the unique index IX_MovieDetails_BudgetId.
         modelBuilder.Entity<MovieDetails>()
             .HasOne(details => details.Budget)
             .WithOne()
             .HasForeignKey<MovieDetails>(details => details.BudgetId);
+        // BR-007 finish
 
+        // BR-004 start
+        // BR-004 notes: IX_MovieDetails_MovieId prevents a second details row for the same movie.
         modelBuilder.Entity<MovieMetadata>()
             .HasOne(movie => movie.Details)
             .WithOne()
-            .HasForeignKey<MovieDetails>(details => details.MovieId);   
+            .HasForeignKey<MovieDetails>(details => details.MovieId);
+        // BR-004 finish
 
         modelBuilder.Entity<MovieMetadata>()
             .HasMany(movie => movie.Actors)
             .WithMany(actor => actor.Movies)
             .UsingEntity<Dictionary<string, object>>(
                 "MovieActor",
+                // BR-009 start
+                // BR-009 notes: FK_MovieActor_Actor_ActorId restricts actor deletion.
                 j => j.HasOne<Actor>().WithMany().HasForeignKey("ActorId").OnDelete(DeleteBehavior.Restrict),
+                // BR-009 finish
                 j => j.HasOne<MovieMetadata>().WithMany().HasForeignKey("MovieId"),
                 j =>
                 {
+                    // BR-002 start
+                    // BR-002 notes: PK_MovieActor makes the movie and actor IDs unique as a pair.
                     j.HasKey("MovieId", "ActorId");
+                    // BR-002 finish
                 });
 
 

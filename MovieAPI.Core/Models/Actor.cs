@@ -19,6 +19,9 @@
 
         public string? StageName { get; set; }
 
-        public ICollection<MovieMetadata> Movies { get; set; } = new List<MovieMetadata>(); // Navigation property for the movies the actor has acted in
+        /// <businessRule id="BR-009" enforcedBy="database" source="FK_MovieActor_Actor_ActorId">
+        /// An actor cannot be deleted while assigned to a movie.
+        /// </businessRule>
+        public ICollection<MovieMetadata> Movies { get; set; } = new List<MovieMetadata>();
     }
 }

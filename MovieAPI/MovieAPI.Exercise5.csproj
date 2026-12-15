@@ -24,6 +24,9 @@
     <ProjectReference Include="..\MovieAPI.Data\MovieAPI.Data.csproj" />
     <ProjectReference Include="..\MovieAPI.Services\MovieAPI.Services.csproj" />
     <ProjectReference Include="..\MovieApi.Presentation\MovieApi.Presentation.csproj" />
+	<PackageReference Include="Swashbuckle.AspNetCore" Version="10.1.4" />
+	<PackageReference Include="Asp.Versioning.Mvc.ApiExplorer" Version="10.2.1" />
   </ItemGroup>
 
+  <Import Project="../tools/BusinessRules.targets" />
 </Project>

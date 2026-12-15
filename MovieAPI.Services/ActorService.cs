@@ -36,14 +36,20 @@ internal sealed class ActorService(IUnitOfwork unitOfWork) : IActorService
         if (actor is null)
             return ServiceResult<bool>.Failure(ServiceError.NotFound, ErrorMessages.ActorNotFound);
 
+        // BR-002 start
+        // BR-002 notes: A repeated assignment can succeed without inserting another row.
         if (movie.Actors.Any(assignedActor => assignedActor.Id == actorId))
             return allowExistingAssignment
                 ? ServiceResult<bool>.Success(true)
                 : ServiceResult<bool>.Failure(ServiceError.Conflict, ErrorMessages.ActorAlreadyAssigned);
+        // BR-002 finish
 
+        // BR-005 start
+        // BR-005 notes: We count the cast before adding the new actor, so 10 means full.
         if (string.Equals(movie.Genre, "Documentary", StringComparison.OrdinalIgnoreCase) && movie.Actors.Count >= 10)
             return ServiceResult<bool>.Failure(ServiceError.Conflict,
                 ErrorMessages.GenreActorLimitReached(movie.Genre));
+        // BR-005 finish
 
         await unitOfWork.Actors.StageActorAssignmentToMovieAsync(actorId, movieId);
         return ServiceResult<bool>.Success(true);
@@ -62,8 +68,10 @@ internal sealed class ActorService(IUnitOfwork unitOfWork) : IActorService
         if (await unitOfWork.Actors.GetActorAsync(id) is null)
             return DeleteActorResult.NotFound;
 
+        // BR-009 start
         if (await unitOfWork.Actors.HasMoviesAsync(id))
             return DeleteActorResult.HasMovies;
+        // BR-009 finish
 
         await unitOfWork.Actors.StageDeleteAsync(id);
         return DeleteActorResult.Deleted;

@@ -1,0 +1,20 @@
+<Project>
+  <UsingTask TaskName="GenerateBusinessRules" TaskFactory="RoslynCodeTaskFactory"
+             AssemblyFile="$(MSBuildToolsPath)/Microsoft.Build.Tasks.Core.dll">
+    <Task>
+      <Code Type="Class" Language="cs" Source="$(MSBuildThisFileDirectory)GenerateBusinessRules.cs" />
+    </Task>
+  </UsingTask>
+
+  <Target Name="BuildBusinessRuleDocs" AfterTargets="Build" Condition="'$(DesignTimeBuild)' != 'true'">
+    <ItemGroup>
+      <RuleSource Include="../MovieAPI*/**/*.cs;../**/*.sql"
+                  Exclude="../**/bin/**;../**/obj/**;../MovieAPI.Tests/**;../tmp/**" />
+    </ItemGroup>
+    <GenerateBusinessRules Definitions="$(TargetDir)MovieAPI.Core.xml"
+                           Sources="@(RuleSource)" OutputFile="$(TargetDir)BusinessRules.md" />
+    <ItemGroup>
+      <FileWrites Include="$(TargetDir)BusinessRules.md" />
+    </ItemGroup>
+  </Target>
+</Project>

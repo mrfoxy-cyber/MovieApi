@@ -25,17 +25,19 @@ internal sealed class ReviewService(IUnitOfwork unitOfWork) : IReviewService
         return ServiceResult<PagedResult<ReviewDTO>>.Success(page);
     }
 
-    // A movie can have at most 10 reviews. Check before staging any database changes.
     [UnitOfWork]
     public async Task<ServiceResult<ReviewDTO>> CreateReviewAsync(int movieId, ReviewCreateDTO request)
     {
         if (!await unitOfWork.Movies.AnyAsync(movieId))
             return ServiceResult<ReviewDTO>.Failure(ServiceError.NotFound, ErrorMessages.MovieNotFound);
 
+        // BR-003 start
+        // BR-003 notes: Count all reviews, not just the items on the current page.
         var reviews = await unitOfWork.Reviews.GetReviewsAsync(new PagingParameters(), movieId);
         if (reviews.TotalItems >= 10)
             return ServiceResult<ReviewDTO>.Failure(ServiceError.Conflict,
                 ErrorMessages.MovieReviewLimitReached);
+        // BR-003 finish
 
         var reviewer = await unitOfWork.Persons.GetPersonAsync(request.ReviewerId);
         if (reviewer is null)

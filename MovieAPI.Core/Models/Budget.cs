@@ -11,10 +11,9 @@ namespace MovieAPI.Core.Models
         public Currencies Currency { get; set; } = null!; //navigation
 
         /// <summary>Gets or sets the funds allocated to the movie.</summary>
-        /// <remarks>
-        /// Business rule: The budget can be zero or positive.
-        /// A cut that would make the budget negative is rejected.
-        /// </remarks>
+        /// <businessRule id="BR-008" enforcedBy="model" source="Budget.Amount">
+        /// A budget can be zero but cannot be negative.
+        /// </businessRule>
         /// <exception cref="ArgumentOutOfRangeException">
         /// The assigned amount is negative.
         /// </exception>
@@ -23,8 +22,11 @@ namespace MovieAPI.Core.Models
             get => _amount;
             set
             {
+                // BR-008 start
+                // BR-008 notes: This setter also protects callers that bypass the API.
                 if (value < 0)
                     throw new ArgumentOutOfRangeException(nameof(Amount), ErrorMessages.BudgetNegative);
+                // BR-008 finish
 
                 _amount = value;
             }

@@ -41,9 +41,12 @@ internal static class ValidationService
     internal static async Task<ServiceResult<MovieDTO>?> ValidateUniqueTitleAsync(
         IMovieRepository movies, string title, int? currentMovieId)
     {
+        // BR-001 start
+        // BR-001 notes: Exclude the current movie so it can keep its own title.
         if (await movies.TitleExistsAsync(title, currentMovieId))
             return ServiceResult<MovieDTO>.Failure(ServiceError.Conflict,
                 ErrorMessages.DuplicateMovieTitle(title), nameof(MovieDTO.Title));
+        // BR-001 finish
 
         return null;
     }
@@ -64,8 +67,10 @@ internal static class ValidationService
             case var _ when string.IsNullOrWhiteSpace(fields.Synopsis):
                 return InvalidMovie(ErrorMessages.SynopsisRequired, nameof(fields.Synopsis));
 
+            // BR-008 start
             case { BudgetAmount: < 0 }:
                 return InvalidMovie(ErrorMessages.BudgetAmountNegative, nameof(fields.BudgetAmount));
+            // BR-008 finish
 
             case { BudgetAmount: > 99_999_999_999_999.9999m }:
                 return InvalidMovie(ErrorMessages.BudgetAmountTooLarge, nameof(fields.BudgetAmount));
@@ -82,16 +87,22 @@ internal static class ValidationService
 
     internal static ServiceResult<MovieDTO>? ValidateCastLimit(MovieDTO proposedMovie, int actorCount)
     {
+        // BR-005 start
+        // BR-005 notes: When changing genre, the existing cast can have exactly 10 actors.
         if (string.Equals(proposedMovie.Genre, "Documentary", StringComparison.OrdinalIgnoreCase) && actorCount > 10)
             return InvalidMovie(ErrorMessages.DocumentaryActorLimitReached, nameof(MovieDTO.GenreId));
+        // BR-005 finish
         return null;
     }
 
     internal static ServiceResult<MovieDTO>? ValidateBudgetLimit(MovieDTO proposedMovie, decimal amount, string currency)
     {
+        // BR-006 start
+        // BR-006 notes: Compare the original amount without converting between currencies.
         if (string.Equals(proposedMovie.Genre, "Documentary", StringComparison.OrdinalIgnoreCase) &&
             currency.ToUpperInvariant() is "SEK" or "USD" or "EUR" && amount > 1_000_000m)
             return InvalidMovie(ErrorMessages.DocumentaryBudgetLimitExceeded(currency), nameof(MovieDTO.BudgetAmount));
+        // BR-006 finish
         return null;
     }
 }

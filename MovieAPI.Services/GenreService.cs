@@ -48,9 +48,11 @@ internal sealed class GenreService(IUnitOfwork unitOfWork) : IGenreService
         if (await unitOfWork.Genres.GetGenreAsync(id) is null)
             return ServiceResult<bool>.Failure(ServiceError.NotFound, ErrorMessages.GenreNotFound);
 
+        // BR-010 start
         if (await unitOfWork.Movies.AnyByGenreAsync(id))
             return ServiceResult<bool>.Failure(ServiceError.Conflict,
                 ErrorMessages.GenreInUse);
+        // BR-010 finish
 
         return await unitOfWork.Genres.StageDeleteAsync(id)
             ? ServiceResult<bool>.Success(true)
