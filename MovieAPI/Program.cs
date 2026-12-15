@@ -34,8 +34,9 @@ namespace MovieAPI
             // Add services to the container.
 
             builder.Services.AddControllers(options => options.ReturnHttpNotAcceptable = true);
-            // Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
             builder.Services.AddOpenApi();
+            if (builder.Environment.IsDevelopment())
+                builder.Services.AddMovieDocumentation();
 
             builder.Services.AddApiVersioning(options =>
             {
@@ -57,6 +58,7 @@ namespace MovieAPI
             if (app.Environment.IsDevelopment())
             {
                 app.MapOpenApi();
+                app.MapMovieDocumentation();
                 app.Services.SeedData();
             }
 

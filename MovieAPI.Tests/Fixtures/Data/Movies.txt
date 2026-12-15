@@ -1,0 +1,9 @@
+MovieKey | Title              | Year | Duration | Country | Genre           | Language | BudgetAmount | Currency | Synopsis
+m01      | Midnight Ferry     | 2024 | 6300     | Sweden  | Drama           | Swedish  | 450000       | SEK      | Two siblings meet again on the last ferry of the season.
+m02      | Snowline           | 2023 | 4920     | Sweden  | Documentary     | Swedish  | 1000000      | SEK      | A mountain rescue team prepares for the first snow.
+m03      | The Silent Orchard | 2021 | 5400     | France  | Documentary     | French   | 320000       | EUR      | A family records the return of wild bees to its farm.
+m04      | Second Orbit       | 2025 | 7560     | Canada  | Science fiction | English  | 2300000      | USD      | A radio operator hears the same message from two different futures.
+m05      | Open Water         | 2022 | 4680     | Canada  | Documentary     | English  | 0            | USD      | Volunteers map the shoreline of a changing lake.
+m06      | Borrowed Keys      | 2020 | 5940     | France  | Drama           | French   | 610000       | EUR      | A locksmith inherits a shop full of unclaimed keys.
+m07      | Closing Night      | 2025 | 6840     | Sweden  | Drama           | Swedish  | 800000       | SEK      | Eleven performers reunite for a theatre's final show.
+m08      | Behind the Curtain | 2025 | 4800     | Sweden  | Documentary     | Swedish  | 350000       | SEK      | Nine cast members recall their first night on stage.

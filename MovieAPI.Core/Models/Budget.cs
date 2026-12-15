@@ -11,9 +11,7 @@ namespace MovieAPI.Core.Models
         public Currencies Currency { get; set; } = null!; //navigation
 
         /// <summary>Gets or sets the funds allocated to the movie.</summary>
-        /// <businessRule id="BR-008" enforcedBy="model" source="Budget.Amount">
-        /// A budget can be zero but cannot be negative.
-        /// </businessRule>
+        /// <include file="../Documentation/BusinessRules.xml" path="/businessRules/businessRule[@id='BR-008']" />
         /// <exception cref="ArgumentOutOfRangeException">
         /// The assigned amount is negative.
         /// </exception>

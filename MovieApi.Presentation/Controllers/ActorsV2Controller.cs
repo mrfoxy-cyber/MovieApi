@@ -1,5 +1,6 @@
 ﻿using Microsoft.AspNetCore.Mvc;
 using Asp.Versioning;
+using Microsoft.AspNetCore.Http;
 using MovieAPI.Contracts.Services;
 using MovieAPI.Core.DTOs;
 using MovieAPI.Core.Pagination;
@@ -17,8 +18,11 @@ namespace MovieAPI.Presentation.Controllers
     {
         /// <summary>Lists actors and their personal details.</summary>
         /// <param name="paging">Page number (default 1) and page size (default 10, maximum 100).</param>
-        /// <returns>A page of actors ordered by actor ID.</returns>
+        /// <response code="200">A page of actors ordered by actor ID.</response>
+        /// <response code="400">A paging parameter is invalid.</response>
         [HttpGet]
+        [ProducesResponseType<PagedResult<ActorDTO>>(StatusCodes.Status200OK)]
+        [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
         public async Task<ActionResult<PagedResult<ActorDTO>>> GetActors(
             [FromQuery] PagingParameters paging)
         {
@@ -30,10 +34,13 @@ namespace MovieAPI.Presentation.Controllers
 
         /// <summary>Creates an actor and a linked person.</summary>
         /// <param name="request">First and last names, with an optional stage name and birth date.</param>
-        /// <returns>The created actor with the assigned actor ID.</returns>
-        /// <response code="201">The Location header links to the new actor.</response>
+        /// <response code="201">The created actor with the assigned actor ID. The Location header links to the new actor.</response>
         /// <response code="400">The actor details are invalid.</response>
+        /// <response code="415">The request body has an unsupported media type.</response>
         [HttpPost("Create")]
+        [ProducesResponseType<ActorDTO>(StatusCodes.Status201Created)]
+        [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+        [ProducesResponseType<ProblemDetails>(StatusCodes.Status415UnsupportedMediaType)]
         public async Task<ActionResult<ActorDTO>> CreateActor(ActorDTO request)
         {
             var result = await services.Actors.CreateActorAsync(request);
@@ -46,9 +53,11 @@ namespace MovieAPI.Presentation.Controllers
 
         /// <summary>Gets an actor by ID.</summary>
         /// <param name="id">The actor ID.</param>
-        /// <returns>The actor’s stage name and personal details.</returns>
+        /// <response code="200">The actor’s stage name and personal details.</response>
         /// <response code="404">No actor has this ID.</response>
         [HttpGet("{id:int}")]
+        [ProducesResponseType<ActorDTO>(StatusCodes.Status200OK)]
+        [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
         public async Task<ActionResult<ActorDTO>> GetActorById(int id)
         {
             var actor = await services.Actors.GetActorByIdAsync(id);
@@ -64,10 +73,15 @@ namespace MovieAPI.Presentation.Controllers
         /// <summary>Updates an actor’s stage name and personal details.</summary>
         /// <param name="id">The actor ID.</param>
         /// <param name="request">The replacement stage name, first name, last name and birth date.</param>
-        /// <returns>A confirmation and the updated actor ID.</returns>
+        /// <response code="200">A confirmation and the updated actor ID.</response>
         /// <response code="400">The actor details are invalid.</response>
         /// <response code="404">No actor has this ID.</response>
+        /// <response code="415">The request body has an unsupported media type.</response>
         [HttpPut("{id:int}")]
+        [ProducesResponseType<ActorChangeResponse>(StatusCodes.Status200OK)]
+        [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+        [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+        [ProducesResponseType<ProblemDetails>(StatusCodes.Status415UnsupportedMediaType)]
         public async Task<IActionResult> PutActor(int id, ActorDTO request)
         {
             var actor = await services.Actors.UpdateActorAsync(id, request);
@@ -77,19 +91,18 @@ namespace MovieAPI.Presentation.Controllers
                 return NotFound();
             }
 
-            return Ok(new
-            {
-                message = "Actor updated successfully.",
-                actorId = actor.Id
-            });
+            return Ok(new ActorChangeResponse("Actor updated successfully.", actor.Id));
         }
 
         /// <summary>Deletes an actor who has no movie credits.</summary>
         /// <param name="id">The actor ID.</param>
-        /// <returns>A confirmation and the deleted actor ID.</returns>
+        /// <response code="200">A confirmation and the deleted actor ID.</response>
         /// <response code="404">No actor has this ID.</response>
         /// <response code="409">The actor is still assigned to at least one movie.</response>
         [HttpDelete("{id:int}")]
+        [ProducesResponseType<ActorChangeResponse>(StatusCodes.Status200OK)]
+        [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+        [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
         public async Task<IActionResult> DeleteActor(int id)
         {
             var result = await services.Actors.DeleteActorAsync(id);
@@ -101,11 +114,7 @@ namespace MovieAPI.Presentation.Controllers
                     statusCode: 409,
                     title: ErrorMessages.ActorCannotBeDeletedTitle,
                     detail: ErrorMessages.ActorHasMovies(id)),
-                DeleteActorResult.Deleted => Ok(new
-                {
-                    message = "Actor deleted successfully.",
-                    actorId = id
-                }),
+                DeleteActorResult.Deleted => Ok(new ActorChangeResponse("Actor deleted successfully.", id)),
                 _ => throw new InvalidOperationException(ErrorMessages.UnknownActorDeletionResult)
             };
         }
@@ -113,10 +122,13 @@ namespace MovieAPI.Presentation.Controllers
         /// <summary>Adds an existing actor to a movie’s cast.</summary>
         /// <param name="movieId">The movie ID.</param>
         /// <param name="actorId">The actor ID.</param>
-        /// <returns>No content on success.</returns>
+        /// <response code="204">The actor was added to the cast. No response body.</response>
         /// <response code="404">The movie or actor does not exist.</response>
         /// <response code="409">The actor is already in the cast or the documentary already has 10 actors.</response>
         [HttpPost("/api/v{version:apiVersion}/movies/{movieId:int}/actors/{actorId:int}")]
+        [ProducesResponseType(StatusCodes.Status204NoContent)]
+        [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+        [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
         public async Task<IActionResult> AddActorToMovie(int movieId, int actorId)
         {
             var result = await services.Actors.AddActorToMovieAsync(movieId, actorId);

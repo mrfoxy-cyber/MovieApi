@@ -1,0 +1,175 @@
+using Microsoft.AspNetCore.JsonPatch.SystemTextJson;
+using Microsoft.EntityFrameworkCore;
+using MovieAPI.Contracts.Services;
+using MovieAPI.Core.DTOs;
+using MovieAPI.Core.Errors;
+using MovieAPI.Core.Models;
+using MovieAPI.Core.ServiceResults;
+using MovieAPI.Data.Repositories;
+using MovieAPI.Services;
+using MovieAPI.Tests.Fixtures;
+using Xunit;
+
+namespace MovieAPI.Tests.BusinessRules;
+
+[CriticalAsserts]
+[Trait("TestType", "Service integration")]
+[Trait("Priority", "Critical")]
+[Trait("Category", "Integration")]
+public class MovieRuleIntegrationTests : DatabaseFixture
+{
+    [Fact]
+    [Trait("BusinessRule", "BR-001")]
+    [Trait("TestCase", "BR-001-T03")]
+    public async Task MovieCanChangeTheCapitalizationOfItsOwnTitle()
+    {
+        var movie = await CreateMovieAsync(movieKey: "m01");
+        var newTitle = movie.Title.ToUpperInvariant();
+        Assert.NotEqual(movie.Title, newTitle);
+        await using var request = CreateContext();
+        var movies = ServiceManager.Create(new UnitOfWork(request)).Movies;
+
+        var patch = new JsonPatchDocument<MovieDTO>();
+        patch.Replace(item => item.Title, newTitle);
+        var result = await movies.PatchMovieAsync(movie.Id, patch);
+
+        Assert.True(result.IsSuccess, result.Message);
+        Assert.Equal(newTitle, (await ReadMovieAsync(movie.Id)).Title);
+    }
+
+    [Fact]
+    [Trait("BusinessRule", "BR-002")]
+    [Trait("TestCase", "BR-002-T04")]
+    public async Task OnePersonCanHaveTwoActorAliasesInTheSameCast()
+    {
+        var movie = await CreateMovieAsync(movieKey: "m03");
+        var first = Assert.Single(movie.Actors);
+        first.StageName = "Lina North";
+        var second = new Actor { Person = first.Person, StageName = "L. West" };
+        Db.Actor.Add(second);
+        await Db.SaveChangesAsync();
+
+        await using var request = CreateContext();
+        var actors = ServiceManager.Create(new UnitOfWork(request)).Actors;
+        var added = await actors.AddActorToMovieAsync(movie.Id, second.Id);
+        Assert.True(added.IsSuccess, added.Message);
+
+        var repeat = await actors.AddActorToMovieAsync(movie.Id, second.Id);
+        Assert.Equal(ServiceError.Conflict, repeat.Error);
+        Assert.Equal(ErrorMessages.ActorAlreadyAssigned, repeat.Message);
+
+        var saved = await ReadMovieAsync(movie.Id);
+        Assert.Equal(2, saved.Actors.Count);
+        Assert.Contains(saved.Actors, actor => actor.Id == first.Id && actor.StageName == first.StageName);
+        Assert.Contains(saved.Actors, actor => actor.Id == second.Id && actor.StageName == second.StageName);
+        var personIds = await Db.Actor.Where(actor => actor.Movies.Any(m => m.Id == movie.Id))
+            .Select(actor => actor.Person.Id).ToArrayAsync();
+        Assert.Equal(new[] { first.Person.Id, first.Person.Id }, personIds);
+    }
+
+    [Fact]
+    [Trait("BusinessRule", "BR-005")]
+    [Trait("TestCase", "BR-005-T01")]
+    public async Task DocumentaryKeepsItsFirstNineActorsAndAcceptsOnlyTheTenth()
+    {
+        var films = await CreateMoviesAsync("CastLimits");
+        var documentary = films.Single(movie => movie.Genre.Name == "Documentary");
+        var drama = films.Single(movie => movie.Genre.Name == "Drama");
+        var original = documentary.Actors.Select(actor => actor.Id).ToArray();
+        var candidates = drama.Actors.Select(actor => actor.Id).Except(original).ToArray();
+        Assert.Equal(9, original.Length);
+        Assert.Equal(2, candidates.Length);
+        await using var request = CreateContext();
+        var actors = ServiceManager.Create(new UnitOfWork(request)).Actors;
+
+        var tenth = await actors.AddActorToMovieAsync(documentary.Id, candidates[0]);
+        Assert.True(tenth.IsSuccess, tenth.Message);
+
+        var eleventh = await actors.AddActorToMovieAsync(documentary.Id, candidates[1]);
+        Assert.Equal(ServiceError.Conflict, eleventh.Error);
+        Assert.Equal(ErrorMessages.GenreActorLimitReached("Documentary"), eleventh.Message);
+        var saved = await ReadMovieAsync(documentary.Id);
+        Assert.Equal(original.Append(candidates[0]).Order(), saved.Actors.Select(actor => actor.Id).Order());
+    }
+
+    [Fact]
+    [Trait("BusinessRule", "BR-005")]
+    [Trait("TestCase", "BR-005-T02")]
+    public async Task DramaWithElevenActorsCannotBecomeADocumentary()
+    {
+        var films = await CreateMoviesAsync("CastLimits");
+        var drama = films.Single(movie => movie.Genre.Name == "Drama");
+        var documentary = films.Single(movie => movie.Genre.Name == "Documentary");
+        Assert.Equal(11, drama.Actors.Count);
+        await using var request = CreateContext();
+        var movies = ServiceManager.Create(new UnitOfWork(request)).Movies;
+
+        var patch = new JsonPatchDocument<MovieDTO>();
+        patch.Replace(movie => movie.GenreId, documentary.GenreId);
+        var result = await movies.PatchMovieAsync(drama.Id, patch);
+
+        Assert.Equal(ServiceError.Validation, result.Error);
+        Assert.Equal(ErrorMessages.DocumentaryActorLimitReached, result.Message);
+        var saved = await ReadMovieAsync(drama.Id);
+        Assert.Equal(drama.GenreId, saved.GenreId);
+        Assert.Equal(11, saved.Actors.Count);
+    }
+
+    [Theory]
+    [Trait("BusinessRule", "BR-006")]
+    [Trait("TestCase", "BR-006-T01")]
+    [InlineData("m08", "SEK")]
+    [InlineData("m05", "USD")]
+    [InlineData("m03", "EUR")]
+    public async Task DocumentaryAcceptsOneMillionAndRejectsTheNextAmount(string movieKey, string currency)
+    {
+        var movie = await CreateMovieAsync(movieKey: movieKey);
+        Assert.Equal("Documentary", movie.Genre.Name);
+        Assert.Equal(currency, movie.Details!.Budget.Currency.Name);
+        await using var request = CreateContext();
+        var movies = ServiceManager.Create(new UnitOfWork(request)).Movies;
+
+        var atLimit = await SetBudgetAsync(movies, movie.Id, 1_000_000m);
+        Assert.True(atLimit.IsSuccess, atLimit.Message);
+
+        var overLimit = await SetBudgetAsync(movies, movie.Id, 1_000_000.0001m);
+        Assert.Equal(ServiceError.Validation, overLimit.Error);
+        Assert.Equal(ErrorMessages.DocumentaryBudgetLimitExceeded(currency), overLimit.Message);
+        var saved = await ReadMovieAsync(movie.Id);
+        Assert.Equal(currency, saved.Currency);
+        Assert.Equal(1_000_000m, saved.BudgetAmount);
+    }
+
+    [Fact]
+    [Trait("BusinessRule", "BR-008")]
+    [Trait("TestCase", "BR-008-T02")]
+    public async Task BudgetCanBeReducedToZeroButCannotBecomeNegative()
+    {
+        var movie = await CreateMovieAsync(movieKey: "m01");
+        await using var request = CreateContext();
+        var movies = ServiceManager.Create(new UnitOfWork(request)).Movies;
+
+        var zero = await SetBudgetAsync(movies, movie.Id, 0m);
+        Assert.True(zero.IsSuccess, zero.Message);
+
+        var negative = await SetBudgetAsync(movies, movie.Id, -0.0001m);
+        Assert.Equal(ServiceError.Validation, negative.Error);
+        Assert.Equal(ErrorMessages.BudgetAmountNegative, negative.Message);
+        Assert.Equal(0m, (await ReadMovieAsync(movie.Id)).BudgetAmount);
+    }
+
+    private static Task<ServiceResult<MovieDTO>> SetBudgetAsync(IMovieService movies, int id, decimal amount)
+    {
+        var patch = new JsonPatchDocument<MovieDTO>();
+        patch.Replace(movie => movie.BudgetAmount, amount);
+        return movies.PatchMovieAsync(id, patch);
+    }
+
+    private async Task<MovieDTO> ReadMovieAsync(int movieId)
+    {
+        await using var readDb = CreateContext();
+        var saved = await new MovieRepository(readDb).GetDetailsAsync(movieId);
+        Assert.NotNull(saved);
+        return saved;
+    }
+}

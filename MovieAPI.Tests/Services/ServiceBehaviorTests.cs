@@ -5,13 +5,15 @@ using MovieAPI.Core.Models;
 using MovieAPI.Core.Pagination;
 using MovieAPI.Core.ServiceResults;
 using MovieAPI.Services;
+using MovieAPI.Tests.TestDoubles;
 using Xunit;
 
-namespace MovieAPI.Tests;
+namespace MovieAPI.Tests.Services;
 
 public class ServiceBehaviorTests
 {
     [Theory]
+    [Trait("Priority", "Critical")]
     [InlineData(false)]
     [InlineData(true)]
     public async Task PatchCannotBypassDetailValidationByClearingEveryField(bool hasDetails)
@@ -49,6 +51,7 @@ public class ServiceBehaviorTests
     }
 
     [Theory]
+    [Trait("Priority", "Critical")]
     [InlineData(true)]
     [InlineData(false)]
     public async Task MovieDeletionSavesOnlyWhenFound(bool exists)
@@ -81,6 +84,7 @@ public class ServiceBehaviorTests
     }
 
     [Fact]
+    [Trait("Priority", "Critical")]
     public async Task MovieDeletionPropagatesSaveFailure()
     {
         var movie = new MovieDTO { Id = 7, Title = "Example" };
@@ -104,6 +108,7 @@ public class ServiceBehaviorTests
     }
 
     [Theory]
+    [Trait("Priority", "Normal")]
     [InlineData(99, "Drama", null, "GenreId")]
     [InlineData(null, "Missing", null, "Genre")]
     [InlineData(1, "Comedy", "Drama", "Genre")]
@@ -137,6 +142,7 @@ public class ServiceBehaviorTests
     }
 
     [Fact]
+    [Trait("Priority", "Critical")]
     public async Task InvalidGenreDoesNotPartiallyUpdateMovie()
     {
         var movie = new MovieDTO { Id = 7, Title = "Original", Year = 2020, GenreId = 1, Duration = 120 };
@@ -162,6 +168,7 @@ public class ServiceBehaviorTests
     }
 
     [Theory]
+    [Trait("Priority", "Critical")]
     [InlineData(true)]
     [InlineData(false)]
     public async Task MovieCreationWaitsForSaveAndReturnsGeneratedId(bool useGenreName)
@@ -220,6 +227,7 @@ public class ServiceBehaviorTests
     }
 
     [Theory]
+    [Trait("Priority", "Normal")]
     [InlineData("POST", 3001)]
     [InlineData("PUT", 10000)]
     public async Task MovieValidationRejectsInvalidYearForDirectServiceCalls(string method, int invalidYear)
@@ -245,6 +253,7 @@ public class ServiceBehaviorTests
     }
 
     [Fact]
+    [Trait("Priority", "Critical")]
     public async Task SaveFailureDoesNotReturnMovieCreationSuccess()
     {
         var failure = new InvalidOperationException("Save failed");
@@ -271,6 +280,7 @@ public class ServiceBehaviorTests
     }
 
     [Theory]
+    [Trait("Priority", "Normal")]
     [InlineData(true)]
     [InlineData(false)]
     public async Task EmptyReviewsAreDifferentFromMissingMovie(bool movieExists)
@@ -291,6 +301,7 @@ public class ServiceBehaviorTests
     }
 
     [Fact]
+    [Trait("Priority", "Normal")]
     public async Task MissingReviewerPreventsReviewCreation()
     {
         var work = new TestUnitOfWork
@@ -309,6 +320,10 @@ public class ServiceBehaviorTests
     }
 
     [Fact]
+    [Trait("Priority", "Critical")]
+    [Trait("TestType", "Service unit")]
+    [Trait("BusinessRule", "BR-010")]
+    [Trait("TestCase", "BR-010-T01")]
     public async Task GenreInUseCannotBeDeleted()
     {
         var work = new TestUnitOfWork
@@ -328,6 +343,10 @@ public class ServiceBehaviorTests
     }
 
     [Theory]
+    [Trait("Priority", "Critical")]
+    [Trait("TestType", "Service unit")]
+    [Trait("BusinessRule", "BR-002")]
+    [Trait("TestCase", "BR-002-T01")]
     [InlineData(false)]
     [InlineData(true)]
     public async Task RepeatedActorAssignmentNeverSavesTwice(bool allowExistingAssignment)
@@ -364,6 +383,7 @@ public class ServiceBehaviorTests
     }
 
     [Fact]
+    [Trait("Priority", "Critical")]
     public async Task GenreCreationReturnsGeneratedIdAfterOneSave()
     {
         var work = new TestUnitOfWork();
@@ -391,6 +411,7 @@ public class ServiceBehaviorTests
     }
 
     [Fact]
+    [Trait("Priority", "Critical")]
     public async Task ActorCreationRejectsIncompleteSaveBeforeVerification()
     {
         var options = new Microsoft.EntityFrameworkCore.DbContextOptionsBuilder<MovieAPI.Data.MovieContext>();
@@ -415,6 +436,7 @@ public class ServiceBehaviorTests
     }
 
     [Fact]
+    [Trait("Priority", "Critical")]
     public async Task ActorCreationSavesOnceBeforeVerifyingGeneratedIds()
     {
         var work = new TestUnitOfWork();
@@ -452,6 +474,10 @@ public class ServiceBehaviorTests
     }
 
     [Theory]
+    [Trait("Priority", "Critical")]
+    [Trait("TestType", "Service unit")]
+    [Trait("BusinessRule", "BR-009")]
+    [Trait("TestCase", "BR-009-T01")]
     [InlineData(DeleteActorResult.Deleted)]
     [InlineData(DeleteActorResult.NotFound)]
     [InlineData(DeleteActorResult.HasMovies)]
@@ -485,6 +511,7 @@ public class ServiceBehaviorTests
     }
 
     [Fact]
+    [Trait("Priority", "Critical")]
     public async Task PersonReadSkipsTransactionAndMissingPersonUpdateSkipsSave()
     {
         var work = new TestUnitOfWork();
@@ -504,6 +531,7 @@ public class ServiceBehaviorTests
     }
 
     [Fact]
+    [Trait("Priority", "Critical")]
     public async Task PersonUpdatePreservesSharedIdentityAndIndependentStageNames()
     {
         var person = new Person { Id = 10, Name = "Alex", LastName = "Rivera" };

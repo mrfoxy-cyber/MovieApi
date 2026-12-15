@@ -1,0 +1,177 @@
+<?xml version="1.0" encoding="utf-8"?>
+<businessRules>
+  <!-- Exercise 3 = Övning 3: Movie API med EF Core. Exercise 5 = Övning 5: MovieAPI – Clean Architecture.
+       The optional age-based review limit in Exercise 5, part 6, item 4 is outside this catalogue. -->
+
+  <businessRule id="BR-001" title="Movie titles" enforcedBy="service" source="ValidationService.ValidateUniqueTitleAsync">
+    <summary>Creating or renaming a movie must not reuse another movie's title.</summary>
+    <original reference="Exercise 5, p. 8, part 6, item 6">Det får inte finnas fler än en film med samma namn.</original>
+    <interpretation>Trim titles before comparing them. A movie can change the capitalization of its own title. If another movie owns the title, reject the entire request without changing either movie.</interpretation>
+    <enforcementRationale>The service can exclude the movie being edited and report a conflict on Title. A serializable transaction keeps the title check and save together when requests compete. The database has no unique title index, so direct writes can create duplicates.</enforcementRationale>
+    <strategy>Uniqueness and data integrity testing</strategy>
+    <requiredTests type="Service integration">
+      <test id="BR-001-T01">A duplicate POST returns a conflict on Title, creates no movie and preserves the original movie’s ID, fields, details, budget, cast and reviews.</test>
+      <test id="BR-001-T02">A conflicting PUT or PATCH returns a conflict on Title and leaves both movies and their relationships unchanged.</test>
+      <test id="BR-001-T03">A movie can change the capitalization of its own title.</test>
+    </requiredTests>
+  </businessRule>
+
+  <businessRule id="BR-002" title="Cast membership" enforcedBy="service, database" source="ActorService.AddActorToMovieAsync, PK_MovieActor">
+    <summary>A movie’s cast can include each actor only once.</summary>
+    <original reference="Exercise 5, p. 8, part 6, item 2">En skådespelare får inte tilldelas samma film två gånger</original>
+    <status>Needs clarification</status>
+    <assumption>Each ActorId represents a separate performing identity. One person can have several identities under different stage names.</assumption>
+    <edgeCase testCase="BR-002-T04">Should one person credited under two stage names be allowed to appear twice in the same cast?</edgeCase>
+    <interpretation>The current implementation allows both credits when the ActorIds differ, even if they share a PersonId. The pair (MovieId, ActorId) must be unique. Changing a stage name keeps the same ActorId.</interpretation>
+    <enforcementRationale>The service can treat a repeated assignment as success or report a conflict. The database uses the two IDs as a primary key so even concurrent requests and direct inserts cannot create a duplicate credit.</enforcementRationale>
+    <strategy>Uniqueness and idempotency testing</strategy>
+    <requiredTests type="Service unit">
+      <test id="BR-002-T01">Assigning the same ActorId again returns a conflict by default. When the caller explicitly allows an existing assignment, the service returns success. Neither case saves again.</test>
+    </requiredTests>
+    <requiredTests type="EF mapping">
+      <test id="BR-002-T02">The cast key contains both IDs.</test>
+    </requiredTests>
+    <requiredTests type="Direct SQL">
+      <test id="BR-002-T03">A duplicate pair violates PK_MovieActor and the cast stays intact.</test>
+    </requiredTests>
+    <requiredTests type="Service integration">
+      <test id="BR-002-T04">Two actor aliases for one person can appear in the same cast. Adding the same ActorId again returns a conflict by default and preserves both credits.</test>
+    </requiredTests>
+  </businessRule>
+
+  <businessRule id="BR-003" title="Review limit" enforcedBy="service, database" source="ReviewService.CreateReviewAsync, dbo.TR_Review_LimitPerMovie">
+    <summary>A movie can have at most 10 reviews.</summary>
+    <original reference="Exercise 5, p. 8, part 6, item 1">En film får max ha 10 recensioner</original>
+    <interpretation>Count all reviews for one movie across all pages. Review 10 is allowed. Review 11 is rejected even if a writer bypasses the service or moves a review from another movie.</interpretation>
+    <enforcementRationale>The service checks the count and saves in one serializable transaction so it can report a conflict when the movie is full. The trigger also protects writes that bypass the service, including batches, review transfers and concurrent inserts. Changing the limit requires updating both checks together.</enforcementRationale>
+    <strategy>Boundary value analysis and concurrency testing</strategy>
+    <requiredTests type="Service integration">
+      <test id="BR-003-T01">The tenth review is saved with the right author and text. The next request returns a conflict.</test>
+    </requiredTests>
+    <requiredTests type="EF write">
+      <test id="BR-003-T02">Creating a movie with 11 reviews fails with SQL error 51003.</test>
+    </requiredTests>
+    <requiredTests type="Direct SQL">
+      <test id="BR-003-T03">The trigger accepts review 10 and rejects review 11 with SQL error 51003. The final count is 10.</test>
+      <test id="BR-003-T04">Adding two reviews to a movie with nine reviews fails as a single batch. The original nine remain.</test>
+      <test id="BR-003-T05">Moving a review to a full movie fails. The review stays with its original movie and the destination keeps its ten reviews.</test>
+    </requiredTests>
+    <requiredTests type="Concurrency">
+      <test id="BR-003-T06">Exactly one of two competing inserts succeeds. The final count is 10.</test>
+    </requiredTests>
+  </businessRule>
+
+  <businessRule id="BR-004" title="Movie details" enforcedBy="database" source="IX_MovieDetails_MovieId">
+    <summary>A movie can have at most one details record.</summary>
+    <original reference="Exercise 3, p. 2, part 2, Movie relationships">1:1 med MovieDetails</original>
+    <interpretation>A movie may exist without details. Once details exist, no other details row may point to that movie.</interpretation>
+    <enforcementRationale>A unique index on MovieId lets the database prevent two writers from attaching separate details to the same movie. It also blocks reassigning details to a movie that already has them.</enforcementRationale>
+    <strategy>Unique constraint testing</strategy>
+    <requiredTests type="EF mapping">
+      <test id="BR-004-T01">MovieDetails.MovieId has a unique index.</test>
+    </requiredTests>
+    <requiredTests type="Direct SQL">
+      <test id="BR-004-T02">IX_MovieDetails_MovieId rejects the move. Both movies keep their original details.</test>
+    </requiredTests>
+  </businessRule>
+
+  <businessRule id="BR-005" title="Documentary cast" enforcedBy="service" source="ValidationService.ValidateCastLimit, ActorService.AddActorToMovieAsync">
+    <summary>A documentary can have at most 10 actors, including when a movie changes genre.</summary>
+    <original reference="Exercise 5, p. 8, part 6, item 5">En Dokumentär film får inte ha fler än 10 skådespelare och en budget över en miljon</original>
+    <assumption>If the limit drops or extends to other genres, existing cast credits should remain on record. How the new rule would apply to later edits is still open.</assumption>
+    <interpretation>The cast and budget limits apply independently. A documentary may have exactly 10 actors. An 11-actor drama cannot become a documentary, even with a small budget.</interpretation>
+    <enforcementRationale>The service checks both actor assignments and genre changes. With nine actors, two requests could each see one spot left. A serializable transaction protects the count through the save. Direct database writes can still exceed the limit because the cast key only prevents duplicate credits.</enforcementRationale>
+    <strategy>Boundary value analysis and state transition testing</strategy>
+    <requiredTests type="Service integration">
+      <test id="BR-005-T01">A nine-actor documentary keeps its original cast, adds actor 10 and refuses actor 11.</test>
+      <test id="BR-005-T02">An 11-actor drama cannot become a documentary. The movie keeps its original genre and all 11 actors.</test>
+    </requiredTests>
+    <requiredTests type="HTTP">
+      <test id="BR-005-T03">PUT returns 204 for 10 actors. With 11 actors it returns 400 and flags GenreId.</test>
+    </requiredTests>
+  </businessRule>
+
+  <businessRule id="BR-006" title="Documentary budget" enforcedBy="service" source="ValidationService.ValidateBudgetLimit">
+    <summary>A documentary's budget cannot exceed 1,000,000 in SEK, USD or EUR. The limit applies in the budget's own currency.</summary>
+    <original reference="Exercise 5, p. 8, part 6, item 5">En Dokumentär film får inte ha fler än 10 skådespelare och en budget över en miljon</original>
+    <assumption>If the limit drops or extends to other genres or currencies, existing budgets should retain their recorded amounts and currencies. How the new rule would apply to later edits is still open.</assumption>
+    <interpretation>The project applies the maximum to SEK, USD and EUR in the budget's own currency, without conversion. A budget of 1,000,000 is allowed. A higher amount fails even with a small cast. The assignment leaves currency handling open.</interpretation>
+    <enforcementRationale>The service checks the proposed genre, amount and currency together. A serializable transaction prevents a genre change and a competing budget increase from both relying on outdated values. Direct database writes bypass this check.</enforcementRationale>
+    <strategy>Boundary value analysis</strategy>
+    <requiredTests type="Service integration">
+      <test id="BR-006-T01">In each currency, accept 1,000,000 and reject 1,000,000.0001. Preserve the accepted amount and currency.</test>
+    </requiredTests>
+    <requiredTests type="HTTP">
+      <test id="BR-006-T02">PUT accepts a documentary budget of 1,000,000 and returns 400 with a BudgetAmount error at 1,000,001.</test>
+      <test id="BR-006-T03">PATCH produces the same outcome whether the genre or budget is changed first. An over-budget request leaves both values unchanged.</test>
+    </requiredTests>
+  </businessRule>
+
+  <businessRule id="BR-007" title="Budget ownership" enforcedBy="database" source="IX_MovieDetails_BudgetId">
+    <summary>Two movies cannot share the same budget record.</summary>
+    <original reference="Project decision in MovieDetails. Exercise 3 lists Budget under MovieDetails and leaves ownership open.">Two movies cannot share the same budget record.</original>
+    <interpretation>Two movies can have identical amounts and currencies. Each must reference its own budget row so an edit to one budget cannot affect the other movie.</interpretation>
+    <enforcementRationale>A unique index on BudgetId prevents two movies from claiming the same budget row, even during concurrent writes. Checking the ID lets movies with separate budgets share the same amount and currency.</enforcementRationale>
+    <strategy>Unique constraint testing</strategy>
+    <requiredTests type="EF mapping">
+      <test id="BR-007-T01">MovieDetails.BudgetId has a unique index.</test>
+    </requiredTests>
+    <requiredTests type="Direct SQL">
+      <test id="BR-007-T02">IX_MovieDetails_BudgetId blocks the reassignment. Both original budget references survive.</test>
+    </requiredTests>
+  </businessRule>
+
+  <businessRule id="BR-008" title="Minimum budget" enforcedBy="service, model" source="ValidationService.ValidateDetailFields, Budget.Amount">
+    <summary>A budget can be zero but cannot be negative.</summary>
+    <original reference="Exercise 5, p. 8, part 6, item 3">Budget får inte vara negativt</original>
+    <interpretation>Zero is valid for every genre. Rejecting a negative amount leaves the previous amount unchanged.</interpretation>
+    <enforcementRationale>The service returns a validation error on BudgetAmount. The model setter checks the value independently because C# callers can assign it without using the service. Direct SQL bypasses both checks.</enforcementRationale>
+    <strategy>Boundary value analysis</strategy>
+    <requiredTests type="Model unit">
+      <test id="BR-008-T01">The setter accepts zero. A negative assignment throws ArgumentOutOfRangeException and leaves zero intact.</test>
+    </requiredTests>
+    <requiredTests type="Service integration">
+      <test id="BR-008-T02">PATCH saves zero, rejects the negative amount with a validation error and leaves zero in the database.</test>
+    </requiredTests>
+  </businessRule>
+
+  <businessRule id="BR-009" title="Actor deletion" enforcedBy="service, database" source="ActorService.DeleteActorAsync, FK_MovieActor_Actor_ActorId">
+    <summary>An actor cannot be deleted while assigned to a movie.</summary>
+    <original reference="Project decision in Actor">An actor cannot be deleted while assigned to a movie.</original>
+    <interpretation>A delete request must preserve the actor and every cast membership while any movie references that actor.</interpretation>
+    <enforcementRationale>The service checks for cast credits so the API can explain why deletion failed. The foreign key blocks deletion while a credit exists, even if a direct SQL command skips the service check.</enforcementRationale>
+    <strategy>Referential integrity testing</strategy>
+    <requiredTests type="Service unit">
+      <test id="BR-009-T01">Return HasMovies, NotFound or Deleted. Save only the deletion.</test>
+    </requiredTests>
+    <requiredTests type="Controller unit">
+      <test id="BR-009-T02">Map HasMovies to HTTP 409 with Problem Details identifying the actor.</test>
+    </requiredTests>
+    <requiredTests type="EF mapping">
+      <test id="BR-009-T03">The actor foreign key restricts deletion.</test>
+    </requiredTests>
+    <requiredTests type="Direct SQL">
+      <test id="BR-009-T04">FK_MovieActor_Actor_ActorId blocks the delete and preserves the cast.</test>
+    </requiredTests>
+  </businessRule>
+
+  <businessRule id="BR-010" title="Genre deletion" enforcedBy="service, database" source="GenreService.DeleteGenreAsync, FK_MovieMetadata_Genre_GenreId">
+    <summary>A genre cannot be deleted while a movie uses it.</summary>
+    <original reference="Project decision in Genre. Exercise 5, p. 8, part 5 requires an existing genre when creating a movie. The project chose how deletion works.">A genre cannot be deleted while a movie uses it.</original>
+    <interpretation>A genre stays available while any movie references it. A rejected delete must leave the movie and its genre link intact.</interpretation>
+    <enforcementRationale>The service reports a conflict when movies still use the genre. The foreign key prevents a deletion from leaving a movie without its genre, including when another writer assigns that genre during a delete request.</enforcementRationale>
+    <strategy>Referential integrity testing</strategy>
+    <requiredTests type="Service unit">
+      <test id="BR-010-T01">Return a conflict and skip saving.</test>
+    </requiredTests>
+    <requiredTests type="HTTP">
+      <test id="BR-010-T02">DELETE returns 409 and application/problem+json.</test>
+    </requiredTests>
+    <requiredTests type="EF mapping">
+      <test id="BR-010-T03">The genre foreign key restricts deletion.</test>
+    </requiredTests>
+    <requiredTests type="Direct SQL">
+      <test id="BR-010-T04">FK_MovieMetadata_Genre_GenreId blocks the delete and preserves the movie.</test>
+    </requiredTests>
+  </businessRule>
+</businessRules>

@@ -1,0 +1,14 @@
+Dataset       | MovieKey | ReviewDataset | ReviewCount
+MixedGenres   | m01      | MixedRatings  | 3
+MixedGenres   | m02      | Default       | 2
+MixedGenres   | m04      | Default       | 0
+
+Documentaries | m02      | Default       | 9
+Documentaries | m03      | MixedRatings  | 3
+Documentaries | m05      | Default       | 0
+
+Drama         | m01      | Default       | 10
+Drama         | m06      | MixedRatings  | 2
+
+CastLimits    | m07      | Default       | 0
+CastLimits    | m08      | Default       | 0

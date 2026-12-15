@@ -256,6 +256,8 @@ namespace MovieAPI.Data.Migrations
                     b.HasIndex("ReviewerId");
 
                     b.ToTable("Review");
+
+                    b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
                 });
 
             modelBuilder.Entity("MovieAPI.Data.MovieDetailsViewRow", b =>

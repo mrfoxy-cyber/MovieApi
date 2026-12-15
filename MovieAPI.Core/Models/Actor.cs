@@ -19,9 +19,7 @@
 
         public string? StageName { get; set; }
 
-        /// <businessRule id="BR-009" enforcedBy="database" source="FK_MovieActor_Actor_ActorId">
-        /// An actor cannot be deleted while assigned to a movie.
-        /// </businessRule>
+        /// <include file="../Documentation/BusinessRules.xml" path="/businessRules/businessRule[@id='BR-009']" />
         public ICollection<MovieMetadata> Movies { get; set; } = new List<MovieMetadata>();
     }
 }

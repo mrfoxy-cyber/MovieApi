@@ -1,0 +1,17 @@
+Dataset      | ReviewKey | PersonKey
+Default      | r01       | p01
+Default      | r02       | p02
+Default      | r03       | p03
+Default      | r04       | p04
+Default      | r05       | p05
+Default      | r06       | p06
+Default      | r07       | p07
+Default      | r08       | p08
+Default      | r09       | p09
+Default      | r10       | p10
+Default      | r11       | p11
+Default      | r12       | p12
+
+MixedRatings | r03       | p04
+MixedRatings | r07       | p06
+MixedRatings | r10       | p03

@@ -14,13 +14,15 @@ using MovieAPI.Core.Models;
 using MovieAPI.Core.Pagination;
 using MovieAPI.Presentation.Controllers;
 using MovieAPI.Services;
+using MovieAPI.Tests.TestDoubles;
 using Xunit;
 
-namespace MovieAPI.Tests;
+namespace MovieAPI.Tests.Endpoints;
 
 public class V2ControllerTests
 {
     [Theory]
+    [Trait("Priority", "High")]
     [InlineData("POST", "/api/v2/actors/Create", "Name")]
     [InlineData("POST", "/api/v2/actors/Create", "LastName")]
     [InlineData("PUT", "/api/v2/actors/3", "Name")]
@@ -45,6 +47,7 @@ public class V2ControllerTests
     }
 
     [Theory]
+    [Trait("Priority", "High")]
     [InlineData("actors")]
     [InlineData("movies")]
     [InlineData("reviews")]
@@ -73,6 +76,7 @@ public class V2ControllerTests
     }
 
     [Fact]
+    [Trait("Priority", "Normal")]
     public async Task MovieQueryParametersReachRepository()
     {
         var work = new TestUnitOfWork
@@ -95,6 +99,7 @@ public class V2ControllerTests
     }
 
     [Theory]
+    [Trait("Priority", "High")]
     [InlineData("movies")]
     [InlineData("actors")]
     [InlineData("genres")]
@@ -114,6 +119,7 @@ public class V2ControllerTests
     }
 
     [Theory]
+    [Trait("Priority", "High")]
     [InlineData(false)]
     [InlineData(true)]
     public async Task MovieListOmitsCollectionsWhileSingleMovieIncludesThem(bool hasRelations)
@@ -173,6 +179,7 @@ public class V2ControllerTests
     }
 
     [Theory]
+    [Trait("Priority", "High")]
     [InlineData("POST")]
     [InlineData("PUT")]
     [InlineData("PATCH")]
@@ -206,6 +213,7 @@ public class V2ControllerTests
     }
 
     [Fact]
+    [Trait("Priority", "High")]
     public async Task MovieResponseTrimsStoredTitleAndGenre()
     {
         var movie = new MovieDTO { Id = 7, Title = "  The  Movie  ", Genre = " Drama " };
@@ -229,6 +237,7 @@ public class V2ControllerTests
     }
 
     [Fact]
+    [Trait("Priority", "High")]
     public async Task InvalidGenreReturnsValidationProblemDetails()
     {
         var work = new TestUnitOfWork
@@ -249,6 +258,7 @@ public class V2ControllerTests
     }
 
     [Fact]
+    [Trait("Priority", "High")]
     public async Task CreatedReviewLocationRetrievesCreatedReview()
     {
         ReviewDTO? staged = null;
@@ -302,6 +312,10 @@ public class V2ControllerTests
     }
 
     [Fact]
+    [Trait("Priority", "High")]
+    [Trait("TestType", "HTTP")]
+    [Trait("BusinessRule", "BR-010")]
+    [Trait("TestCase", "BR-010-T02")]
     public async Task GenreInUseReturns409ProblemDetails()
     {
         var work = new TestUnitOfWork
@@ -321,6 +335,7 @@ public class V2ControllerTests
     }
 
     [Fact]
+    [Trait("Priority", "High")]
     public async Task MissingMovieReturns404InsteadOfEmptyReviewList()
     {
         var work = new TestUnitOfWork
@@ -336,6 +351,7 @@ public class V2ControllerTests
     }
 
     [Fact]
+    [Trait("Priority", "High")]
     public async Task VersionedRoutesAndRequestedReportAliasesAreRegistered()
     {
         await using var app = await StartApp(new TestUnitOfWork());
@@ -363,6 +379,7 @@ public class V2ControllerTests
     }
 
     [Fact]
+    [Trait("Priority", "Normal")]
     public void V2ControllersDependOnlyOnServiceManager()
     {
         foreach (var controller in new[]
@@ -378,6 +395,12 @@ public class V2ControllerTests
     }
 
     [Theory]
+    [Trait("Priority", "Critical")]
+    [Trait("TestType", "HTTP")]
+    [Trait("BusinessRule", "BR-005")]
+    [Trait("TestCase", "BR-005-T03")]
+    [Trait("BusinessRule", "BR-006")]
+    [Trait("TestCase", "BR-006-T02")]
     [InlineData(10, 1_000_000, null)]
     [InlineData(10, 1_000_001, "BudgetAmount")]
     [InlineData(11, 1_000_000, "GenreId")]
@@ -430,6 +453,7 @@ public class V2ControllerTests
     }
 
     [Theory]
+    [Trait("Priority", "Critical")]
     [InlineData("/duration", "150", HttpStatusCode.OK)]
     [InlineData("/id", "150", HttpStatusCode.BadRequest)]
     [InlineData("/year", "0", HttpStatusCode.BadRequest)]
@@ -488,6 +512,7 @@ public class V2ControllerTests
     }
 
     [Theory]
+    [Trait("Priority", "High")]
     [InlineData("/movie", """{"title":"Original","year":2024,"genreId":1,"duration":120}""", HttpStatusCode.BadRequest)]
     [InlineData("/year", "2024", HttpStatusCode.OK)]
     public async Task PatchRejectsWholeMovieAndAllowsYearField(string path, string value, HttpStatusCode expected)
@@ -523,6 +548,7 @@ public class V2ControllerTests
     }
 
     [Fact]
+    [Trait("Priority", "High")]
     public async Task PatchCanEditEveryFieldAndCreateMissingDetails()
     {
         var movie = new MovieDTO { Id = 7, Title = "Original", GenreId = 1, Genre = "Drama" };
@@ -574,6 +600,7 @@ public class V2ControllerTests
     }
 
     [Theory]
+    [Trait("Priority", "High")]
     [InlineData(2, HttpStatusCode.OK)]
     [InlineData(3, HttpStatusCode.OK)]
     [InlineData(99, HttpStatusCode.BadRequest)]
@@ -618,6 +645,10 @@ public class V2ControllerTests
     }
 
     [Theory]
+    [Trait("Priority", "Critical")]
+    [Trait("TestType", "HTTP")]
+    [Trait("BusinessRule", "BR-006")]
+    [Trait("TestCase", "BR-006-T03")]
     [InlineData(true, 1_000_000, HttpStatusCode.OK)]
     [InlineData(false, 1_000_000, HttpStatusCode.OK)]
     [InlineData(true, 1_000_001, HttpStatusCode.BadRequest)]
@@ -661,6 +692,7 @@ public class V2ControllerTests
     }
 
     [Theory]
+    [Trait("Priority", "High")]
     [InlineData("POST")]
     [InlineData("PUT")]
     public async Task MovieWriteRequestsMapEditableFieldsAndIgnoreResponseOnlyFields(string method)
@@ -744,6 +776,7 @@ public class V2ControllerTests
     }
 
     [Theory]
+    [Trait("Priority", "High")]
     [InlineData(2, "year", "releaseYear")]
     [InlineData(3, "releaseYear", "year")]
     public async Task MovieVersionSelectsTheResponseContract(int version, string yearField, string absentField)
@@ -779,6 +812,7 @@ public class V2ControllerTests
     }
 
     [Fact]
+    [Trait("Priority", "High")]
     public async Task V3MovieReturnsNotFoundWhenMissing()
     {
         var work = new TestUnitOfWork
@@ -796,6 +830,7 @@ public class V2ControllerTests
     }
 
     [Theory]
+    [Trait("Priority", "High")]
     [InlineData("GET", "movies/7/details", HttpStatusCode.NotFound)]
     [InlineData("POST", "movies", HttpStatusCode.NotFound)]
     [InlineData("PUT", "movies/7", HttpStatusCode.BadRequest)]
@@ -810,7 +845,7 @@ public class V2ControllerTests
         Assert.Equal(expectedStatus, response.StatusCode);
     }
 
-    private static async Task<WebApplication> StartApp(IUnitOfwork work)
+    internal static async Task<WebApplication> StartApp(IUnitOfwork work)
     {
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "Testing" });
         builder.Logging.ClearProviders();
@@ -822,7 +857,8 @@ public class V2ControllerTests
         builder.Services.AddScoped<IReviewService>(sp => sp.GetRequiredService<IServiceManager>().Reviews);
         builder.Services.AddScoped<IGenreService>(sp => sp.GetRequiredService<IServiceManager>().Genres);
         builder.Services.AddScoped<IServiceManager>(sp => ServiceManager.Create(sp.GetRequiredService<IUnitOfwork>()));
-        builder.Services.AddControllers().AddApplicationPart(typeof(MoviesV2Controller).Assembly);
+        builder.Services.AddControllers(options => options.Filters.Add(new ResponseContractFilter()))
+            .AddApplicationPart(typeof(MoviesV2Controller).Assembly);
         builder.Services.AddApiVersioning(options =>
         {
             options.DefaultApiVersion = new Asp.Versioning.ApiVersion(2, 0);

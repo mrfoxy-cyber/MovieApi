@@ -58,6 +58,8 @@ public class MovieContext(DbContextOptions<MovieContext> options) : DbContext(op
             .HasForeignKey("PersonId")
             .IsRequired();
 
+        // SQL Server disallows a bare OUTPUT clause on tables with enabled triggers.
+        modelBuilder.Entity<Review>().ToTable(table => table.UseSqlOutputClause(false));
         modelBuilder.Entity<Review>()
             .HasOne(review => review.Reviewer)
             .WithMany()

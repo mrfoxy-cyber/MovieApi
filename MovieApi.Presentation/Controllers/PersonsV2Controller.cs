@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Mvc;
 using Asp.Versioning;
+using Microsoft.AspNetCore.Http;
 using MovieAPI.Contracts.Services;
 using MovieAPI.Core.DTOs;
 using MovieAPI.Core.Pagination;
@@ -14,8 +15,11 @@ public class PersonsV2Controller(IServiceManager services) : ControllerBase
 {
     /// <summary>Lists people in the catalog.</summary>
     /// <param name="paging">Page number (default 1) and page size (default 10, maximum 100).</param>
-    /// <returns>A page of people ordered by person ID.</returns>
+    /// <response code="200">A page of people ordered by person ID.</response>
+    /// <response code="400">A paging parameter is invalid.</response>
     [HttpGet]
+    [ProducesResponseType<PagedResult<PersonDTO>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<PagedResult<PersonDTO>>> GetPersons([FromQuery] PagingParameters paging)
     {
         return Ok(await services.Persons.GetAllPersonsAsync(paging));
@@ -23,9 +27,11 @@ public class PersonsV2Controller(IServiceManager services) : ControllerBase
 
     /// <summary>Gets a person by ID.</summary>
     /// <param name="id">The person ID.</param>
-    /// <returns>The person’s name and birth date, if known.</returns>
+    /// <response code="200">The person’s name and birth date, if known.</response>
     /// <response code="404">No person has this ID.</response>
     [HttpGet("{id:int}")]
+    [ProducesResponseType<PersonDTO>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<PersonDTO>> GetPersonById(int id)
     {
         var person = await services.Persons.GetPersonByIdAsync(id);
@@ -36,10 +42,15 @@ public class PersonsV2Controller(IServiceManager services) : ControllerBase
     /// <summary>Updates a person’s name and birth date.</summary>
     /// <param name="id">The person ID.</param>
     /// <param name="request">The replacement first name, last name and optional birth date.</param>
-    /// <returns>The updated person.</returns>
+    /// <response code="200">The updated person.</response>
     /// <response code="400">The personal details are invalid.</response>
     /// <response code="404">No person has this ID.</response>
+    /// <response code="415">The request body has an unsupported media type.</response>
     [HttpPut("{id:int}")]
+    [ProducesResponseType<PersonDTO>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status415UnsupportedMediaType)]
     public async Task<ActionResult<PersonDTO>> UpdatePerson(int id, PersonDTO request)
     {
         var person = await services.Persons.UpdatePersonAsync(id, request);

@@ -8,6 +8,7 @@ using Xunit;
 
 namespace MovieAPI.Tests.Controllers;
 
+[Trait("Priority", "Normal")]
 public class ReviewsV2ControllerTests
 {
     [Fact]

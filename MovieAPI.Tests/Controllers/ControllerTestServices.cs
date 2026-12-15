@@ -1,4 +1,5 @@
 using MovieAPI.Contracts.Services;
+using MovieAPI.Tests.TestDoubles;
 using Xunit;
 
 namespace MovieAPI.Tests.Controllers;

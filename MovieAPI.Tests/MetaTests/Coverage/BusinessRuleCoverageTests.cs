@@ -1,0 +1,163 @@
+using System.Reflection;
+using System.Xml.Linq;
+using MovieAPI.Core.Models;
+using MovieAPI.Tests.Fixtures;
+using Xunit;
+
+namespace MovieAPI.Tests.MetaTests.Coverage;
+
+[Trait("Priority", "Critical")]
+public class BusinessRuleCoverageTests
+{
+    [Fact]
+    public void EveryTestHasOneRecognizedPriority()
+    {
+        foreach (var test in TestMethods())
+        {
+            Assert.True(Priorities(test) is ["Critical" or "High" or "Normal"],
+                $"{test.DeclaringType!.Name}.{test.Name} needs exactly one Priority (Critical, High or Normal).");
+            Assert.True(!Traits(test.DeclaringType!, "BusinessRule").Any(),
+                $"Place BusinessRule traits on individual tests in {test.DeclaringType!.Name}.");
+            Assert.Empty(Traits(test.DeclaringType!, "TestCase"));
+        }
+    }
+
+    [Fact]
+    public void EveryRuleIsIncludedInCore()
+    {
+        var xml = Path.ChangeExtension(typeof(MovieMetadata).Assembly.Location, ".xml");
+        var compiled = XDocument.Load(xml).Descendants("businessRule");
+        Assert.Equal(SourceRules().Select(r => (string?)r.Attribute("id")).Order(),
+            compiled.Select(r => (string?)r.Attribute("id")).Order());
+    }
+
+    [Fact]
+    public void EveryRuleExplainsItsEnforcement()
+    {
+        foreach (var rule in SourceRules())
+        {
+            var rationale = Assert.Single(rule.Elements("enforcementRationale"));
+            Assert.False(string.IsNullOrWhiteSpace(rationale.Value),
+                $"{rule.Attribute("id")?.Value} needs an enforcement rationale.");
+        }
+    }
+
+    [Fact]
+    public void EdgeCaseLinksPointToScenariosInTheSameRule()
+    {
+        foreach (var rule in SourceRules())
+        {
+            var scenarios = rule.Elements("requiredTests").Elements("test")
+                .Select(test => (string?)test.Attribute("id")).ToHashSet();
+            foreach (var link in rule.Elements("edgeCase").Attributes("testCase"))
+                Assert.True(scenarios.Contains(link.Value),
+                    $"{rule.Attribute("id")?.Value} links an edge case to an unknown scenario {link.Value}.");
+        }
+    }
+
+    [Fact]
+    public void EveryRequiredScenarioHasAMatchingTest()
+    {
+        var required = RequiredScenarios();
+        var covered = new HashSet<string>();
+        foreach (var test in TestMethods())
+        {
+            var rules = Traits(test, "BusinessRule").ToArray();
+            var cases = Traits(test, "TestCase").ToArray();
+            if (rules.Length == 0 && cases.Length == 0) continue;
+
+            var name = $"{test.DeclaringType!.Name}.{test.Name}";
+            var type = Assert.Single(Traits(test.DeclaringType, "TestType").Concat(Traits(test, "TestType")));
+            var linkedRules = new HashSet<string>();
+            Assert.Distinct(cases);
+            foreach (var id in cases)
+            {
+                Assert.True(required.TryGetValue(id, out var scenario), $"{name} references unknown case {id}.");
+                Assert.True(rules.Contains(scenario.Rule), $"{name} must link {id} to {scenario.Rule}.");
+                Assert.True(type == scenario.Type, $"{name} covers {id} as {type}, expected {scenario.Type}.");
+                linkedRules.Add(scenario.Rule);
+                covered.Add(id);
+            }
+            foreach (var rule in rules)
+                Assert.True(linkedRules.Contains(rule), $"{name} needs a TestCase for {rule}.");
+        }
+
+        var missing = required.Keys.Except(covered).ToArray();
+        Assert.True(missing.Length == 0, $"Missing tests for {string.Join(", ", missing)}.");
+    }
+
+    private static IEnumerable<XElement> SourceRules() =>
+        XDocument.Load(Path.Combine(AppContext.BaseDirectory, "BusinessRules.xml")).Root!.Elements("businessRule");
+
+    private static Dictionary<string, (string Rule, string Type)> RequiredScenarios()
+    {
+        var required = new Dictionary<string, (string Rule, string Type)>();
+        foreach (var rule in SourceRules())
+        {
+            var ruleId = (string)rule.Attribute("id")!;
+            var groups = rule.Elements("requiredTests").ToArray();
+            Assert.NotEmpty(groups);
+            Assert.Distinct(groups.Select(group => (string?)group.Attribute("type")));
+            foreach (var group in groups)
+            {
+                var type = (string?)group.Attribute("type");
+                Assert.False(string.IsNullOrWhiteSpace(type));
+                Assert.NotEmpty(group.Elements("test"));
+                foreach (var scenario in group.Elements("test"))
+                {
+                    var id = (string?)scenario.Attribute("id") ?? "";
+                    Assert.Matches($"^{ruleId}-T[0-9]{{2,}}$", id);
+                    Assert.False(string.IsNullOrWhiteSpace(scenario.Value), $"{id} needs an expected outcome.");
+                    Assert.True(required.TryAdd(id, (ruleId, type)), $"Duplicate scenario ID {id}.");
+                }
+            }
+        }
+        return required;
+    }
+
+    [Fact]
+    public void EveryDocumentedRuleHasACriticalTest()
+    {
+        var xml = Path.ChangeExtension(typeof(MovieMetadata).Assembly.Location, ".xml");
+        var rules = XDocument.Load(xml).Descendants("businessRule")
+            .Select(rule => (string?)rule.Attribute("id")).ToArray();
+        Assert.NotEmpty(rules);
+        Assert.All(rules, id => Assert.Matches(@"^BR-\d{3}$", id));
+        Assert.Distinct(rules);
+
+        var covered = new HashSet<string>();
+        foreach (var test in TestMethods())
+        {
+            foreach (var id in Traits(test, "BusinessRule"))
+            {
+                var name = $"{test.DeclaringType!.Name}.{test.Name}";
+                Assert.True(rules.Contains(id), $"{name} references unknown rule {id}.");
+                Assert.True(test.GetCustomAttribute<FactAttribute>()!.Skip is null,
+                    $"{name} is skipped but listed as covering {id}.");
+                if (Priorities(test) is ["Critical"] &&
+                    typeof(DatabaseFixture).IsAssignableFrom(test.DeclaringType) &&
+                    test.DeclaringType.IsDefined(typeof(CriticalAssertsAttribute), inherit: true))
+                    covered.Add(id);
+            }
+        }
+
+        var missing = rules.Except(covered).ToArray();
+        Assert.True(missing.Length == 0,
+            $"Missing Critical tests using DatabaseFixture and [CriticalAsserts] for {string.Join(", ", missing)}.");
+    }
+
+    private static IEnumerable<MethodInfo> TestMethods() =>
+        typeof(BusinessRuleCoverageTests).Assembly.GetTypes()
+            .Where(type => type.IsVisible && !type.IsAbstract)
+            .SelectMany(type => type.GetMethods(BindingFlags.Public | BindingFlags.Instance |
+                                                BindingFlags.Static | BindingFlags.DeclaredOnly))
+            .Where(method => method.IsDefined(typeof(FactAttribute)));
+
+    private static string[] Priorities(MethodInfo test) =>
+        Traits(test.DeclaringType!, "Priority").Concat(Traits(test, "Priority")).ToArray();
+
+    private static IEnumerable<string> Traits(MemberInfo member, string key) =>
+        member.CustomAttributes
+            .Where(a => a.AttributeType == typeof(TraitAttribute) && (string?)a.ConstructorArguments[0].Value == key)
+            .Select(a => (string)a.ConstructorArguments[1].Value!);
+}

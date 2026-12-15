@@ -12,10 +12,12 @@ using MovieAPI.Core.DTOs.Reports;
 using MovieAPI.Core.Pagination;
 using MovieAPI.Presentation.Controllers;
 using MovieAPI.Services;
+using MovieAPI.Tests.TestDoubles;
 using Xunit;
 
-namespace MovieAPI.Tests;
+namespace MovieAPI.Tests.Endpoints;
 
+[Trait("Priority", "High")]
 public class ReportEndpointTests
 {
     [Theory]
@@ -97,7 +99,8 @@ public class ReportEndpointTests
         builder.Logging.ClearProviders();
         builder.WebHost.UseTestServer();
         builder.Services.AddScoped<IServiceManager>(_ => ServiceManager.Create(work));
-        builder.Services.AddControllers().AddApplicationPart(typeof(ReportsV2Controller).Assembly);
+        builder.Services.AddControllers(options => options.Filters.Add(new ResponseContractFilter()))
+            .AddApplicationPart(typeof(ReportsV2Controller).Assembly);
         builder.Services.AddApiVersioning(options =>
         {
             options.DefaultApiVersion = new Asp.Versioning.ApiVersion(2, 0);

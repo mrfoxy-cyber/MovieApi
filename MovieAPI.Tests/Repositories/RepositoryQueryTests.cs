@@ -9,11 +9,12 @@ using MovieAPI.Data;
 using MovieAPI.Data.Repositories;
 using Xunit;
 
-namespace MovieAPI.Tests;
+namespace MovieAPI.Tests.Repositories;
 
 public class RepositoryQueryTests
 {
     [Theory]
+    [Trait("Priority", "Normal")]
     [InlineData("movie-filters")]
     [InlineData("movie-cast")]
     [InlineData("movie-details")]
@@ -85,6 +86,7 @@ public class RepositoryQueryTests
     }
 
     [Fact]
+    [Trait("Priority", "Critical")]
     public void ActorCreationStagesBothTablesAndIgnoresClientId()
     {
         var options = new DbContextOptionsBuilder<MovieContext>()
@@ -113,6 +115,7 @@ public class RepositoryQueryTests
     }
 
     [Fact]
+    [Trait("Priority", "Critical")]
     public async Task RepositoryCreationResultsUseGeneratedIdsAndPreserveReviewerIdentity()
     {
         var options = new DbContextOptionsBuilder<MovieContext>()

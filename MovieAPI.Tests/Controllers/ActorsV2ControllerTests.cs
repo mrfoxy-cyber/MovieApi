@@ -8,6 +8,7 @@ using Xunit;
 
 namespace MovieAPI.Tests.Controllers;
 
+[Trait("Priority", "Normal")]
 public class ActorsV2ControllerTests
 {
     [Fact]
@@ -68,6 +69,9 @@ public class ActorsV2ControllerTests
     }
 
     [Fact]
+    [Trait("TestType", "Controller unit")]
+    [Trait("BusinessRule", "BR-009")]
+    [Trait("TestCase", "BR-009-T02")]
     public async Task DeleteActorAssignedToMovieReturnsConflict()
     {
         var service = ControllerTestServices.Returns<IActorService, DeleteActorResult>(

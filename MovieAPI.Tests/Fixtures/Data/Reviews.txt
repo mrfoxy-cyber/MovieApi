@@ -1,0 +1,13 @@
+ReviewKey | Rating | Comment
+r01       | 5      | I stayed through the credits just to hear the music.
+r02       | 4      | The opening scene pulled me in right away.
+r03       | 3      | The cast was great, but some of the dialogue felt stiff.
+r04       | 2      | I kept checking the time during the second half.
+r05       | 5      | I went back the next day and brought a friend.
+r06       | 4      | Every shot looked like a photograph.
+r07       | 1      | The trailer gave away all the best bits.
+r08       | 3      | A slow start, but the ending won me over.
+r09       | 4      | I noticed so many little details on a second viewing.
+r10       | 5      | I didn't expect to get so emotional.
+r11       | 2      | I wish the supporting cast had more screen time.
+r12       | 4      | My friends and I argued about the ending all the way home.

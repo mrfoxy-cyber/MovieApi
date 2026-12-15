@@ -6,15 +6,28 @@
     </Task>
   </UsingTask>
 
+  <ItemGroup>
+    <RuleTestSource Include="../MovieAPI.Tests/**/*.cs"
+                    Exclude="../MovieAPI.Tests/bin/**;../MovieAPI.Tests/obj/**" />
+    <UpToDateCheckInput Include="@(RuleTestSource)" />
+    <UpToDateCheckInput Include="$(MSBuildThisFileDirectory)BusinessRules.xslt;$(MSBuildThisFileDirectory)GenerateBusinessRules.cs" />
+  </ItemGroup>
+
   <Target Name="BuildBusinessRuleDocs" AfterTargets="Build" Condition="'$(DesignTimeBuild)' != 'true'">
     <ItemGroup>
       <RuleSource Include="../MovieAPI*/**/*.cs;../**/*.sql"
                   Exclude="../**/bin/**;../**/obj/**;../MovieAPI.Tests/**;../tmp/**" />
     </ItemGroup>
     <GenerateBusinessRules Definitions="$(TargetDir)MovieAPI.Core.xml"
+                           TestSources="@(RuleTestSource)"
+                           CatalogueFile="$(IntermediateOutputPath)BusinessRules.xml"
                            Sources="@(RuleSource)" OutputFile="$(TargetDir)BusinessRules.md" />
+    <XslTransformation XmlInputPaths="$(IntermediateOutputPath)BusinessRules.xml"
+                       XslInputPath="$(MSBuildThisFileDirectory)BusinessRules.xslt"
+                       OutputPaths="$(TargetDir)BusinessRules.html" />
     <ItemGroup>
       <FileWrites Include="$(TargetDir)BusinessRules.md" />
+      <FileWrites Include="$(IntermediateOutputPath)BusinessRules.xml;$(TargetDir)BusinessRules.html" />
     </ItemGroup>
   </Target>
 </Project>

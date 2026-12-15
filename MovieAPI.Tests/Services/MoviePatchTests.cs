@@ -3,10 +3,12 @@ using MovieAPI.Core.DomainContracts;
 using MovieAPI.Core.DTOs;
 using MovieAPI.Core.ServiceResults;
 using MovieAPI.Services;
+using MovieAPI.Tests.TestDoubles;
 using Xunit;
 
-namespace MovieAPI.Tests;
+namespace MovieAPI.Tests.Services;
 
+[Trait("Priority", "Critical")]
 public class MoviePatchTests
 {
     [Theory]
