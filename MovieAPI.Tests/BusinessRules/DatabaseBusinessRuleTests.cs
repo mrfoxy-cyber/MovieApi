@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
 using MovieAPI.Core.Models;
 using MovieAPI.Data;
@@ -15,7 +16,20 @@ public class DatabaseBusinessRuleTests
     {
         var options = new DbContextOptionsBuilder<MovieContext>().UseSqlServer().Options;
         using var context = new MovieContext(options);
-        return context.Model;
+        // EF keeps check constraints in the design-time model.
+        return context.GetService<IDesignTimeModel>().Model;
+    }
+
+    [Fact]
+    [Trait("BusinessRule", "BR-001")]
+    [Trait("TestCase", "BR-001-T04")]
+    public void MovieTitlesHaveAUniqueIndexAcrossAllMovies()
+    {
+        var movies = GetModel().FindEntityType(typeof(MovieMetadata))!;
+        var index = Assert.Single(movies.GetIndexes(), i => i.GetDatabaseName() == "IX_MovieMetadata_Title");
+        Assert.True(index.IsUnique);
+        Assert.Null(index.GetFilter());
+        Assert.Equal(nameof(MovieMetadata.Title), Assert.Single(index.Properties).Name);
     }
 
     [Fact]
@@ -48,6 +62,15 @@ public class DatabaseBusinessRuleTests
         var details = GetModel().FindEntityType(typeof(MovieDetails))!;
         Assert.Contains(details.GetIndexes(), index =>
             index.IsUnique && index.Properties.Count == 1 && index.Properties[0].Name == column);
+    }
+
+    [Fact]
+    [Trait("BusinessRule", "BR-008")]
+    [Trait("TestCase", "BR-008-T03")]
+    public void BudgetHasANonNegativeAmountConstraint()
+    {
+        var budget = GetModel().FindEntityType(typeof(Budget))!;
+        Assert.Contains(budget.GetCheckConstraints(), check => check.Name == "CK_Budget_Amount_NonNegative");
     }
 
     [Fact]

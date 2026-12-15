@@ -1,6 +1,4 @@
-﻿using System;
-using System.Collections.Generic;
-using System.Text;
+﻿using MovieAPI.Core.Models;
 
 namespace MovieAPI.Core.DomainContracts
 {
@@ -14,6 +12,7 @@ namespace MovieAPI.Core.DomainContracts
         IGenreRepository Genres { get; }
         IPersonRepository Persons { get; }
         IReportRepository Reports { get; }
+        Task<BusinessRuleSettings> GetBusinessRuleSettingsAsync();
         bool HasPendingChanges();
         Task<int> SaveChangesAsync();
 

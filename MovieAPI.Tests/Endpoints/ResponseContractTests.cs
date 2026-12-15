@@ -52,6 +52,8 @@ public class ResponseContractTests
             {
                 nameof(IGenreRepository.GetGenreAsync) => Task.FromResult<GenreDTO?>(
                     (int)args![0]! == 7 ? new GenreDTO { Id = 7, Name = "Drama" } : null),
+                nameof(IGenreRepository.GetMovieStatsByCurrencyAsync) =>
+                    Task.FromResult(new List<GenreMovieStats> { new(11, null, null) }),
                 nameof(IGenreRepository.StageUpdateAsync) => Task.FromResult<GenreDTO?>(
                     new GenreDTO { Id = 7, Name = ((GenreWriteDTO)args![1]!).Name }),
                 _ => throw new InvalidOperationException(method)
@@ -79,7 +81,10 @@ public class ResponseContractTests
         Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
         Assert.Equal(HttpStatusCode.UnsupportedMediaType, unsupported.StatusCode);
 
-        foreach (var response in new[] { invalid, missing, unsupported })
+        using var conflict = await client.PutAsJsonAsync("/api/v2/genres/7", new { name = "Documentary" });
+        Assert.Equal(HttpStatusCode.Conflict, conflict.StatusCode);
+
+        foreach (var response in new[] { invalid, missing, unsupported, conflict })
         {
             Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
             var body = await response.Content.ReadFromJsonAsync<JsonElement>();
@@ -88,7 +93,7 @@ public class ResponseContractTests
             Assert.Equal(hasErrors ? typeof(ValidationProblemDetails) : typeof(ProblemDetails), advertised[response.StatusCode]);
             if (response == invalid) Assert.True(errors.TryGetProperty("Name", out _));
         }
-        Assert.Equal(4, advertised.Count);
+        Assert.Equal(5, advertised.Count);
         Assert.Equal(1, work.SaveCalls);
     }
 }

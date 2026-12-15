@@ -41,19 +41,30 @@ public class ServiceInterceptor<TService> : DispatchProxy where TService : class
             .Invoke(this, BindingFlags.DoNotWrapExceptions, null, [method, args], null);
     }
 
-    private Task<TResult> RunInTransactionAsync<TResult>(MethodInfo method, object?[]? args)
+    private async Task<TResult> RunInTransactionAsync<TResult>(MethodInfo method, object?[]? args)
     {
-        return unitOfWork.ExecuteInTransactionAsync(async () =>
+        IServiceResult? outcome = null;
+        try
         {
-            var operation = (Task<TResult>)method.Invoke(service, BindingFlags.DoNotWrapExceptions, null, args, null)!;
-            var result = await operation;
-            if (!ShouldSave(result)) return result;
+            return await unitOfWork.ExecuteInTransactionAsync(async () =>
+            {
+                outcome = null;
+                var operation = (Task<TResult>)method.Invoke(service, BindingFlags.DoNotWrapExceptions, null, args, null)!;
+                var result = await operation;
+                if (!ShouldSave(result)) return result;
 
-            var savedEntries = unitOfWork.HasPendingChanges() ? await unitOfWork.SaveChangesAsync() : 0;
-            if (result is IServiceResult outcome)
-                await outcome.CompleteAfterSaveAsync(savedEntries);
-            return result;
-        });
+                outcome = result as IServiceResult;
+                var savedEntries = unitOfWork.HasPendingChanges() ? await unitOfWork.SaveChangesAsync() : 0;
+                if (outcome is not null)
+                    await outcome.CompleteAfterSaveAsync(savedEntries);
+                return result;
+            });
+        }
+        catch (BusinessRuleConflictException ex) when (outcome is not null)
+        {
+            // The unit of work has rolled back before the controller receives a conflict.
+            return (TResult)outcome.AsConflict(ex.Message, ex.Field);
+        }
     }
 
     private static bool ShouldSave<TResult>(TResult result) => result switch

@@ -87,7 +87,7 @@ public class MovieRuleIntegrationTests : DatabaseFixture
 
         var eleventh = await actors.AddActorToMovieAsync(documentary.Id, candidates[1]);
         Assert.Equal(ServiceError.Conflict, eleventh.Error);
-        Assert.Equal(ErrorMessages.GenreActorLimitReached("Documentary"), eleventh.Message);
+        Assert.Equal(ErrorMessages.GenreActorLimitReached("Documentary", 10), eleventh.Message);
         var saved = await ReadMovieAsync(documentary.Id);
         Assert.Equal(original.Append(candidates[0]).Order(), saved.Actors.Select(actor => actor.Id).Order());
     }
@@ -109,7 +109,7 @@ public class MovieRuleIntegrationTests : DatabaseFixture
         var result = await movies.PatchMovieAsync(drama.Id, patch);
 
         Assert.Equal(ServiceError.Validation, result.Error);
-        Assert.Equal(ErrorMessages.DocumentaryActorLimitReached, result.Message);
+        Assert.Equal(ErrorMessages.DocumentaryActorLimitReached(10), result.Message);
         var saved = await ReadMovieAsync(drama.Id);
         Assert.Equal(drama.GenreId, saved.GenreId);
         Assert.Equal(11, saved.Actors.Count);
@@ -134,7 +134,7 @@ public class MovieRuleIntegrationTests : DatabaseFixture
 
         var overLimit = await SetBudgetAsync(movies, movie.Id, 1_000_000.0001m);
         Assert.Equal(ServiceError.Validation, overLimit.Error);
-        Assert.Equal(ErrorMessages.DocumentaryBudgetLimitExceeded(currency), overLimit.Message);
+        Assert.Equal(ErrorMessages.DocumentaryBudgetLimitExceeded(currency, 1_000_000m), overLimit.Message);
         var saved = await ReadMovieAsync(movie.Id);
         Assert.Equal(currency, saved.Currency);
         Assert.Equal(1_000_000m, saved.BudgetAmount);

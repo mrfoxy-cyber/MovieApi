@@ -39,6 +39,9 @@ public class BusinessRuleCoverageTests
             var rationale = Assert.Single(rule.Elements("enforcementRationale"));
             Assert.False(string.IsNullOrWhiteSpace(rationale.Value),
                 $"{rule.Attribute("id")?.Value} needs an enforcement rationale.");
+            var scope = Assert.Single(rule.Elements("enforcementScope"));
+            Assert.False(string.IsNullOrWhiteSpace(scope.Value),
+                $"{rule.Attribute("id")?.Value} needs an enforcement scope.");
         }
     }
 

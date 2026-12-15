@@ -21,6 +21,17 @@ public class GenreRepository(MovieContext context) : IGenreRepository
         context.Genre.AsNoTracking().Select(Projection).OrderBy(genre => genre.Id)
             .ToPagedResultAsync(paging);
 
+    // A rename affects every movie in the genre. Return the extremes per currency,
+    // including movies without a budget, so the service can check both limits.
+    public Task<List<GenreMovieStats>> GetMovieStatsByCurrencyAsync(int genreId) =>
+        context.MovieMetadata.Where(movie => movie.GenreId == genreId)
+            .GroupBy(movie => movie.Details == null ? null : movie.Details.Budget.Currency.Name)
+            .Select(group => new GenreMovieStats(
+                group.Max(movie => movie.Actors.Count),
+                group.Max(movie => movie.Details == null ? (decimal?)null : movie.Details.Budget.Amount),
+                group.Key))
+            .ToListAsync();
+
     public Task<GenreDTO?> GetGenreAsync(int genreId) =>
         context.Genre.AsNoTracking().Where(genre => genre.Id == genreId)
             .Select(Projection).FirstOrDefaultAsync();

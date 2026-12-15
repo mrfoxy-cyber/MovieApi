@@ -15,12 +15,42 @@ public class MovieContext(DbContextOptions<MovieContext> options) : DbContext(op
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
+        modelBuilder.Entity<BusinessRuleSettings>(settings =>
+        {
+            settings.Property(s => s.Id).ValueGeneratedNever();
+            settings.Property(s => s.MinMovieBudget).HasColumnType("decimal(18,4)");
+            settings.Property(s => s.MaxDocumentaryBudget).HasColumnType("decimal(18,4)");
+            settings.ToTable("BusinessRuleSettings", table =>
+            {
+                table.UseSqlOutputClause(false);
+                table.HasCheckConstraint("CK_BusinessRuleSettings_SingleRow", "[Id] = 1");
+                table.HasCheckConstraint("CK_BusinessRuleSettings_Counts",
+                    "[MaxReviewsPerMovie] > 0 AND [MaxActorsPerDocumentary] > 0");
+                table.HasCheckConstraint("CK_BusinessRuleSettings_Budgets",
+                    "[MinMovieBudget] >= 0 AND [MaxDocumentaryBudget] >= [MinMovieBudget]");
+            });
+        });
+
         modelBuilder.Entity<MovieAPI.Core.DTOs.ActorDTO>(view =>
         {
             view.HasNoKey();
             view.ToView("vw_Actor", "dbo");
         });
         modelBuilder.Entity<MovieMetadata>().ToTable("MovieMetadata");
+        // BR-001 start
+        // BR-001 notes: The index uses the same case-insensitive comparison as the title lookup.
+        modelBuilder.Entity<MovieMetadata>(movie =>
+        {
+            movie.Property(m => m.Title).HasMaxLength(MovieAPI.Core.Models.MovieMetadata.MaxTitleLength)
+                .UseCollation("SQL_Latin1_General_CP1_CI_AS");
+            movie.HasIndex(m => m.Title).IsUnique();
+            // Direct SQL must supply the trimmed form that TextCleanup produces for API requests.
+            var whitespace = string.Join("+", Enumerable.Range(0, char.MaxValue + 1)
+                .Where(code => char.IsWhiteSpace((char)code)).Select(code => $"NCHAR({code})"));
+            movie.ToTable(table => table.HasCheckConstraint("CK_MovieMetadata_Title_Trimmed",
+                $"DATALENGTH([Title]) = DATALENGTH(TRIM({whitespace} FROM [Title]))"));
+        });
+        // BR-001 finish
         modelBuilder.Entity<MovieMetadata>().Property(movie => movie.Country).HasMaxLength(100);
         modelBuilder.Entity<MovieMetadata>()
             .HasMany(movie => movie.Reviews)
@@ -52,6 +82,11 @@ public class MovieContext(DbContextOptions<MovieContext> options) : DbContext(op
             .Property(budget => budget.Amount)
             .HasColumnType("decimal(18,4)");
 
+        // BR-008 start
+        modelBuilder.Entity<Budget>().ToTable(table =>
+            table.HasCheckConstraint("CK_Budget_Amount_NonNegative", "[Amount] >= 0"));
+        // BR-008 finish
+
         modelBuilder.Entity<Actor>()
             .HasOne(actor => actor.Person)
             .WithMany()
@@ -59,6 +94,7 @@ public class MovieContext(DbContextOptions<MovieContext> options) : DbContext(op
             .IsRequired();
 
         // SQL Server disallows a bare OUTPUT clause on tables with enabled triggers.
+        modelBuilder.Entity<Budget>().ToTable(table => table.UseSqlOutputClause(false));
         modelBuilder.Entity<Review>().ToTable(table => table.UseSqlOutputClause(false));
         modelBuilder.Entity<Review>()
             .HasOne(review => review.Reviewer)

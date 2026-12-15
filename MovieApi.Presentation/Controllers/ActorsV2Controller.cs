@@ -124,7 +124,7 @@ namespace MovieAPI.Presentation.Controllers
         /// <param name="actorId">The actor ID.</param>
         /// <response code="204">The actor was added to the cast. No response body.</response>
         /// <response code="404">The movie or actor does not exist.</response>
-        /// <response code="409">The actor is already in the cast or the documentary already has 10 actors.</response>
+        /// <response code="409">The actor is already in the cast or the documentary has reached its configured cast limit.</response>
         [HttpPost("/api/v{version:apiVersion}/movies/{movieId:int}/actors/{actorId:int}")]
         [ProducesResponseType(StatusCodes.Status204NoContent)]
         [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]

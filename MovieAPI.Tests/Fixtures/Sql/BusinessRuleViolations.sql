@@ -1,4 +1,8 @@
 -- Each result describes a violation in the final, committed test database.
+SELECT 'Business rule settings are missing' AS [Value]
+WHERE NOT EXISTS (SELECT 1 FROM dbo.BusinessRuleSettings WHERE Id = 1)
+
+UNION ALL
 SELECT CONCAT('BR-001 duplicate movie title ', Title) AS [Value]
 FROM dbo.MovieMetadata
 GROUP BY Title
@@ -14,7 +18,7 @@ UNION ALL
 SELECT CONCAT('BR-003 movie ', MovieId, ' has ', COUNT_BIG(*), ' reviews')
 FROM dbo.Review
 GROUP BY MovieId
-HAVING COUNT_BIG(*) > 10
+HAVING COUNT_BIG(*) > (SELECT MaxReviewsPerMovie FROM dbo.BusinessRuleSettings)
 
 UNION ALL
 SELECT CONCAT('BR-004 multiple details records for movie ', MovieId)
@@ -29,7 +33,7 @@ JOIN dbo.Genre g ON g.Id = m.GenreId
 JOIN dbo.MovieActor a ON a.MovieId = m.Id
 WHERE UPPER(g.Name) = 'DOCUMENTARY'
 GROUP BY m.Id
-HAVING COUNT_BIG(*) > 10
+HAVING COUNT_BIG(*) > (SELECT MaxActorsPerDocumentary FROM dbo.BusinessRuleSettings)
 
 UNION ALL
 SELECT CONCAT('BR-006 documentary ', m.Id, ' exceeds the budget limit in ', c.Name)
@@ -39,7 +43,7 @@ JOIN dbo.MovieDetails d ON d.MovieId = m.Id
 JOIN dbo.Budget b ON b.Id = d.BudgetId
 JOIN dbo.Currencies c ON c.Id = b.CurrencyId
 WHERE UPPER(g.Name) = 'DOCUMENTARY' AND UPPER(c.Name) IN ('SEK', 'USD', 'EUR')
-  AND b.Amount > 1000000
+  AND b.Amount > (SELECT MaxDocumentaryBudget FROM dbo.BusinessRuleSettings)
 
 UNION ALL
 SELECT CONCAT('BR-007 multiple details records share budget ', BudgetId)
@@ -48,9 +52,9 @@ GROUP BY BudgetId
 HAVING COUNT_BIG(*) > 1
 
 UNION ALL
-SELECT CONCAT('BR-008 negative budget ', Id)
+SELECT CONCAT('BR-008 below minimum budget ', Id)
 FROM dbo.Budget
-WHERE Amount < 0
+WHERE Amount < 0 OR Amount < (SELECT MinMovieBudget FROM dbo.BusinessRuleSettings)
 
 -- A cascading delete can erase both sides. Check the actual delete protections.
 UNION ALL

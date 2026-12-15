@@ -85,7 +85,43 @@ namespace MovieAPI.Data.Migrations
 
                     b.HasIndex("CurrencyId");
 
-                    b.ToTable("Budget");
+                    b.ToTable("Budget", t =>
+                        {
+                            t.HasCheckConstraint("CK_Budget_Amount_NonNegative", "[Amount] >= 0");
+                        });
+
+                    b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
+                });
+
+            modelBuilder.Entity("MovieAPI.Core.Models.BusinessRuleSettings", b =>
+                {
+                    b.Property<int>("Id")
+                        .HasColumnType("int");
+
+                    b.Property<int>("MaxActorsPerDocumentary")
+                        .HasColumnType("int");
+
+                    b.Property<decimal>("MaxDocumentaryBudget")
+                        .HasColumnType("decimal(18,4)");
+
+                    b.Property<int>("MaxReviewsPerMovie")
+                        .HasColumnType("int");
+
+                    b.Property<decimal>("MinMovieBudget")
+                        .HasColumnType("decimal(18,4)");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("BusinessRuleSettings", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_BusinessRuleSettings_Budgets", "[MinMovieBudget] >= 0 AND [MaxDocumentaryBudget] >= [MinMovieBudget]");
+
+                            t.HasCheckConstraint("CK_BusinessRuleSettings_Counts", "[MaxReviewsPerMovie] > 0 AND [MaxActorsPerDocumentary] > 0");
+
+                            t.HasCheckConstraint("CK_BusinessRuleSettings_SingleRow", "[Id] = 1");
+                        });
+
+                    b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
                 });
 
             modelBuilder.Entity("MovieAPI.Core.Models.Currencies", b =>
@@ -193,7 +229,9 @@ namespace MovieAPI.Data.Migrations
 
                     b.Property<string>("Title")
                         .IsRequired()
-                        .HasColumnType("nvarchar(max)");
+                        .HasMaxLength(450)
+                        .HasColumnType("nvarchar(450)")
+                        .UseCollation("SQL_Latin1_General_CP1_CI_AS");
 
                     b.Property<int>("Year")
                         .HasColumnType("int");
@@ -202,7 +240,13 @@ namespace MovieAPI.Data.Migrations
 
                     b.HasIndex("GenreId");
 
-                    b.ToTable("MovieMetadata", (string)null);
+                    b.HasIndex("Title")
+                        .IsUnique();
+
+                    b.ToTable("MovieMetadata", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_MovieMetadata_Title_Trimmed", "DATALENGTH([Title]) = DATALENGTH(TRIM(NCHAR(9)+NCHAR(10)+NCHAR(11)+NCHAR(12)+NCHAR(13)+NCHAR(32)+NCHAR(133)+NCHAR(160)+NCHAR(5760)+NCHAR(8192)+NCHAR(8193)+NCHAR(8194)+NCHAR(8195)+NCHAR(8196)+NCHAR(8197)+NCHAR(8198)+NCHAR(8199)+NCHAR(8200)+NCHAR(8201)+NCHAR(8202)+NCHAR(8232)+NCHAR(8233)+NCHAR(8239)+NCHAR(8287)+NCHAR(12288) FROM [Title]))");
+                        });
                 });
 
             modelBuilder.Entity("MovieAPI.Core.Models.Person", b =>

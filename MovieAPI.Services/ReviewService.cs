@@ -32,11 +32,10 @@ internal sealed class ReviewService(IUnitOfwork unitOfWork) : IReviewService
             return ServiceResult<ReviewDTO>.Failure(ServiceError.NotFound, ErrorMessages.MovieNotFound);
 
         // BR-003 start
-        // BR-003 notes: Count all reviews, not just the items on the current page.
-        var reviews = await unitOfWork.Reviews.GetReviewsAsync(new PagingParameters(), movieId);
-        if (reviews.TotalItems >= 10)
+        var settings = await unitOfWork.GetBusinessRuleSettingsAsync();
+        if (await unitOfWork.Reviews.CountForInsertAsync(movieId) >= settings.MaxReviewsPerMovie)
             return ServiceResult<ReviewDTO>.Failure(ServiceError.Conflict,
-                ErrorMessages.MovieReviewLimitReached);
+                ErrorMessages.MovieReviewLimitReached(settings.MaxReviewsPerMovie));
         // BR-003 finish
 
         var reviewer = await unitOfWork.Persons.GetPersonAsync(request.ReviewerId);

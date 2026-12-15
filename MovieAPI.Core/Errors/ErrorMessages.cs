@@ -13,6 +13,8 @@ public static class ErrorMessages
     public const string CurrencyNotFound = "The currency does not exist.";
 
     public const string MovieTitleRequired = "Please enter a movie title.";
+    public const string MovieTitleTooLong = "The movie title cannot exceed {1} characters.";
+    public const string MovieTitleInUse = "Another movie already has this title.";
     public const string GenreNameRequired = "A genre name is required.";
     public const string GenreNameOrIdRequired = "Provide a genre name or a genre ID.";
     public const string MovieCreationYearOutOfRange = "Year must be between 1 and 3000.";
@@ -28,9 +30,7 @@ public static class ErrorMessages
     public const string PatchMustReplaceField = "Use replace with an individual field.";
 
     public const string ActorAlreadyAssigned = "The actor is already assigned to this movie.";
-    public const string MovieReviewLimitReached = "This movie already has the maximum of 10 reviews.";
     public const string GenreInUse = "The genre is used by one or more movies and cannot be deleted.";
-    public const string DocumentaryActorLimitReached = "A Documentary movie can have at most 10 actors.";
 
     public const string ResourceNotFoundTitle = "Resource not found";
     public const string ConflictTitle = "Request conflicts with existing data";
@@ -56,11 +56,20 @@ public static class ErrorMessages
     public static string DuplicateMovieTitle(string title) =>
         $"A movie with the title '{title}' already exists.";
 
-    public static string GenreActorLimitReached(string? genre) =>
-        $"A movie in the '{genre}' genre can have at most 10 actors.";
+    public static string MovieReviewLimitReached(int limit) =>
+        $"This movie already has the maximum of {limit} reviews.";
 
-    public static string DocumentaryBudgetLimitExceeded(string currency) =>
-        $"A Documentary budget cannot exceed 1000000 {currency}.";
+    public static string GenreActorLimitReached(string? genre, int limit) =>
+        $"A movie in the '{genre}' genre can have at most {limit} actors.";
+
+    public static string DocumentaryActorLimitReached(int limit) =>
+        $"A Documentary movie can have at most {limit} actors.";
+
+    public static string DocumentaryBudgetLimitExceeded(string currency, decimal limit) =>
+        FormattableString.Invariant($"A Documentary budget cannot exceed {limit:0.####} {currency}.");
+
+    public static string BudgetBelowMinimum(decimal minimum) =>
+        FormattableString.Invariant($"Budget amount must be at least {minimum:0.####}.");
 
     public static string ActorHasMovies(int id) =>
         $"Actor {id} is assigned to one or more movies. Remove its movie associations before deleting it.";

@@ -8,6 +8,10 @@ namespace MovieAPI.Tests.Fixtures;
 // xUnit creates a new test instance (and therefore a new database) for each test.
 public abstract class DatabaseFixture : IAsyncLifetime
 {
+    // One slot per test database, including migrations and cleanup. Connections within a test share it.
+    private static readonly SemaphoreSlim DatabaseSlots = new(initialCount: 2, maxCount: 2);
+    private bool ownsDatabaseSlot;
+
     private readonly DbContextOptions<MovieContext> options = new DbContextOptionsBuilder<MovieContext>()
         .UseSqlServer($@"Server=(localdb)\MSSQLLocalDB;Database=MovieApiTest_{Guid.NewGuid():N};Integrated Security=true;TrustServerCertificate=true;Pooling=false")
         .Options;
@@ -27,7 +31,21 @@ public abstract class DatabaseFixture : IAsyncLifetime
         Db = CreateContext();
     }
 
-    public Task InitializeAsync() => Db.Database.MigrateAsync();
+    public async Task InitializeAsync()
+    {
+        await DatabaseSlots.WaitAsync();
+        ownsDatabaseSlot = true;
+        try
+        {
+            await Db.Database.MigrateAsync();
+        }
+        catch (Exception migrationError)
+        {
+            // A failed initialization may leave a partially created database.
+            await CleanupAsync(migrationError);
+            throw;
+        }
+    }
 
     private async Task SaveFixtureAsync()
     {
@@ -92,20 +110,42 @@ public abstract class DatabaseFixture : IAsyncLifetime
 
     public async Task DisposeAsync()
     {
+        if (!ownsDatabaseSlot) return;
+
         try
         {
-            if (!checkBusinessRules && fixtureData is null) return;
             await using var readDb = CreateContext();
             if (checkBusinessRules)
                 await BusinessRuleChecks.VerifyAsync(readDb);
             if (fixtureData is not null)
                 await fixtureData.VerifyAsync(readDb);
         }
-        finally
+        catch (Exception verificationError)
+        {
+            await CleanupAsync(verificationError);
+            throw;
+        }
+
+        await CleanupAsync();
+    }
+
+    private async Task CleanupAsync(Exception? earlierError = null)
+    {
+        try
         {
             await Db.DisposeAsync();
             await using var cleanup = CreateContext();
             await cleanup.Database.EnsureDeletedAsync();
+        }
+        catch (Exception cleanupError) when (earlierError is not null)
+        {
+            // A cleanup error must not hide the original SQL or assertion failure.
+            throw new AggregateException(earlierError, cleanupError);
+        }
+        finally
+        {
+            ownsDatabaseSlot = false;
+            DatabaseSlots.Release();
         }
     }
 }

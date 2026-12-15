@@ -5,6 +5,7 @@ namespace MovieAPI.Core.DomainContracts;
 
 public interface IReviewRepository
 {
+    Task<long> CountForInsertAsync(int movieId);
     Task<ReviewDTO?> GetReviewAsync(int reviewId);
     Task<PagedResult<ReviewDTO>> GetReviewsAsync(PagingParameters paging, int? movieId = null);
 

@@ -22,6 +22,13 @@ public class ReviewRepository(MovieContext context) : IReviewRepository
     };
     private static readonly Func<Review, ReviewDTO> ToDto = Projection.Compile();
 
+    // Take update locks before counting so two API writers don't both read the last free place.
+    public Task<long> CountForInsertAsync(int movieId) =>
+        context.Database.SqlQuery<long>($"""
+            SELECT COUNT_BIG(*) AS [Value] FROM dbo.Review WITH (UPDLOCK, HOLDLOCK)
+            WHERE MovieId = {movieId}
+            """).SingleAsync();
+
     public Task<ReviewDTO?> GetReviewAsync(int reviewId) =>
         context.Review.AsNoTracking().Where(review => review.Id == reviewId)
             .Select(Projection).SingleOrDefaultAsync();

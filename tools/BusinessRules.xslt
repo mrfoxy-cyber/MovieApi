@@ -112,6 +112,7 @@
           <xsl:value-of select="enforcementRationale" />
           <div class="source">Enforced by <xsl:value-of select="@enforcedBy" /> · <xsl:value-of select="@source" /></div>
         </dd>
+        <dt>Enforcement scope</dt><dd><xsl:value-of select="enforcementScope" /></dd>
         <dt>Test strategy</dt><dd><xsl:value-of select="strategy" /></dd>
       </dl>
       <h3>Required test scenarios</h3>

@@ -120,7 +120,7 @@ public class MoviesV2Controller(IServiceManager services) : ServiceControllerBas
     }
 
     /// <summary>Replaces a movie’s editable fields.</summary>
-    /// <remarks>Actors and reviews are preserved. Documentaries allow up to 10 actors and a budget of up to 1,000,000 in SEK, USD or EUR.</remarks>
+    /// <remarks>Actors and reviews are preserved. Configured cast and budget limits apply to documentaries. The minimum budget applies to every genre.</remarks>
     /// <param name="id">The movie ID.</param>
     /// <param name="request">The replacement movie fields. Omitting all four detail fields removes the existing details.</param>
     /// <response code="204">The movie was updated. No response body.</response>

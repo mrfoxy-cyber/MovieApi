@@ -1,6 +1,7 @@
 using MovieAPI.Contracts.Services;
 using MovieAPI.Core.DomainContracts;
 using MovieAPI.Core.DTOs;
+using MovieAPI.Core.Models;
 using MovieAPI.Core.Pagination;
 using MovieAPI.Core.ServiceResults;
 
@@ -35,6 +36,27 @@ internal sealed class GenreService(IUnitOfwork unitOfWork) : IGenreService
         if (string.IsNullOrWhiteSpace(request.Name))
             return ServiceResult<GenreDTO>.Failure(ServiceError.Validation,
                 ErrorMessages.GenreNameRequired, nameof(request.Name));
+
+        if (BusinessRuleSettings.IsDocumentary(request.Name))
+        {
+            var settings = await unitOfWork.GetBusinessRuleSettingsAsync();
+            var stats = await unitOfWork.Genres.GetMovieStatsByCurrencyAsync(id);
+            // BR-005 start
+            if (stats.Any(group => group.LargestCast > settings.MaxActorsPerDocumentary))
+                return ServiceResult<GenreDTO>.Failure(ServiceError.Conflict,
+                    ErrorMessages.DocumentaryActorLimitReached(settings.MaxActorsPerDocumentary));
+            // BR-005 finish
+
+            // BR-006 start
+            foreach (var group in stats)
+            {
+                if (group.Currency is { } currency && settings.GetBudgetLimit(request.Name, currency) is decimal limit
+                    && group.LargestBudget > limit)
+                    return ServiceResult<GenreDTO>.Failure(ServiceError.Conflict,
+                        ErrorMessages.DocumentaryBudgetLimitExceeded(currency, limit));
+            }
+            // BR-006 finish
+        }
 
         var updated = await unitOfWork.Genres.StageUpdateAsync(id, request);
         return updated is null

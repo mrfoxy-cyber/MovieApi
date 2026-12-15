@@ -1,4 +1,5 @@
 using MovieAPI.Core.DomainContracts;
+using MovieAPI.Core.Models;
 
 namespace MovieAPI.Tests.TestDoubles;
 
@@ -10,6 +11,12 @@ public sealed class TestUnitOfWork : IUnitOfwork
     public IGenreRepository Genres { get; set; } = RepositoryStub.Unexpected<IGenreRepository>();
     public IPersonRepository Persons { get; set; } = RepositoryStub.Unexpected<IPersonRepository>();
     public IReportRepository Reports { get; set; } = RepositoryStub.Unexpected<IReportRepository>();
+    public Task<BusinessRuleSettings> GetBusinessRuleSettingsAsync() => Task.FromResult(new BusinessRuleSettings
+    {
+        Id = 1, MaxReviewsPerMovie = 10, MaxActorsPerDocumentary = 10,
+        MaxDocumentaryBudget = 1_000_000m, MinMovieBudget = 0m
+    });
+
     public int SaveCalls { get; private set; }
     public bool PendingChanges { get; set; }
     public bool HasPendingChanges() => PendingChanges;

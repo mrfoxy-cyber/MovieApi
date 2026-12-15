@@ -51,7 +51,7 @@ public class CriticalAssertsTests
     [InlineData("comment", "Unexpected reviews")]
     [InlineData("birth date", "Unexpected actors")]
     [InlineData("movie title", "MovieMetadata")]
-    [InlineData("duplicate title", "BR-001")]
+    [InlineData("documentary limits", "BR-005")]
     public async Task NameExceptionLeavesOtherChecksEnabled(string change, string message)
     {
         var failure = await RunAsync(new RenameFixture(), change);
@@ -67,18 +67,25 @@ public class CriticalAssertsTests
         Assert.Contains("BR-006", error.Message);
     }
 
-    // Drive the fixture lifecycle so we can inspect deliberate teardown failures.
-    private static async Task<Exception?> RunAsync(Probe fixture, string change)
+    // Capture only deliberate assertion failures. SQL errors must reach xUnit with their stack trace.
+    private static async Task<XunitException?> RunAsync(Probe fixture, string change)
     {
-        Exception? failure;
+        XunitException? failure = null;
+        await fixture.InitializeAsync();
         try
         {
-            await fixture.InitializeAsync();
             await fixture.ChangeAsync(change);
         }
         finally
         {
-            failure = await Record.ExceptionAsync(fixture.DisposeAsync);
+            try
+            {
+                await fixture.DisposeAsync();
+            }
+            catch (XunitException assertion)
+            {
+                failure = assertion;
+            }
         }
         Assert.False(await fixture.DatabaseExistsAsync());
         return failure;
@@ -115,10 +122,6 @@ public class CriticalAssertsTests
                     break;
                 case "movie title":
                     movie.Title += " Changed";
-                    break;
-                case "duplicate title":
-                    var other = await CreateMovieAsync();
-                    other.Title = movie.Title;
                     break;
                 case "documentary limits":
                     var documentary = await CreateMovieAsync(movieKey: "m02");

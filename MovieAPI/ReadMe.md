@@ -7,7 +7,7 @@ The guide uses the current project structure: migrations live in `MovieAPI.Data`
 ## Business rules
 
 Edit [BusinessRules.xml](../MovieAPI.Core/Documentation/BusinessRules.xml) for
-the original requirement, interpretation, enforcement rationale, strategy and test scenarios grouped by type.
+the original requirement, interpretation, enforcement rationale and scope, strategy and test scenarios grouped by type.
 Building the API produces a [browsable test plan](bin/Debug/net10.0/BusinessRules.html)
 and a [developer guide with code and test links](bin/Debug/net10.0/BusinessRules.md)
 beside the assembly. Release builds use the corresponding Release directory.
@@ -42,7 +42,8 @@ An omitted status means no decision has been recorded.
 1. Copy a `<businessRule>` entry in the XML file and give it a unique ID.
    List the layers in `enforcedBy` and the relevant methods or constraints in `source`.
    Include one `<enforcementRationale>` explaining why those layers enforce the rule.
-   Mention competing writes or ways to bypass the check where relevant. Keep assumptions
+   Use `<enforcementScope>` to describe which writes and databases the guarantee covers
+   and where it ends. Keep assumptions
    about future requirements in `<assumption>`.
    Group scenarios under `<requiredTests type="…">`. Give each scenario a stable ID
    using the rule ID and a suffix such as `-T01`. Keep existing IDs when reordering.
@@ -66,11 +67,10 @@ An omitted status means no decision has been recorded.
 
 ```csharp
 // BR-003 start
-// BR-003 notes: Count all reviews, not just the items on the current page.
-var reviews = await unitOfWork.Reviews.GetReviewsAsync(new PagingParameters(), movieId);
-if (reviews.TotalItems >= 10)
+var settings = await unitOfWork.GetBusinessRuleSettingsAsync();
+if (await unitOfWork.Reviews.CountForInsertAsync(movieId) >= settings.MaxReviewsPerMovie)
     return ServiceResult<ReviewDTO>.Failure(ServiceError.Conflict,
-        ErrorMessages.MovieReviewLimitReached);
+        ErrorMessages.MovieReviewLimitReached(settings.MaxReviewsPerMovie));
 // BR-003 finish
 ```
 
@@ -176,7 +176,7 @@ dotnet test MovieAPI.Tests --filter "Category=Integration&BusinessRule=BR-005"
 | [BR-001 title conflicts](../MovieAPI.Tests/BusinessRules/MovieTitleConflictIntegrationTests.cs) | Reject duplicate titles on POST, PUT and PATCH. `[VerifyFixtureData]` checks that all original movie data, including the cast and reviews, survives unchanged. |
 | [BR-001, BR-002, BR-005, BR-006, BR-008](../MovieAPI.Tests/BusinessRules/MovieRuleIntegrationTests.cs) | Check title changes, two actor aliases for one person in the same cast, documentary limits and budgets. The `CastLimits` dataset pairs an eleven-actor drama with a nine-actor documentary. |
 | [BR-003](../MovieAPI.Tests/BusinessRules/ReviewLimitIntegrationTests.cs) | Add reviews through the service and directly through SQL, including concurrent writes. |
-| [BR-002, BR-004, BR-007, BR-009, BR-010](../MovieAPI.Tests/BusinessRules/DatabaseConstraintIntegrationTests.cs) | Run [SQL writes](../MovieAPI.Tests/Fixtures/Sql/Constraints) that violate a key or index. Check the exact constraint and verify the original fixture data. |
+| [BR-001, BR-002, BR-004, BR-007, BR-008, BR-009, BR-010](../MovieAPI.Tests/BusinessRules/DatabaseConstraintIntegrationTests.cs) | Run [SQL writes](../MovieAPI.Tests/Fixtures/Sql/Constraints) that violate a key, index or check constraint. Check the exact constraint and verify the original fixture data. |
 
 ### Movie datasets
 
@@ -221,6 +221,11 @@ own budget.
 
 These two attributes work independently on classes that inherit `DatabaseFixture`.
 Each test gets its own database. The fixture runs enabled checks before deleting it.
+Up to two `DatabaseFixture` instances per test process can use LocalDB at once,
+from migration through deletion. Unit tests keep xUnit's normal parallelism.
+Multiple connections inside one test share the same slot, so the review concurrency
+test can still run two competing writes. The assertion tests capture only expected
+xUnit failures. Unexpected SQL errors reach the runner with their original stack traces.
 
 | Attribute | What it checks |
 | --- | --- |
@@ -276,13 +281,46 @@ for BR-009 and BR-010. A final check cannot prove which operations were attempte
 or rolled back. Keep the dedicated boundary and rejection tests. The `Priority`
 trait controls test filtering independently of both checks.
 
-### BR-003 and SQL Server
+### Changing business limits in SQL Server
 
-`ReviewService` returns HTTP 409 through the controller when a movie has 10 reviews.
-The `EnforceReviewLimitPerMovie` migration adds `dbo.TR_Review_LimitPerMovie`.
-Direct SQL inserts and updates that would exceed 10 reviews fail with SQL error
-51003. The whole statement rolls back. The migration stops if existing data already
-exceeds the limit and leaves the reviews intact.
+The `ConfigureBusinessRuleLimits` migration creates one row in `dbo.BusinessRuleSettings`.
+The API reads the settings in the transaction that checks the relevant rule. Changing it requires no rebuild or restart.
+
+| Rule | Column | Default | Enforcement |
+|---|---|---:|---|
+| BR-003 | MaxReviewsPerMovie | 10 | Service and SQL Server (51003) |
+| BR-005 | MaxActorsPerDocumentary | 10 | Service only |
+| BR-006 | MaxDocumentaryBudget | 1,000,000 | Service only |
+| BR-008 | MinMovieBudget | 0 | Service and SQL Server (51008) |
+
+For example, to raise the review limit and the minimum budget together, run
+
+```sql
+UPDATE dbo.BusinessRuleSettings
+SET MaxReviewsPerMovie = 15, MinMovieBudget = 500
+WHERE Id = 1;
+```
+
+Counts must be positive. The minimum must be nonnegative and cannot exceed
+the documentary maximum. Both budget settings accept four decimal places.
+The minimum covers every budget. The maximum applies to documentaries in
+SEK, USD and EUR without currency conversion. Movies can have no budget.
+
+SQL Server rejects the entire settings update if existing review counts or
+budget amounts would violate the new review limit or minimum budget.
+Triggers check these two rules on direct writes as well. Keep the single
+settings row and use UPDATE to change it.
+
+After the `EnforceDocumentaryLimitsInServicesOnly` migration, the service
+checks documentary limits when assigning actors, creating or updating movies,
+and renaming a genre to Documentary. A serializable transaction protects the
+checks against competing API writes. Direct SQL can exceed both documentary
+limits. Lowering either maximum leaves existing records unchanged, so check
+the affected movies before tightening those limits.
+
+The API returns HTTP 409 for a full cast, a full review list or a conflicting
+genre rename. Movie validation errors return HTTP 400.
+See [configured limit tests](../MovieAPI.Tests/BusinessRules/ConfiguredLimitIntegrationTests.cs).
 
 `DatabaseBusinessRuleTests` checks the EF Core model offline.
 `ReviewLimitIntegrationTests` uses SQL Server LocalDB on Windows. Each test creates

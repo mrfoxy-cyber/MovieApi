@@ -271,8 +271,8 @@ public class V2ControllerTests
         };
         work.Reviews = RepositoryStub.For<IReviewRepository>((name, args) =>
         {
-            if (name == nameof(IReviewRepository.GetReviewsAsync))
-                return Task.FromResult(new PagedResult<ReviewDTO>([], 0, 1, 10));
+            if (name == nameof(IReviewRepository.CountForInsertAsync))
+                return Task.FromResult(0L);
             if (name == nameof(IReviewRepository.StageInsertAsync))
             {
                 var request = Assert.IsType<ReviewCreateDTO>(args![1]);

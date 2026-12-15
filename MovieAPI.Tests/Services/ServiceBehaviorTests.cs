@@ -307,7 +307,7 @@ public class ServiceBehaviorTests
         var work = new TestUnitOfWork
         {
             Movies = RepositoryStub.For<IMovieRepository>((_, _) => Task.FromResult(true)),
-            Reviews = RepositoryStub.For<IReviewRepository>((_, _) => Task.FromResult(new PagedResult<ReviewDTO>([], 0, 1, 10))),
+            Reviews = RepositoryStub.For<IReviewRepository>((_, _) => Task.FromResult(0L)),
             Persons = RepositoryStub.For<IPersonRepository>((_, _) => Task.FromResult<PersonDTO?>(null))
         };
 

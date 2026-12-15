@@ -62,7 +62,9 @@ public class GenresV2Controller(IServiceManager services) : ServiceControllerBas
     /// <response code="204">The genre was renamed. No response body.</response>
     /// <response code="400">A nonblank genre name is required.</response>
     /// <response code="404">No genre has this ID.</response>
+    /// <response code="409">The new genre would violate a documentary limit.</response>
     /// <response code="415">The request body has an unsupported media type.</response>
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
     [HttpPut("{id:int}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]

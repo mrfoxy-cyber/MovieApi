@@ -39,7 +39,7 @@ public class ReviewLimitIntegrationTests : DatabaseFixture
 
         var rejected = await reviews.CreateReviewAsync(movie.Id, ToRequest(eleventh));
         Assert.Equal(ServiceError.Conflict, rejected.Error);
-        Assert.Equal(ErrorMessages.MovieReviewLimitReached, rejected.Message);
+        Assert.Equal(ErrorMessages.MovieReviewLimitReached(10), rejected.Message);
         var saved = await Db.GetReviewsAsync(movie.Id);
         Assert.Equal(10, saved.Count);
         var added = Assert.Single(saved, review => review.Id == accepted.Value.Id);

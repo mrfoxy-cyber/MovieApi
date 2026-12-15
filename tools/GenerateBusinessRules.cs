@@ -53,6 +53,7 @@ public sealed class GenerateBusinessRules : Task
             section.AppendLine().AppendLine($"**Current interpretation** · {(string)rule.Element("interpretation")}");
             section.AppendLine().AppendLine($"**Enforcement rationale** · {(string)rule.Element("enforcementRationale")}");
             section.AppendLine().AppendLine($"**Enforced by** · {rule.Attribute("enforcedBy").Value} · `{rule.Attribute("source").Value}`");
+            section.AppendLine().AppendLine($"**Enforcement scope** · {(string)rule.Element("enforcementScope")}");
         }
 
         foreach (var source in TestSources.OrderBy(item => item.ItemSpec, StringComparer.Ordinal))

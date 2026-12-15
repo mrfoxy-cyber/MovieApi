@@ -62,7 +62,7 @@ public class ReviewsV2Controller(IServiceManager services) : ServiceControllerBa
     /// <response code="201">The created review with its assigned ID. The Location header links to the new review.</response>
     /// <response code="400">The reviewer does not exist or the review is invalid.</response>
     /// <response code="404">No movie has this ID.</response>
-    /// <response code="409">The movie already has 10 reviews.</response>
+    /// <response code="409">The movie has reached its configured review limit.</response>
     /// <response code="415">The request body has an unsupported media type.</response>
     [HttpPost("/api/v{version:apiVersion}/movies/{movieId:int}/reviews")]
     [ProducesResponseType<ReviewDTO>(StatusCodes.Status201Created)]

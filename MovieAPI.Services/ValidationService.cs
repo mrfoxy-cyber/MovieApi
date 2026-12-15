@@ -1,6 +1,7 @@
 using System.ComponentModel.DataAnnotations;
 using MovieAPI.Core.DomainContracts;
 using MovieAPI.Core.DTOs;
+using MovieAPI.Core.Models;
 using MovieAPI.Core.ServiceResults;
 
 using MovieAPI.Core.Errors;
@@ -51,7 +52,7 @@ internal static class ValidationService
         return null;
     }
 
-    internal static ServiceResult<MovieDTO>? ValidateDetailFields(MovieDTO fields)
+    internal static ServiceResult<MovieDTO>? ValidateDetailFields(MovieDTO fields, BusinessRuleSettings settings)
     {
         switch (fields)
         {
@@ -70,6 +71,9 @@ internal static class ValidationService
             // BR-008 start
             case { BudgetAmount: < 0 }:
                 return InvalidMovie(ErrorMessages.BudgetAmountNegative, nameof(fields.BudgetAmount));
+
+            case { BudgetAmount: decimal amount } when amount < settings.MinMovieBudget:
+                return InvalidMovie(ErrorMessages.BudgetBelowMinimum(settings.MinMovieBudget), nameof(fields.BudgetAmount));
             // BR-008 finish
 
             case { BudgetAmount: > 99_999_999_999_999.9999m }:
@@ -85,23 +89,22 @@ internal static class ValidationService
     internal static ServiceResult<MovieDTO> InvalidMovie(string message, string? field = null) =>
         ServiceResult<MovieDTO>.Failure(ServiceError.Validation, message, field);
 
-    internal static ServiceResult<MovieDTO>? ValidateCastLimit(MovieDTO proposedMovie, int actorCount)
+    internal static ServiceResult<MovieDTO>? ValidateCastLimit(MovieDTO proposedMovie, BusinessRuleSettings settings)
     {
         // BR-005 start
-        // BR-005 notes: When changing genre, the existing cast can have exactly 10 actors.
-        if (string.Equals(proposedMovie.Genre, "Documentary", StringComparison.OrdinalIgnoreCase) && actorCount > 10)
-            return InvalidMovie(ErrorMessages.DocumentaryActorLimitReached, nameof(MovieDTO.GenreId));
+        if (settings.GetCastLimit(proposedMovie.Genre) is int limit && proposedMovie.Actors.Count > limit)
+            return InvalidMovie(ErrorMessages.DocumentaryActorLimitReached(limit), nameof(MovieDTO.GenreId));
         // BR-005 finish
         return null;
     }
 
-    internal static ServiceResult<MovieDTO>? ValidateBudgetLimit(MovieDTO proposedMovie, decimal amount, string currency)
+    internal static ServiceResult<MovieDTO>? ValidateBudgetLimit(MovieDTO proposedMovie, BusinessRuleSettings settings)
     {
         // BR-006 start
         // BR-006 notes: Compare the original amount without converting between currencies.
-        if (string.Equals(proposedMovie.Genre, "Documentary", StringComparison.OrdinalIgnoreCase) &&
-            currency.ToUpperInvariant() is "SEK" or "USD" or "EUR" && amount > 1_000_000m)
-            return InvalidMovie(ErrorMessages.DocumentaryBudgetLimitExceeded(currency), nameof(MovieDTO.BudgetAmount));
+        var currency = proposedMovie.Currency!;
+        if (settings.GetBudgetLimit(proposedMovie.Genre, currency) is decimal limit && proposedMovie.BudgetAmount > limit)
+            return InvalidMovie(ErrorMessages.DocumentaryBudgetLimitExceeded(currency, limit), nameof(MovieDTO.BudgetAmount));
         // BR-006 finish
         return null;
     }

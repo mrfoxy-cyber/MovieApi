@@ -3,9 +3,12 @@ using MovieAPI.Core.Pagination;
 
 namespace MovieAPI.Core.DomainContracts;
 
+public sealed record GenreMovieStats(int LargestCast, decimal? LargestBudget, string? Currency);
+
 public interface IGenreRepository
 {
     Task<PagedResult<GenreDTO>> GetAllGenresAsync(PagingParameters paging);
+    Task<List<GenreMovieStats>> GetMovieStatsByCurrencyAsync(int genreId);
     Task<GenreDTO?> GetGenreAsync(int genreId);
     Task<GenreDTO?> GetGenreByNameAsync(string name);
     Task<PagedResult<GenreDTO>> GetGenresWithoutMoviesAsync(PagingParameters paging);

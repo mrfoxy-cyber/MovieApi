@@ -45,10 +45,10 @@ internal sealed class ActorService(IUnitOfwork unitOfWork) : IActorService
         // BR-002 finish
 
         // BR-005 start
-        // BR-005 notes: We count the cast before adding the new actor, so 10 means full.
-        if (string.Equals(movie.Genre, "Documentary", StringComparison.OrdinalIgnoreCase) && movie.Actors.Count >= 10)
+        var settings = await unitOfWork.GetBusinessRuleSettingsAsync();
+        if (settings.GetCastLimit(movie.Genre) is int limit && movie.Actors.Count >= limit)
             return ServiceResult<bool>.Failure(ServiceError.Conflict,
-                ErrorMessages.GenreActorLimitReached(movie.Genre));
+                ErrorMessages.GenreActorLimitReached(movie.Genre, limit));
         // BR-005 finish
 
         await unitOfWork.Actors.StageActorAssignmentToMovieAsync(actorId, movieId);

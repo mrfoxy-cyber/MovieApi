@@ -1,5 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 using MovieAPI.Core.Errors;
+using MovieAPI.Core.Models;
 
 namespace MovieAPI.Core.DTOs;
 
@@ -7,6 +8,7 @@ namespace MovieAPI.Core.DTOs;
 public class MovieCreateDTO
 {
     [Required(ErrorMessage = ErrorMessages.MovieTitleRequired)]
+    [MaxLength(MovieMetadata.MaxTitleLength, ErrorMessage = ErrorMessages.MovieTitleTooLong)]
     public string Title { get => field; set => field = TextCleanup.Trim(value); } = "";
     [Range(1, 3000, ErrorMessage = ErrorMessages.MovieCreationYearOutOfRange)]
     public int Year { get; set; }

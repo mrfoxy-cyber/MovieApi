@@ -12,6 +12,7 @@ public interface IServiceResult
 {
     bool IsSuccess { get; }
     Task CompleteAfterSaveAsync(int savedEntries);
+    IServiceResult AsConflict(string message, string? field = null);
 }
 
 public sealed class ServiceResult<T> : IServiceResult
@@ -39,6 +40,8 @@ public sealed class ServiceResult<T> : IServiceResult
 
     public static ServiceResult<T> SuccessAfterSave(Func<int, Task<T>> createValue) =>
         new(default, null, null, null) { createValueAfterSave = createValue };
+
+    IServiceResult IServiceResult.AsConflict(string message, string? field) => Failure(ServiceError.Conflict, message, field);
 
     async Task IServiceResult.CompleteAfterSaveAsync(int savedEntries)
     {

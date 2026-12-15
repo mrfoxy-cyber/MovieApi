@@ -143,13 +143,14 @@ internal sealed class MovieService(IUnitOfwork unitOfWork) : IMovieService
             var titleError = await ValidationService.ValidateUniqueTitleAsync(unitOfWork.Movies, proposed.Title, current?.Id);
             if (titleError is not null) return titleError;
         }
-        var castError = ValidationService.ValidateCastLimit(proposed, proposed.Actors.Count);
+        var settings = await unitOfWork.GetBusinessRuleSettingsAsync();
+        var castError = ValidationService.ValidateCastLimit(proposed, settings);
         if (castError is not null) return castError;
 
         if (detailsRequested || proposed.Synopsis is not null || proposed.LanguageId is not null ||
             proposed.BudgetAmount is not null || proposed.CurrencyId is not null)
         {
-            var detailsError = ValidationService.ValidateDetailFields(proposed);
+            var detailsError = ValidationService.ValidateDetailFields(proposed, settings);
             if (detailsError is not null) return detailsError;
             if (current is null || proposed.LanguageId != current.LanguageId)
             {
@@ -165,7 +166,7 @@ internal sealed class MovieService(IUnitOfwork unitOfWork) : IMovieService
                 proposed.Currency = currency.Name;
             }
             else proposed.Currency = current!.Currency;
-            return ValidationService.ValidateBudgetLimit(proposed, proposed.BudgetAmount!.Value, proposed.Currency!);
+            return ValidationService.ValidateBudgetLimit(proposed, settings);
         }
         return null;
     }
