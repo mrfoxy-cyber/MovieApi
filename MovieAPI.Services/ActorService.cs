@@ -44,13 +44,6 @@ internal sealed class ActorService(IUnitOfwork unitOfWork) : IActorService
                 : ServiceResult<bool>.Failure(ServiceError.Conflict, ErrorMessages.ActorAlreadyAssigned);
         // BR-002 finish
 
-        // BR-005 start
-        var settings = await unitOfWork.GetBusinessRuleSettingsAsync();
-        if (settings.GetCastLimit(movie.Genre) is int limit && movie.Actors.Count >= limit)
-            return ServiceResult<bool>.Failure(ServiceError.Conflict,
-                ErrorMessages.GenreActorLimitReached(movie.Genre, limit));
-        // BR-005 finish
-
         await unitOfWork.Actors.StageActorAssignmentToMovieAsync(actorId, movieId);
         return ServiceResult<bool>.Success(true);
     }
@@ -67,11 +60,6 @@ internal sealed class ActorService(IUnitOfwork unitOfWork) : IActorService
     {
         if (await unitOfWork.Actors.GetActorAsync(id) is null)
             return DeleteActorResult.NotFound;
-
-        // BR-009 start
-        if (await unitOfWork.Actors.HasMoviesAsync(id))
-            return DeleteActorResult.HasMovies;
-        // BR-009 finish
 
         await unitOfWork.Actors.StageDeleteAsync(id);
         return DeleteActorResult.Deleted;

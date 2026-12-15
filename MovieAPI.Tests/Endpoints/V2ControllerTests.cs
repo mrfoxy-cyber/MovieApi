@@ -23,6 +23,59 @@ public class V2ControllerTests
 {
     [Theory]
     [Trait("Priority", "High")]
+    [InlineData("actors/Create", "StageName", 200)]
+    [InlineData("genres", "Name", 100)]
+    [InlineData("movies", "Synopsis", 5000)]
+    [InlineData("movies/7/reviews", "Comment", 2000)]
+    public async Task OversizedTextReturnsAFieldErrorWithoutSaving(string route, string field, int limit)
+    {
+        var work = new TestUnitOfWork();
+        await using var app = await StartApp(work);
+        using var client = app.GetTestClient();
+        var input = new Dictionary<string, object?>
+        {
+            ["Name"] = "Alex", ["LastName"] = "Rivera", ["ReviewerId"] = 1, ["Rating"] = 5,
+            ["Title"] = "Film", ["Year"] = 2025, ["Duration"] = 120, ["GenreId"] = 1
+        };
+        input[field] = new string('x', limit + 1);
+        using var response = await client.PostAsJsonAsync($"/api/v2/{route}", input);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.True(problem.GetProperty("errors").TryGetProperty(field, out _));
+        Assert.Equal(0, work.SaveCalls);
+    }
+
+    [Fact]
+    [Trait("Priority", "High")]
+    public async Task PatchRejectsOversizedSynopsisBeforeStagingChanges()
+    {
+        var movie = new MovieDTO { Id = 7, Title = "Film", Year = 2025, Duration = 120, GenreId = 1,
+            Synopsis = "Original", LanguageId = 1, BudgetAmount = 100, CurrencyId = 1 };
+        var work = new TestUnitOfWork
+        {
+            Movies = RepositoryStub.For<IMovieRepository>((method, _) =>
+            {
+                Assert.Equal(nameof(IMovieRepository.GetDetailsAsync), method);
+                return Task.FromResult<MovieDTO?>(movie);
+            })
+        };
+        await using var app = await StartApp(work);
+        using var client = app.GetTestClient();
+        var operations = new[] { new { op = "replace", path = "/synopsis", value = new string('x', 5001) } };
+        using var body = new StringContent(JsonSerializer.Serialize(operations), System.Text.Encoding.UTF8,
+            "application/json-patch+json");
+        using var response = await client.PatchAsync("/api/v2/movies/7", body);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.True(problem.GetProperty("errors").TryGetProperty("Synopsis", out _));
+        Assert.Equal("Original", movie.Synopsis);
+        Assert.Equal(0, work.SaveCalls);
+    }
+
+    [Theory]
+    [Trait("Priority", "High")]
     [InlineData("POST", "/api/v2/actors/Create", "Name")]
     [InlineData("POST", "/api/v2/actors/Create", "LastName")]
     [InlineData("PUT", "/api/v2/actors/3", "Name")]
@@ -238,6 +291,9 @@ public class V2ControllerTests
 
     [Fact]
     [Trait("Priority", "High")]
+    [Trait("TestType", "HTTP")]
+    [Trait("BusinessRule", "BR-011")]
+    [Trait("TestCase", "BR-011-T03")]
     public async Task InvalidGenreReturnsValidationProblemDetails()
     {
         var work = new TestUnitOfWork
@@ -271,8 +327,6 @@ public class V2ControllerTests
         };
         work.Reviews = RepositoryStub.For<IReviewRepository>((name, args) =>
         {
-            if (name == nameof(IReviewRepository.CountForInsertAsync))
-                return Task.FromResult(0L);
             if (name == nameof(IReviewRepository.StageInsertAsync))
             {
                 var request = Assert.IsType<ReviewCreateDTO>(args![1]);
@@ -309,29 +363,6 @@ public class V2ControllerTests
         Assert.Equal(42, fetched!.Id);
         Assert.Equal("Alex Rivera", fetched.ReviewerName);
         Assert.Equal(1, work.SaveCalls);
-    }
-
-    [Fact]
-    [Trait("Priority", "High")]
-    [Trait("TestType", "HTTP")]
-    [Trait("BusinessRule", "BR-010")]
-    [Trait("TestCase", "BR-010-T02")]
-    public async Task GenreInUseReturns409ProblemDetails()
-    {
-        var work = new TestUnitOfWork
-        {
-            Genres = RepositoryStub.For<IGenreRepository>((_, _) =>
-                Task.FromResult<GenreDTO?>(new GenreDTO { Id = 1, Name = "Drama" })),
-            Movies = RepositoryStub.For<IMovieRepository>((_, _) => Task.FromResult(true))
-        };
-        await using var app = await StartApp(work);
-        using var client = app.GetTestClient();
-
-        var response = await client.DeleteAsync("/api/v2/genres/1");
-
-        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
-        Assert.Equal("application/problem+json", response.Content.Headers.ContentType!.MediaType);
-        Assert.Equal(0, work.SaveCalls);
     }
 
     [Fact]
@@ -392,64 +423,6 @@ public class V2ControllerTests
             var parameter = Assert.Single(constructor.GetParameters());
             Assert.Equal(typeof(IServiceManager), parameter.ParameterType);
         }
-    }
-
-    [Theory]
-    [Trait("Priority", "Critical")]
-    [Trait("TestType", "HTTP")]
-    [Trait("BusinessRule", "BR-005")]
-    [Trait("TestCase", "BR-005-T03")]
-    [Trait("BusinessRule", "BR-006")]
-    [Trait("TestCase", "BR-006-T02")]
-    [InlineData(10, 1_000_000, null)]
-    [InlineData(10, 1_000_001, "BudgetAmount")]
-    [InlineData(11, 1_000_000, "GenreId")]
-    public async Task PutEnforcesInclusiveDocumentaryLimits(int actorCount, int amount, string? errorField)
-    {
-        var originalGenre = new Genre { Id = 1, Name = "Drama" };
-        var movie = new MovieDTO
-        {
-            Id = 7, Title = "Original", Year = 2020, Duration = 120, GenreId = originalGenre.Id, Genre = originalGenre.Name,
-            Synopsis = "A drama", LanguageId = 2, Language = "English",
-            BudgetAmount = amount, CurrencyId = 3, Currency = "SEK",
-            Actors = Enumerable.Range(1, actorCount)
-                .Select(id => new ActorDTO { Id = id, Name = "Actor", LastName = id.ToString() })
-                .ToList()
-        };
-        var work = new TestUnitOfWork
-        {
-            PendingChanges = true,
-            Movies = RepositoryStub.For<IMovieRepository>((method, args) => method switch
-            {
-                nameof(IMovieRepository.StageUpdateAsync) => Task.FromResult(movie = (MovieDTO)args![0]!),
-                nameof(IMovieRepository.GetDetailsAsync) => Task.FromResult<MovieDTO?>(movie),
-                nameof(IMovieRepository.TitleExistsAsync) => Task.FromResult(false),
-                _ => throw new InvalidOperationException(method)
-            }),
-            Genres = RepositoryStub.For<IGenreRepository>((_, _) =>
-                Task.FromResult<GenreDTO?>(new GenreDTO { Id = 2, Name = "Documentary" }))
-        };
-        await using var app = await StartApp(work);
-        using var client = app.GetTestClient();
-        using var response = await client.PutAsJsonAsync("/api/v2/movies/7",
-            new MovieUpdateDTO { Title = "Changed", Year = 2026, Duration = 180, GenreId = 2, Synopsis = movie.Synopsis, LanguageId = movie.LanguageId, CurrencyId = movie.CurrencyId, BudgetAmount = movie.BudgetAmount });
-
-        if (errorField is null)
-        {
-            Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
-            Assert.Equal((2, "Documentary"), (movie.GenreId, movie.Genre));
-            Assert.Equal(10, movie.Actors.Count);
-            Assert.Equal(1_000_000m, movie.BudgetAmount);
-            Assert.Equal(1, work.SaveCalls);
-            return;
-        }
-
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-        Assert.True(body.RootElement.GetProperty("errors").TryGetProperty(errorField, out _));
-        Assert.Equal(originalGenre.Name, movie.Genre);
-        Assert.Equal((1, "Original", 2020, 120), (movie.GenreId, movie.Title, movie.Year, movie.Duration));
-        Assert.Equal(0, work.SaveCalls);
     }
 
     [Theory]
@@ -559,7 +532,6 @@ public class V2ControllerTests
             {
                 nameof(IMovieRepository.StageUpdateAsync) => Task.FromResult(movie = (MovieDTO)args![0]!),
                 nameof(IMovieRepository.GetDetailsAsync) => Task.FromResult<MovieDTO?>(movie),
-                nameof(IMovieRepository.TitleExistsAsync) => Task.FromResult(false),
                 nameof(IMovieRepository.GetLanguageAsync) => Task.FromResult<Languages?>(new Languages { Id = 3, Name = "Swedish" }),
                 nameof(IMovieRepository.GetCurrencyAsync) => Task.FromResult<Currencies?>(new Currencies { Id = 4, Name = "SEK" }),
                 _ => throw new InvalidOperationException(method)
@@ -645,53 +617,6 @@ public class V2ControllerTests
     }
 
     [Theory]
-    [Trait("Priority", "Critical")]
-    [Trait("TestType", "HTTP")]
-    [Trait("BusinessRule", "BR-006")]
-    [Trait("TestCase", "BR-006-T03")]
-    [InlineData(true, 1_000_000, HttpStatusCode.OK)]
-    [InlineData(false, 1_000_000, HttpStatusCode.OK)]
-    [InlineData(true, 1_000_001, HttpStatusCode.BadRequest)]
-    [InlineData(false, 1_000_001, HttpStatusCode.BadRequest)]
-    public async Task PatchChecksTheFinalGenreAndBudgetInEitherOrder(bool genreFirst, int amount, HttpStatusCode expected)
-    {
-        var movie = new MovieDTO
-        {
-            Id = 7, Title = "Original", Year = 2020, Duration = 120, GenreId = 1,
-            Genre = "Drama",
-            Synopsis = "Original", LanguageId = 2, Language = "English",
-            BudgetAmount = 2_000_000, CurrencyId = 3, Currency = "SEK"
-        };
-        var work = new TestUnitOfWork
-        {
-            PendingChanges = true,
-            Movies = RepositoryStub.For<IMovieRepository>((method, args) =>
-            {
-                if (method == nameof(IMovieRepository.StageUpdateAsync)) { movie = (MovieDTO)args![0]!; return Task.CompletedTask; }
-                Assert.Equal(nameof(IMovieRepository.GetDetailsAsync), method);
-                return Task.FromResult<MovieDTO?>(movie);
-            }),
-            Genres = RepositoryStub.For<IGenreRepository>((_, _) =>
-                Task.FromResult<GenreDTO?>(new GenreDTO { Id = 2, Name = "Documentary" }))
-        };
-        await using var app = await StartApp(work);
-        using var client = app.GetTestClient();
-        var genre = new { op = "replace", path = "/genreId", value = 2 };
-        var budget = new { op = "replace", path = "/budgetAmount", value = amount };
-        var operations = genreFirst ? new[] { genre, budget } : new[] { budget, genre };
-        using var body = new StringContent(JsonSerializer.Serialize(operations),
-            System.Text.Encoding.UTF8, "application/json-patch+json");
-
-        using var response = await client.PatchAsync("/api/v2/movies/7", body);
-
-        Assert.Equal(expected, response.StatusCode);
-        bool accepted = expected == HttpStatusCode.OK;
-        Assert.Equal(accepted ? 2 : 1, movie.GenreId);
-        Assert.Equal(accepted ? amount : 2_000_000, movie.BudgetAmount);
-        Assert.Equal(accepted ? 1 : 0, work.SaveCalls);
-    }
-
-    [Theory]
     [Trait("Priority", "High")]
     [InlineData("POST")]
     [InlineData("PUT")]
@@ -716,8 +641,6 @@ public class V2ControllerTests
                 {
                     case nameof(IMovieRepository.GetDetailsAsync):
                         return Task.FromResult<MovieDTO?>(current);
-                    case nameof(IMovieRepository.TitleExistsAsync):
-                        return Task.FromResult(false);
                     case nameof(IMovieRepository.GetLanguageAsync):
                         Assert.Equal(2, args![0]);
                         return Task.FromResult<Languages?>(new Languages { Id = 2, Name = "English" });

@@ -19,6 +19,54 @@ namespace MovieAPI.Tests.BusinessRules;
 public class MovieRuleIntegrationTests : DatabaseFixture
 {
     [Fact]
+    [Trait("BusinessRule", "BR-010")]
+    [Trait("TestCase", "BR-010-T01")]
+    public async Task GenreInUseCannotBeDeleted()
+    {
+        var movie = await CreateMovieAsync(movieKey: "m01");
+        await using var request = CreateContext();
+        var work = new UnitOfWork(request);
+        var genres = ServiceManager.Create(work).Genres;
+
+        var result = await genres.DeleteGenreAsync(movie.GenreId);
+
+        Assert.Equal(ServiceError.Conflict, result.Error);
+        Assert.Equal(ErrorMessages.GenreInUse, result.Message);
+        Assert.False(work.HasPendingChanges());
+        Assert.True(await Db.Genre.AnyAsync(g => g.Id == movie.GenreId));
+        var unused = await genres.CreateGenreAsync(new GenreWriteDTO { Name = "Unused" });
+        Assert.True((await genres.DeleteGenreAsync(unused.Value!.Id)).IsSuccess);
+        Assert.Equal(ServiceError.NotFound, (await genres.DeleteGenreAsync(unused.Value.Id)).Error);
+    }
+
+    [Theory]
+    [Trait("BusinessRule", "BR-009")]
+    [Trait("TestCase", "BR-009-T01")]
+    [InlineData(DeleteActorResult.Deleted)]
+    [InlineData(DeleteActorResult.NotFound)]
+    [InlineData(DeleteActorResult.HasMovies)]
+    public async Task ActorDeletionSavesOnlyForDeletedOutcome(DeleteActorResult expected)
+    {
+        var movie = await CreateMovieAsync(movieKey: "m03");
+        var actor = movie.Actors.Single();
+        if (expected == DeleteActorResult.Deleted)
+        {
+            movie.Actors.Clear();
+            await Db.SaveChangesAsync();
+        }
+        await using var request = CreateContext();
+        var work = new UnitOfWork(request);
+        var actors = ServiceManager.Create(work).Actors;
+        var id = expected == DeleteActorResult.NotFound ? int.MaxValue : actor.Id;
+
+        Assert.Equal(expected, await actors.DeleteActorAsync(id));
+        Assert.False(work.HasPendingChanges());
+        Assert.Equal(expected != DeleteActorResult.Deleted, await Db.Actor.AnyAsync(a => a.Id == actor.Id));
+        if (expected == DeleteActorResult.HasMovies)
+            Assert.True(await Db.Actor.AnyAsync(a => a.Id == actor.Id && a.Movies.Any(m => m.Id == movie.Id)));
+    }
+
+    [Fact]
     [Trait("BusinessRule", "BR-001")]
     [Trait("TestCase", "BR-001-T03")]
     public async Task MovieCanChangeTheCapitalizationOfItsOwnTitle()

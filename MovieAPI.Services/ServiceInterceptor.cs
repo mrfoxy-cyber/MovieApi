@@ -60,10 +60,18 @@ public class ServiceInterceptor<TService> : DispatchProxy where TService : class
                 return result;
             });
         }
+        catch (ActorHasMoviesException) when (typeof(TResult) == typeof(DeleteActorResult))
+        {
+            return (TResult)(object)DeleteActorResult.HasMovies;
+        }
+        catch (BusinessRuleValidationException ex) when (outcome is not null)
+        {
+            return (TResult)outcome.AsFailure(ServiceError.Validation, ex.Message, ex.Field);
+        }
         catch (BusinessRuleConflictException ex) when (outcome is not null)
         {
             // The unit of work has rolled back before the controller receives a conflict.
-            return (TResult)outcome.AsConflict(ex.Message, ex.Field);
+            return (TResult)outcome.AsFailure(ServiceError.Conflict, ex.Message, ex.Field);
         }
     }
 

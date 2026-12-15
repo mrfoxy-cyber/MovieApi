@@ -35,9 +35,6 @@ public class ActorRepository(MovieContext context) : IActorRepository
                 stored.Movies.Any(movie => movie.Title == title)))
             .OrderBy(actor => actor.Id).ToPagedResultAsync(paging);
 
-    public Task<bool> HasMoviesAsync(int actorId) =>
-        context.Actor.AnyAsync(actor => actor.Id == actorId && actor.Movies.Any());
-
     public Func<int, Task<ActorDTO>> StageInsert(ActorDTO request)
     {
         // Ignore the request ID: SQL generates identities for both stored rows.

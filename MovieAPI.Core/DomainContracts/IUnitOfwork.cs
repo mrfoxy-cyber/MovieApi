@@ -14,6 +14,7 @@ namespace MovieAPI.Core.DomainContracts
         IReportRepository Reports { get; }
         Task<BusinessRuleSettings> GetBusinessRuleSettingsAsync();
         bool HasPendingChanges();
+        /// <summary>Validate the pending changes and save them in the same transaction.</summary>
         Task<int> SaveChangesAsync();
 
         /// <summary>Runs a service write in one transaction, including its checks and any saves.</summary>

@@ -42,7 +42,7 @@ JOIN dbo.Genre g ON g.Id = m.GenreId
 JOIN dbo.MovieDetails d ON d.MovieId = m.Id
 JOIN dbo.Budget b ON b.Id = d.BudgetId
 JOIN dbo.Currencies c ON c.Id = b.CurrencyId
-WHERE UPPER(g.Name) = 'DOCUMENTARY' AND UPPER(c.Name) IN ('SEK', 'USD', 'EUR')
+WHERE UPPER(g.Name) = 'DOCUMENTARY'
   AND b.Amount > (SELECT MaxDocumentaryBudget FROM dbo.BusinessRuleSettings)
 
 UNION ALL
@@ -73,4 +73,9 @@ WHERE NOT EXISTS (
     WHERE parent_object_id = OBJECT_ID('dbo.MovieMetadata')
       AND name = 'FK_MovieMetadata_Genre_GenreId'
       AND delete_referential_action = 0 AND is_disabled = 0 AND is_not_trusted = 0
-);
+)
+
+UNION ALL
+SELECT CONCAT('BR-011 movie ', m.Id, ' has no matching genre')
+FROM dbo.MovieMetadata m
+WHERE NOT EXISTS (SELECT 1 FROM dbo.Genre g WHERE g.Id = m.GenreId);

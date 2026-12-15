@@ -11,11 +11,21 @@ public static class ErrorMessages
     public const string ReviewerNotFound = "The reviewer does not exist.";
     public const string LanguageNotFound = "The language does not exist.";
     public const string CurrencyNotFound = "The currency does not exist.";
+    public const string BudgetNotFound = "The budget does not exist.";
+    public const string PersonNotFound = "The person does not exist.";
+    public const string NameRequired = "A name is required.";
+    public const string LastNameRequired = "A last name is required.";
+    public const string RatingOutOfRange = "Rating must be between 1 and 5.";
 
     public const string MovieTitleRequired = "Please enter a movie title.";
+    public const string MovieTitleNotTrimmed = "Remove leading and trailing whitespace from the movie title.";
+    public const string MovieDurationOutOfRange = "Duration must be at least one second.";
+    public const string MovieYearOutOfRange = "Year must be between 1 and 9999.";
+    public static string TextTooLong(string field, int limit) => $"{field} cannot exceed {limit} characters.";
     public const string MovieTitleTooLong = "The movie title cannot exceed {1} characters.";
     public const string MovieTitleInUse = "Another movie already has this title.";
     public const string GenreNameRequired = "A genre name is required.";
+    public const string GenreIdRequired = "Resolve the genre ID before staging a movie.";
     public const string GenreNameOrIdRequired = "Provide a genre name or a genre ID.";
     public const string MovieCreationYearOutOfRange = "Year must be between 1 and 3000.";
     public const string LanguageIdRequired = "Language ID is required.";
@@ -30,6 +40,8 @@ public static class ErrorMessages
     public const string PatchMustReplaceField = "Use replace with an individual field.";
 
     public const string ActorAlreadyAssigned = "The actor is already assigned to this movie.";
+    public const string MovieAlreadyHasDetails = "The movie already has a details record.";
+    public const string BudgetAlreadyAssigned = "The budget already belongs to another movie.";
     public const string GenreInUse = "The genre is used by one or more movies and cannot be deleted.";
 
     public const string ResourceNotFoundTitle = "Resource not found";
@@ -52,9 +64,6 @@ public static class ErrorMessages
 
     public static string GenreIdentityMismatch(int id, string actualName, string? requestedName) =>
         $"Genre ID {id} belongs to '{actualName}', but you sent '{requestedName}'.";
-
-    public static string DuplicateMovieTitle(string title) =>
-        $"A movie with the title '{title}' already exists.";
 
     public static string MovieReviewLimitReached(int limit) =>
         $"This movie already has the maximum of {limit} reviews.";

@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using MovieAPI.Core.Models;
 
 namespace MovieAPI.Core.DTOs;
 
@@ -10,5 +11,6 @@ public class ReviewCreateDTO
     [Range(1, 5)]
     public int Rating { get; set; }
 
+    [MaxLength(TextLimits.ReviewComment)]
     public string? Comment { get; set; }
 }

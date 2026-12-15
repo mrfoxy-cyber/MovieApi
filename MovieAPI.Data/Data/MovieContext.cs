@@ -51,7 +51,21 @@ public class MovieContext(DbContextOptions<MovieContext> options) : DbContext(op
                 $"DATALENGTH([Title]) = DATALENGTH(TRIM({whitespace} FROM [Title]))"));
         });
         // BR-001 finish
-        modelBuilder.Entity<MovieMetadata>().Property(movie => movie.Country).HasMaxLength(100);
+        modelBuilder.Entity<MovieMetadata>().Property(movie => movie.Country)
+            .HasMaxLength(MovieAPI.Core.Models.MovieMetadata.MaxCountryLength);
+
+        modelBuilder.Entity<Person>().Property(person => person.Name).HasMaxLength(TextLimits.PersonName);
+        modelBuilder.Entity<Person>().Property(person => person.LastName).HasMaxLength(TextLimits.PersonName);
+        modelBuilder.Entity<Actor>().Property(actor => actor.StageName).HasMaxLength(TextLimits.StageName);
+        modelBuilder.Entity<Genre>().Property(genre => genre.Name).HasMaxLength(TextLimits.GenreName);
+        modelBuilder.Entity<Languages>().Property(language => language.Name).HasMaxLength(TextLimits.LanguageName);
+        modelBuilder.Entity<Currencies>().Property(currency => currency.Name).HasMaxLength(TextLimits.CurrencyCode);
+        modelBuilder.Entity<Review>().Property(review => review.Comment).HasMaxLength(TextLimits.ReviewComment);
+        // SQL Server uses nvarchar(max) above 4,000. DATALENGTH includes trailing spaces.
+        modelBuilder.Entity<MovieDetails>().Property(details => details.Synopsis).HasMaxLength(TextLimits.Synopsis);
+        modelBuilder.Entity<MovieDetails>().ToTable(table => table.HasCheckConstraint(
+            "CK_MovieDetails_Synopsis_Length", $"DATALENGTH([Synopsis]) <= {TextLimits.Synopsis * sizeof(char)}"));
+
         modelBuilder.Entity<MovieMetadata>()
             .HasMany(movie => movie.Reviews)
             .WithOne()

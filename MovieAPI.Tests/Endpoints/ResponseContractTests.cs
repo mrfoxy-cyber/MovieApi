@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using MovieAPI.Core.DomainContracts;
 using MovieAPI.Core.DTOs;
+using MovieAPI.Core.Errors;
 using MovieAPI.Presentation.Controllers;
 using MovieAPI.Tests.TestDoubles;
 using Xunit;
@@ -52,8 +53,6 @@ public class ResponseContractTests
             {
                 nameof(IGenreRepository.GetGenreAsync) => Task.FromResult<GenreDTO?>(
                     (int)args![0]! == 7 ? new GenreDTO { Id = 7, Name = "Drama" } : null),
-                nameof(IGenreRepository.GetMovieStatsByCurrencyAsync) =>
-                    Task.FromResult(new List<GenreMovieStats> { new(11, null, null) }),
                 nameof(IGenreRepository.StageUpdateAsync) => Task.FromResult<GenreDTO?>(
                     new GenreDTO { Id = 7, Name = ((GenreWriteDTO)args![1]!).Name }),
                 _ => throw new InvalidOperationException(method)
@@ -81,6 +80,8 @@ public class ResponseContractTests
         Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
         Assert.Equal(HttpStatusCode.UnsupportedMediaType, unsupported.StatusCode);
 
+        work.PendingChanges = true;
+        work.Save = () => throw new BusinessRuleConflictException(ErrorMessages.DocumentaryActorLimitReached(10));
         using var conflict = await client.PutAsJsonAsync("/api/v2/genres/7", new { name = "Documentary" });
         Assert.Equal(HttpStatusCode.Conflict, conflict.StatusCode);
 
@@ -94,6 +95,6 @@ public class ResponseContractTests
             if (response == invalid) Assert.True(errors.TryGetProperty("Name", out _));
         }
         Assert.Equal(5, advertised.Count);
-        Assert.Equal(1, work.SaveCalls);
+        Assert.Equal(2, work.SaveCalls); // One accepted rename and one rejected by the save hook.
     }
 }

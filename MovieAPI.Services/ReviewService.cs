@@ -31,13 +31,6 @@ internal sealed class ReviewService(IUnitOfwork unitOfWork) : IReviewService
         if (!await unitOfWork.Movies.AnyAsync(movieId))
             return ServiceResult<ReviewDTO>.Failure(ServiceError.NotFound, ErrorMessages.MovieNotFound);
 
-        // BR-003 start
-        var settings = await unitOfWork.GetBusinessRuleSettingsAsync();
-        if (await unitOfWork.Reviews.CountForInsertAsync(movieId) >= settings.MaxReviewsPerMovie)
-            return ServiceResult<ReviewDTO>.Failure(ServiceError.Conflict,
-                ErrorMessages.MovieReviewLimitReached(settings.MaxReviewsPerMovie));
-        // BR-003 finish
-
         var reviewer = await unitOfWork.Persons.GetPersonAsync(request.ReviewerId);
         if (reviewer is null)
             return ServiceResult<ReviewDTO>.Failure(ServiceError.Validation,

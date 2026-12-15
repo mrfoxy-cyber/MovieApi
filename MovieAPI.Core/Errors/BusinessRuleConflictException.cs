@@ -1,8 +1,11 @@
 namespace MovieAPI.Core.Errors;
 
-/// <summary>A database rule rejected a write after service validation.</summary>
-public sealed class BusinessRuleConflictException(string message, Exception innerException, string? field = null)
+/// <summary>The proposed write conflicts with existing data or a configured limit.</summary>
+public class BusinessRuleConflictException(string message, Exception? innerException = null, string? field = null)
     : Exception(message, innerException)
 {
     public string? Field { get; } = field;
 }
+
+public sealed class ActorHasMoviesException(int actorId)
+    : BusinessRuleConflictException(ErrorMessages.ActorHasMovies(actorId));

@@ -13,9 +13,8 @@ public sealed class BusinessRuleSettings
         IsDocumentary(genre) ? MaxActorsPerDocumentary : null;
 
     /// <include file="../Documentation/BusinessRules.xml" path="/businessRules/businessRule[@id='BR-006']" />
-    public decimal? GetBudgetLimit(string? genre, string currency) =>
-        IsDocumentary(genre) && currency.ToUpperInvariant() is "SEK" or "USD" or "EUR"
-            ? MaxDocumentaryBudget : null;
+    public decimal? GetBudgetLimit(string? genre) =>
+        IsDocumentary(genre) ? MaxDocumentaryBudget : null;
 
     public static bool IsDocumentary(string? genre) =>
         string.Equals(genre, "Documentary", StringComparison.OrdinalIgnoreCase);

@@ -63,14 +63,12 @@ An omitted status means no decision has been recorded.
 /// <include file="../Documentation/BusinessRules.xml" path="/businessRules/businessRule[@id='BR-003']" />
 ```
 
-3. Use that ID around each implementation block, as in `ReviewService.CreateReviewAsync`.
+3. Use that ID around each implementation block, as in `BusinessRuleValidator.ValidateReviewsAsync`.
 
 ```csharp
 // BR-003 start
-var settings = await unitOfWork.GetBusinessRuleSettingsAsync();
-if (await unitOfWork.Reviews.CountForInsertAsync(movieId) >= settings.MaxReviewsPerMovie)
-    return ServiceResult<ReviewDTO>.Failure(ServiceError.Conflict,
-        ErrorMessages.MovieReviewLimitReached(settings.MaxReviewsPerMovie));
+if (stored + added > settings.MaxReviewsPerMovie)
+    throw new BusinessRuleConflictException(ErrorMessages.MovieReviewLimitReached(settings.MaxReviewsPerMovie));
 // BR-003 finish
 ```
 
@@ -177,6 +175,7 @@ dotnet test MovieAPI.Tests --filter "Category=Integration&BusinessRule=BR-005"
 | [BR-001, BR-002, BR-005, BR-006, BR-008](../MovieAPI.Tests/BusinessRules/MovieRuleIntegrationTests.cs) | Check title changes, two actor aliases for one person in the same cast, documentary limits and budgets. The `CastLimits` dataset pairs an eleven-actor drama with a nine-actor documentary. |
 | [BR-003](../MovieAPI.Tests/BusinessRules/ReviewLimitIntegrationTests.cs) | Add reviews through the service and directly through SQL, including concurrent writes. |
 | [BR-001, BR-002, BR-004, BR-007, BR-008, BR-009, BR-010](../MovieAPI.Tests/BusinessRules/DatabaseConstraintIntegrationTests.cs) | Run [SQL writes](../MovieAPI.Tests/Fixtures/Sql/Constraints) that violate a key, index or check constraint. Check the exact constraint and verify the original fixture data. |
+| [BR-011 existing genre](../MovieAPI.Tests/BusinessRules/FieldValidationIntegrationTests.cs) | Reject a movie with a missing or unknown genre ID and roll back the entire save. |
 
 ### Movie datasets
 
@@ -276,10 +275,31 @@ contents. Both actor and reviewer projections must show the current stored name.
 An unknown person key fails setup.
 
 The [business rule query](../MovieAPI.Tests/Fixtures/Sql/BusinessRuleViolations.sql)
-checks final data for BR-001 through BR-008 and the SQL Server delete protections
-for BR-009 and BR-010. A final check cannot prove which operations were attempted
+checks final data for BR-001 through BR-008 and BR-011, plus the SQL Server delete
+protections for BR-009 and BR-010. A final check cannot prove which operations were attempted
 or rolled back. Keep the dedicated boundary and rejection tests. The `Priority`
 trait controls test filtering independently of both checks.
+
+### Text field lengths
+
+The API, unit of work and SQL Server use the same maximum lengths. Values are
+measured in UTF-16 code units, as in C# `string.Length`. A request exceeding a
+limit returns HTTP 400 with a field error. The API does not shorten the value.
+
+| Field | Maximum |
+|---|---:|
+| Movie title | 450 |
+| Country, genre and language (each) | 100 |
+| Synopsis | 5,000 |
+| Review comment | 2,000 |
+| First and last names (each) | 100 |
+| Stage name | 200 |
+| Currency code | 3 |
+
+[MovieMetadata](../MovieAPI.Core/Models/MovieMetadata.cs) defines title and country
+limits. [TextLimits](../MovieAPI.Core/Models/TextLimits.cs) defines the others.
+The unit of work reads each limit from EF Core. SQL Server stores the synopsis as
+`nvarchar(max)` with a 10,000-byte check constraint that includes trailing spaces.
 
 ### Changing business limits in SQL Server
 
@@ -288,10 +308,10 @@ The API reads the settings in the transaction that checks the relevant rule. Cha
 
 | Rule | Column | Default | Enforcement |
 |---|---|---:|---|
-| BR-003 | MaxReviewsPerMovie | 10 | Service and SQL Server (51003) |
-| BR-005 | MaxActorsPerDocumentary | 10 | Service only |
-| BR-006 | MaxDocumentaryBudget | 1,000,000 | Service only |
-| BR-008 | MinMovieBudget | 0 | Service and SQL Server (51008) |
+| BR-003 | MaxReviewsPerMovie | 10 | Unit of work and SQL Server (51003) |
+| BR-005 | MaxActorsPerDocumentary | 10 | Unit of work |
+| BR-006 | MaxDocumentaryBudget | 1,000,000 | Unit of work |
+| BR-008 | MinMovieBudget | 0 | Unit of work and SQL Server (51008) |
 
 For example, to raise the review limit and the minimum budget together, run
 
@@ -303,20 +323,45 @@ WHERE Id = 1;
 
 Counts must be positive. The minimum must be nonnegative and cannot exceed
 the documentary maximum. Both budget settings accept four decimal places.
-The minimum covers every budget. The maximum applies to documentaries in
-SEK, USD and EUR without currency conversion. Movies can have no budget.
+The minimum covers every budget. The documentary maximum applies in every
+currency, including newly added currencies. The comparison uses the recorded
+amount without currency conversion. Movies can have no budget.
 
 SQL Server rejects the entire settings update if existing review counts or
 budget amounts would violate the new review limit or minimum budget.
 Triggers check these two rules on direct writes as well. Keep the single
 settings row and use UPDATE to change it.
 
-After the `EnforceDocumentaryLimitsInServicesOnly` migration, the service
-checks documentary limits when assigning actors, creating or updating movies,
-and renaming a genre to Documentary. A serializable transaction protects the
-checks against competing API writes. Direct SQL can exceed both documentary
-limits. Lowering either maximum leaves existing records unchanged, so check
-the affected movies before tightening those limits.
+Application writes and development seeding use [UnitOfWork.SaveChangesAsync](../MovieAPI.Data/Repositories/UnitOfWork.cs).
+It calls `BeforeSaveAsync` inside the transaction. The [validator](../MovieAPI.Data/Repositories/BusinessRuleValidator.cs)
+groups entries by entity type in one switch. It checks pending changes together,
+so two inserts cannot both claim the same title or the last review slot.
+The [field checks](../MovieAPI.Data/Repositories/BusinessRuleValidator.Fields.cs)
+validate inserted and modified fields even when a caller skips the HTTP DTOs.
+New movies allow years 1 through 3000. Updates allow years 1 through 9999.
+The validator also checks duration, title and country length, required names,
+synopsis, budget precision, review ratings and changed foreign keys. A reference
+can point to a stored record or a record being created in the same save.
+See the [direct save tests](../MovieAPI.Tests/BusinessRules/FieldValidationIntegrationTests.cs).
+The [relationship checks](../MovieAPI.Data/Repositories/BusinessRuleValidator.Relationships.cs)
+cover titles, cast membership, details, budget ownership and restricted deletions.
+The [documentary checks](../MovieAPI.Data/Repositories/BusinessRuleValidator.Documentaries.cs)
+combine the final genre, cast, currency and budget.
+
+In [MovieService](../MovieAPI.Services/MovieService.cs), POST, PUT and PATCH use
+`PrepareMovieAsync` to resolve the genre and fill in language and currency names.
+BR-011 requires an existing genre. Clients can supply its ID or name. An unknown
+genre returns HTTP 400 with a field error in Problem Details.
+PATCH applies all operations to a copy first. When a patch changes only the genre
+name, the old ID is cleared so the new name can be resolved. When it supplies
+both fields, they must match. PUT and PATCH share `PrepareAndStageUpdateAsync`.
+
+The service interceptor starts a serializable transaction before the first read.
+Standalone saves start their own transaction. Only the full service operation
+can retry a deadlock because it can repeat the reads and stage the changes again.
+Use the unit of work for application writes. Direct SQL and raw `MovieContext.SaveChanges`
+calls bypass the documentary checks. Check existing data before lowering either
+documentary limit through SQL.
 
 The API returns HTTP 409 for a full cast, a full review list or a conflicting
 genre rename. Movie validation errors return HTTP 400.

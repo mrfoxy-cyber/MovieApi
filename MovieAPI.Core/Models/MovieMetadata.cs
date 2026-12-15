@@ -3,12 +3,16 @@
     public class MovieMetadata
     {
         public const int MaxTitleLength = 450;
+        public const int MaxCountryLength = 100;
+        public const int MaxCreationYear = 3000;
+        public const int MaxYear = 9999;
 
         public int Id { get; set; }
 
         /// <include file="../Documentation/BusinessRules.xml" path="/businessRules/businessRule[@id='BR-001']" />
         public required string Title { get; set; }
         public int Year { get; set; }
+        /// <include file="../Documentation/BusinessRules.xml" path="/businessRules/businessRule[@id='BR-011']" />
         public int GenreId { get; set; }
 
         public Genre Genre { get; set; } = null!; // Navigation property for genre

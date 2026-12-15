@@ -12,6 +12,7 @@ namespace MovieAPI.Data.Repositories
     public class UnitOfWork : IUnitOfwork
     {
         private readonly MovieContext _context;
+        private readonly BusinessRuleValidator _validator;
 
         public IMovieRepository Movies { get; }
         public IActorRepository Actors { get; }
@@ -23,6 +24,7 @@ namespace MovieAPI.Data.Repositories
         public UnitOfWork(MovieContext context)
         {
             _context = context;
+            _validator = new BusinessRuleValidator(context);
 
             Movies = new MovieRepository(context);
             Actors = new ActorRepository(context);
@@ -32,23 +34,37 @@ namespace MovieAPI.Data.Repositories
             Reports = new ReportRepository(context);
         }
 
-        // Read a fresh row inside each serializable transaction, including deadlock retries.
-        public Task<BusinessRuleSettings> GetBusinessRuleSettingsAsync() =>
-            _context.Set<BusinessRuleSettings>().AsNoTracking().SingleAsync(s => s.Id == 1);
+        public Task<BusinessRuleSettings> GetBusinessRuleSettingsAsync() => _validator.GetSettingsAsync();
 
         public bool HasPendingChanges() => _context.ChangeTracker.HasChanges();
 
-        public async Task<int> SaveChangesAsync()
+        public Task<int> SaveChangesAsync() =>
+            // A standalone save has already staged its changes. Only the full service
+            // operation can replay them safely after a deadlock.
+            RunInTransactionAsync(SavePendingChangesAsync, maxDeadlockRetries: 0);
+
+        private async Task<int> SavePendingChangesAsync()
         {
+            await BeforeSaveAsync();
             return await _context.SaveChangesAsync();
         }
 
-        public async Task<T> ExecuteInTransactionAsync<T>(Func<Task<T>> action)
+        private Task BeforeSaveAsync()
+        {
+            var entries = _context.ChangeTracker.Entries()
+                .Where(e => e.State is EntityState.Added or EntityState.Modified or EntityState.Deleted)
+                .ToArray();
+            return _validator.ValidateAsync(entries);
+        }
+
+        public Task<T> ExecuteInTransactionAsync<T>(Func<Task<T>> action) =>
+            RunInTransactionAsync(action, maxDeadlockRetries: 2);
+
+        private async Task<T> RunInTransactionAsync<T>(Func<Task<T>> action, int maxDeadlockRetries)
         {
             if (_context.Database.CurrentTransaction is not null)
                 return await action();
 
-            const int maxDeadlockRetries = 2;
             for (var attempt = 0; ; attempt++)
             {
                 try

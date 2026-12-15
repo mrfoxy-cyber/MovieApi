@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.JsonPatch.SystemTextJson;
 using MovieAPI.Contracts.Services;
 using MovieAPI.Core.DomainContracts;
 using MovieAPI.Core.DTOs;
@@ -12,6 +13,63 @@ namespace MovieAPI.Tests.Services;
 
 public class ServiceBehaviorTests
 {
+    [Theory]
+    [Trait("Priority", "Critical")]
+    [InlineData(null, "Comedy", true)]
+    [InlineData(2, null, true)]
+    [InlineData(2, "Comedy", true)]
+    [InlineData(2, "Drama", false)]
+    [InlineData(1, "Comedy", false)]
+    public async Task PatchResolvesGenreAndChecksBothFieldsWhenSupplied(int? id, string? name, bool valid)
+    {
+        var current = new MovieDTO { Id = 7, Title = "Original", Year = 2024, Duration = 120, GenreId = 1, Genre = "Drama" };
+        MovieDTO? staged = null;
+        var work = new TestUnitOfWork
+        {
+            PendingChanges = true,
+            Movies = RepositoryStub.For<IMovieRepository>((method, args) =>
+            {
+                if (method == nameof(IMovieRepository.GetDetailsAsync)) return Task.FromResult<MovieDTO?>(current);
+                Assert.Equal(nameof(IMovieRepository.StageUpdateAsync), method);
+                staged = Assert.IsType<MovieDTO>(args![0]);
+                return Task.CompletedTask;
+            }),
+            Genres = RepositoryStub.For<IGenreRepository>((method, args) =>
+            {
+                if (id.HasValue)
+                {
+                    Assert.Equal(nameof(IGenreRepository.GetGenreAsync), method);
+                    Assert.Equal(id.Value, args![0]);
+                }
+                else
+                {
+                    Assert.Equal(nameof(IGenreRepository.GetGenreByNameAsync), method);
+                    Assert.Equal(name, args![0]);
+                }
+                return Task.FromResult<GenreDTO?>(new GenreDTO { Id = id ?? 2, Name = id == 1 ? "Drama" : "Comedy" });
+            })
+        };
+        var patch = new JsonPatchDocument<MovieDTO>();
+        if (id.HasValue) patch.Replace(m => m.GenreId, id);
+        if (name is not null) patch.Replace(m => m.Genre, name);
+
+        var result = await ServiceManager.Create(work).Movies.PatchMovieAsync(current.Id, patch);
+
+        Assert.Equal((1, "Drama"), (current.GenreId, current.Genre));
+        Assert.Equal(valid ? 1 : 0, work.SaveCalls);
+        if (valid)
+        {
+            Assert.True(result.IsSuccess, result.Message);
+            Assert.Equal((2, "Comedy"), (staged!.GenreId, staged.Genre));
+        }
+        else
+        {
+            Assert.Equal(ServiceError.Validation, result.Error);
+            Assert.Equal(nameof(MovieDTO.Genre), result.Field);
+            Assert.Null(staged);
+        }
+    }
+
     [Theory]
     [Trait("Priority", "Critical")]
     [InlineData(false)]
@@ -34,7 +92,7 @@ public class ServiceBehaviorTests
                 return Task.FromResult<MovieDTO?>(movie);
             })
         };
-        var patch = new Microsoft.AspNetCore.JsonPatch.SystemTextJson.JsonPatchDocument<MovieDTO>();
+        var patch = new JsonPatchDocument<MovieDTO>();
         patch.Replace(dto => dto.Year, 2025);
         patch.Replace(dto => dto.Synopsis, null);
         patch.Replace(dto => dto.LanguageId, null);
@@ -109,6 +167,9 @@ public class ServiceBehaviorTests
 
     [Theory]
     [Trait("Priority", "Normal")]
+    [Trait("TestType", "Service unit")]
+    [Trait("BusinessRule", "BR-011")]
+    [Trait("TestCase", "BR-011-T02")]
     [InlineData(99, "Drama", null, "GenreId")]
     [InlineData(null, "Missing", null, "Genre")]
     [InlineData(1, "Comedy", "Drama", "Genre")]
@@ -169,6 +230,9 @@ public class ServiceBehaviorTests
 
     [Theory]
     [Trait("Priority", "Critical")]
+    [Trait("TestType", "Service unit")]
+    [Trait("BusinessRule", "BR-011")]
+    [Trait("TestCase", "BR-011-T01")]
     [InlineData(true)]
     [InlineData(false)]
     public async Task MovieCreationWaitsForSaveAndReturnsGeneratedId(bool useGenreName)
@@ -194,8 +258,6 @@ public class ServiceBehaviorTests
             }),
             Movies = RepositoryStub.For<IMovieRepository>((name, args) =>
             {
-                if (name == nameof(IMovieRepository.TitleExistsAsync))
-                    return Task.FromResult(false);
                 Assert.Equal(nameof(IMovieRepository.StageInsertAsync), name);
                 staged = (MovieDTO)args![0]!;
                 return Task.FromResult<Func<MovieDTO>>(() => staged!);
@@ -264,7 +326,6 @@ public class ServiceBehaviorTests
                 Task.FromResult<GenreDTO?>(new GenreDTO { Id = 1, Name = "Drama" })),
             Movies = RepositoryStub.For<IMovieRepository>((name, _) => name switch
             {
-                nameof(IMovieRepository.TitleExistsAsync) => Task.FromResult(false),
                 nameof(IMovieRepository.StageInsertAsync) => Task.FromResult<Func<MovieDTO>>(() => new MovieDTO { Title = "Example" }),
                 _ => throw new InvalidOperationException(name)
             }),
@@ -307,7 +368,6 @@ public class ServiceBehaviorTests
         var work = new TestUnitOfWork
         {
             Movies = RepositoryStub.For<IMovieRepository>((_, _) => Task.FromResult(true)),
-            Reviews = RepositoryStub.For<IReviewRepository>((_, _) => Task.FromResult(0L)),
             Persons = RepositoryStub.For<IPersonRepository>((_, _) => Task.FromResult<PersonDTO?>(null))
         };
 
@@ -316,29 +376,6 @@ public class ServiceBehaviorTests
 
         Assert.Equal(ServiceError.Validation, result.Error);
         Assert.Equal("ReviewerId", result.Field);
-        Assert.Equal(0, work.SaveCalls);
-    }
-
-    [Fact]
-    [Trait("Priority", "Critical")]
-    [Trait("TestType", "Service unit")]
-    [Trait("BusinessRule", "BR-010")]
-    [Trait("TestCase", "BR-010-T01")]
-    public async Task GenreInUseCannotBeDeleted()
-    {
-        var work = new TestUnitOfWork
-        {
-            Genres = RepositoryStub.For<IGenreRepository>((name, _) =>
-            {
-                Assert.Equal(nameof(IGenreRepository.GetGenreAsync), name);
-                return Task.FromResult<GenreDTO?>(new GenreDTO { Id = 1, Name = "Drama" });
-            }),
-            Movies = RepositoryStub.For<IMovieRepository>((_, _) => Task.FromResult(true))
-        };
-
-        var result = await ServiceManager.Create(work).Genres.DeleteGenreAsync(1);
-
-        Assert.Equal(ServiceError.Conflict, result.Error);
         Assert.Equal(0, work.SaveCalls);
     }
 
@@ -471,43 +508,6 @@ public class ServiceBehaviorTests
         Assert.True(verified);
         Assert.Equal(42, result.Value!.Id);
         Assert.Equal(1, work.SaveCalls);
-    }
-
-    [Theory]
-    [Trait("Priority", "Critical")]
-    [Trait("TestType", "Service unit")]
-    [Trait("BusinessRule", "BR-009")]
-    [Trait("TestCase", "BR-009-T01")]
-    [InlineData(DeleteActorResult.Deleted)]
-    [InlineData(DeleteActorResult.NotFound)]
-    [InlineData(DeleteActorResult.HasMovies)]
-    public async Task ActorDeletionSavesOnlyForDeletedOutcome(DeleteActorResult expected)
-    {
-        var actor = new Actor { Id = 3, Person = new Person { Name = "Alex", LastName = "Rivera" } };
-        if (expected == DeleteActorResult.HasMovies)
-            actor.Movies.Add(new MovieMetadata { Id = 7, Title = "Example" });
-
-        var work = new TestUnitOfWork();
-        bool staged = false;
-        work.Actors = RepositoryStub.For<IActorRepository>((method, args) =>
-        {
-            Assert.True(work.InTransaction);
-            if (method == nameof(IActorRepository.GetActorAsync))
-                return Task.FromResult<ActorDTO?>(expected == DeleteActorResult.NotFound
-                    ? null : new ActorDTO { Id = actor.Id, Name = "Alex", LastName = "Rivera" });
-            if (method == nameof(IActorRepository.HasMoviesAsync))
-                return Task.FromResult(expected == DeleteActorResult.HasMovies);
-            Assert.Equal(nameof(IActorRepository.StageDeleteAsync), method);
-            Assert.Equal(actor.Id, args![0]);
-            staged = true;
-            work.PendingChanges = true;
-            return Task.CompletedTask;
-        });
-
-        var result = await ServiceManager.Create(work).Actors.DeleteActorAsync(actor.Id);
-        Assert.Equal(expected, result);
-        Assert.Equal(expected == DeleteActorResult.Deleted, staged);
-        Assert.Equal(staged ? 1 : 0, work.SaveCalls);
     }
 
     [Fact]

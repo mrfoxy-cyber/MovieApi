@@ -7,6 +7,7 @@ using MovieAPI.Data.Extensions;
 using System.Net.NetworkInformation;
 
 using MovieAPI.Core.Errors;
+using MovieAPI.Core.Validation;
 
 namespace MovieAPI.Data.Repositories
 {
@@ -35,14 +36,6 @@ namespace MovieAPI.Data.Repositories
         {
             return await _context.MovieMetadata.AnyAsync(m => m.Id == id);
         }
-
-        public async Task<bool> AnyByGenreAsync(int genreId)
-        {
-            return await _context.MovieMetadata.AnyAsync(movie => movie.GenreId == genreId);
-        }
-
-        public Task<bool> TitleExistsAsync(string title, int? excludingMovieId) =>
-            _context.MovieMetadata.AnyAsync(movie => movie.Title == title && movie.Id != excludingMovieId);
 
         internal IQueryable<MovieDTO> MovieSummaries => _context.MovieDetailsView.Select(row => new MovieDTO
         {
@@ -192,13 +185,19 @@ namespace MovieAPI.Data.Repositories
 
         private void ApplyFields(MovieMetadata metadata, MovieDTO proposed)
         {
+            // Check the nullable DTO fields before mutating a tracked movie.
+            if (proposed.GenreId is not int genreId)
+                throw new BusinessRuleValidationException(ErrorMessages.GenreIdRequired, nameof(proposed.GenreId));
+            var hasDetails = MovieFieldRules.HasDetails(proposed);
+            if (hasDetails && MovieFieldRules.ValidateDetails(proposed) is { } error)
+                throw new BusinessRuleValidationException(error.Message, error.Field);
+
             metadata.Title = proposed.Title;
             metadata.Year = proposed.Year;
             metadata.Duration = proposed.Duration;
             metadata.Country = proposed.Country;
-            metadata.GenreId = proposed.GenreId!.Value;
-            if (proposed.Synopsis is null && proposed.LanguageId is null &&
-                proposed.BudgetAmount is null && proposed.CurrencyId is null)
+            metadata.GenreId = genreId;
+            if (!hasDetails)
             {
                 if (metadata.Details is { } removed)
                 {

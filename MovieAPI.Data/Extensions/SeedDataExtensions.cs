@@ -2,16 +2,17 @@ using System.Data;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using MovieAPI.Core.Models;
+using MovieAPI.Core.DomainContracts;
 
 namespace MovieAPI.Data.Extensions;
 
 public static class SeedDataExtensions
 {
-    public static void SeedData(this IServiceProvider services)
+    public static async Task SeedDataAsync(this IServiceProvider services)
     {
         using var scope = services.CreateScope();
         var context = scope.ServiceProvider.GetRequiredService<MovieContext>();
-        using var transaction = context.Database.BeginTransaction(IsolationLevel.Serializable);
+        await using var transaction = await context.Database.BeginTransactionAsync(IsolationLevel.Serializable);
 
         // Reuse existing rows, including rows added during this run. Never reset the database.
         context.Genre.Load();
@@ -700,8 +701,8 @@ public static class SeedDataExtensions
             }
         }
 
-        context.SaveChanges();
-        transaction.Commit();
+        await scope.ServiceProvider.GetRequiredService<IUnitOfwork>().SaveChangesAsync();
+        await transaction.CommitAsync();
 
         Genre GetGenre(string name)
         {

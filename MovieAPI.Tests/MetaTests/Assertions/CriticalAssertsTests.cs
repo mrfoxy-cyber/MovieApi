@@ -125,7 +125,8 @@ public class CriticalAssertsTests
                     break;
                 case "documentary limits":
                     var documentary = await CreateMovieAsync(movieKey: "m02");
-                    documentary.Details!.Budget.Amount = 1_000_001m;
+                    documentary.Details!.Budget.Currency = new Currencies { Name = "GBP" };
+                    documentary.Details.Budget.Amount = 1_000_001m;
                     while (documentary.Actors.Count < 11)
                         documentary.Actors.Add(new Actor { Person = new Person { Name = "Extra", LastName = "Actor" } });
                     break;

@@ -16,7 +16,7 @@ namespace MovieAPI
 {
     public class Program
     {
-        public static void Main(string[] args)
+        public static async Task Main(string[] args)
         {
             var builder = WebApplication.CreateBuilder(args);
             var connectionString = builder.Configuration.GetConnectionString("MovieContext") ?? throw new InvalidOperationException(ErrorMessages.MovieConnectionStringMissing);
@@ -59,7 +59,7 @@ namespace MovieAPI
             {
                 app.MapOpenApi();
                 app.MapMovieDocumentation();
-                app.Services.SeedData();
+                await app.Services.SeedDataAsync();
             }
 
             app.UseHttpsRedirection();
@@ -81,7 +81,7 @@ namespace MovieAPI
 
             app.MapControllers();
 
-            app.Run();
+            await app.RunAsync();
         }
     }
 }
