@@ -5,8 +5,13 @@ using MovieAPI.Core.Errors;
 
 namespace MovieAPI.Presentation.Controllers;
 
+/// <summary>Converts service errors into consistent HTTP responses.</summary>
 public abstract class ServiceControllerBase : ControllerBase
 {
+    /// <summary>Maps a failed service result to an HTTP error.</summary>
+    /// <typeparam name="T">The type of value the service returns on success.</typeparam>
+    /// <param name="result">The failed service result.</param>
+    /// <returns>A validation problem (400), a missing resource (404) or a conflict (409).</returns>
     protected ActionResult ToErrorResult<T>(ServiceResult<T> result)
     {
         if (result.Error == ServiceError.Validation)

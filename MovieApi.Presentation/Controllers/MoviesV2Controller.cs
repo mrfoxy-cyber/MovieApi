@@ -7,12 +7,20 @@ using MovieAPI.Core.Pagination;
 
 namespace MovieAPI.Presentation.Controllers;
 
+/// <summary>Manages movies in V2 and provides a compact movie lookup in V3.</summary>
 [ApiController]
 [ApiVersion("2.0")]
 [ApiVersion("3.0")]
 [Route("api/v{version:apiVersion}/movies")]
 public class MoviesV2Controller(IServiceManager services) : ServiceControllerBase
 {
+    /// <summary>Lists movies that match all supplied filters.</summary>
+    /// <param name="paging">Page number (default 1) and page size (default 10, maximum 100).</param>
+    /// <param name="genre">Genre name.</param>
+    /// <param name="year">Release year.</param>
+    /// <param name="actor">Actor's first and last name, for example Alex Rivera.</param>
+    /// <param name="title">Exact movie title.</param>
+    /// <returns>A page of movie summaries ordered by ID, without actors or reviews.</returns>
     [HttpGet]
     [MapToApiVersion("2.0")]
     public async Task<ActionResult<PagedResult<MovieSummaryDTO>>> GetMovies(
@@ -26,6 +34,11 @@ public class MoviesV2Controller(IServiceManager services) : ServiceControllerBas
         return Ok(result);
     }
 
+    /// <summary>Gets a movie with its cast and reviews.</summary>
+    /// <param name="id">The movie ID.</param>
+    /// <param name="withActors">V2 includes the cast whether this flag is true or false.</param>
+    /// <returns>The full V2 movie, including its release year as <c>year</c>.</returns>
+    /// <response code="404">No movie has this ID.</response>
     [HttpGet("{id:int}")]
     [MapToApiVersion("2.0")]
     public async Task<IActionResult> GetMovie(int id, [FromQuery] bool withActors = false)
@@ -40,6 +53,11 @@ public class MoviesV2Controller(IServiceManager services) : ServiceControllerBas
         return movie is null ? NotFound() : Ok(movie);
     }
 
+    /// <summary>Gets a movie’s ID, title and release year.</summary>
+    /// <remarks>Use V2 for the full movie, including actors and reviews. V2 calls the release year <c>year</c>.</remarks>
+    /// <param name="id">The movie ID.</param>
+    /// <returns>A compact V3 movie with <c>id</c>, <c>title</c> and <c>releaseYear</c>.</returns>
+    /// <response code="404">No movie has this ID.</response>
     [HttpGet("{id:int}")]
     [MapToApiVersion("3.0")]
     public async Task<ActionResult<MovieV3DTO>> GetMovieV3(int id)
@@ -55,6 +73,10 @@ public class MoviesV2Controller(IServiceManager services) : ServiceControllerBas
         });
     }
 
+    /// <summary>Gets the full movie through the V2 details route.</summary>
+    /// <param name="id">The movie ID.</param>
+    /// <returns>The same movie, cast and reviews as the V2 lookup by ID.</returns>
+    /// <response code="404">No movie has this ID.</response>
     [HttpGet("{id:int}/details")]
     [MapToApiVersion("2.0")]
     public async Task<ActionResult<MovieDTO>> GetMovieDetails(int id)
@@ -64,6 +86,13 @@ public class MoviesV2Controller(IServiceManager services) : ServiceControllerBas
         return Ok(movie);
     }
 
+    /// <summary>Creates a movie with a unique title.</summary>
+    /// <remarks>If you supply both genre fields, they must match. To include details, supply synopsis, languageId, budgetAmount and currencyId together.</remarks>
+    /// <param name="request">Movie fields and an existing genre identified by ID, name or both.</param>
+    /// <returns>The created movie with its assigned ID.</returns>
+    /// <response code="201">The Location header links to the new movie.</response>
+    /// <response code="400">The movie fields or genre are invalid.</response>
+    /// <response code="409">Another movie already has this title.</response>
     [HttpPost]
     [MapToApiVersion("2.0")]
     public async Task<ActionResult<MovieDTO>> CreateMovie(MovieCreateDTO request)
@@ -74,6 +103,14 @@ public class MoviesV2Controller(IServiceManager services) : ServiceControllerBas
         return CreatedAtAction(nameof(GetMovie), new { id = result.Value!.Id }, result.Value);
     }
 
+    /// <summary>Replaces a movie’s editable fields.</summary>
+    /// <remarks>Actors and reviews are preserved. Documentaries allow up to 10 actors and a budget of up to 1,000,000 in SEK, USD or EUR.</remarks>
+    /// <param name="id">The movie ID.</param>
+    /// <param name="request">The replacement movie fields. Omitting all four detail fields removes the existing details.</param>
+    /// <returns>No content on success.</returns>
+    /// <response code="400">The movie fields or documentary limits are invalid.</response>
+    /// <response code="404">No movie has this ID.</response>
+    /// <response code="409">Another movie already has this title.</response>
     [HttpPut("{id:int}")]
     [MapToApiVersion("2.0")]
     public async Task<IActionResult> UpdateMovie(int id, MovieUpdateDTO request)
@@ -82,6 +119,15 @@ public class MoviesV2Controller(IServiceManager services) : ServiceControllerBas
         return result.IsSuccess ? NoContent() : ToErrorResult(result);
     }
 
+    /// <summary>Replaces selected movie fields using JSON Patch.</summary>
+    /// <remarks>Send <c>application/json-patch+json</c>. Supported paths: /title, /year, /duration, /country, /genreId, /genre, /synopsis, /languageId, /budgetAmount and /currencyId.</remarks>
+    /// <param name="id">The movie ID.</param>
+    /// <param name="patchDocument">An array of replace operations, for example <c>[{"op":"replace","path":"/year","value":2026}]</c>.</param>
+    /// <returns>A confirmation, the distinct paths supplied and the resulting movie.</returns>
+    /// <response code="400">An operation, path or resulting movie is invalid.</response>
+    /// <response code="404">No movie has this ID.</response>
+    /// <response code="409">Another movie already has this title.</response>
+    /// <response code="415">The request does not use a supported JSON Patch media type.</response>
     [HttpPatch("{id:int}")]
     [MapToApiVersion("2.0")]
     [Consumes("application/json-patch+json")]
@@ -98,6 +144,10 @@ public class MoviesV2Controller(IServiceManager services) : ServiceControllerBas
         });
     }
 
+    /// <summary>Deletes a movie.</summary>
+    /// <param name="id">The movie ID.</param>
+    /// <returns>No content on success.</returns>
+    /// <response code="404">No movie has this ID.</response>
     [HttpDelete("{id:int}")]
     [MapToApiVersion("2.0")]
     public async Task<IActionResult> DeleteMovie(int id)

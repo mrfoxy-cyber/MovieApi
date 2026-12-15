@@ -9,11 +9,15 @@ using MovieAPI.Core.Errors;
 
 namespace MovieAPI.Presentation.Controllers
 {
+    /// <summary>Manages actors, their personal details and movie credits.</summary>
     [ApiController]
     [ApiVersion("2.0")]
     [Route("api/v{version:apiVersion}/actors")]
     public class ActorsV2Controller(IServiceManager services) : ServiceControllerBase
     {
+        /// <summary>Lists actors and their personal details.</summary>
+        /// <param name="paging">Page number (default 1) and page size (default 10, maximum 100).</param>
+        /// <returns>A page of actors ordered by actor ID.</returns>
         [HttpGet]
         public async Task<ActionResult<PagedResult<ActorDTO>>> GetActors(
             [FromQuery] PagingParameters paging)
@@ -24,6 +28,11 @@ namespace MovieAPI.Presentation.Controllers
             return Ok(actors);
         }
 
+        /// <summary>Creates an actor and a linked person.</summary>
+        /// <param name="request">First and last names, with an optional stage name and birth date.</param>
+        /// <returns>The created actor with the assigned actor ID.</returns>
+        /// <response code="201">The Location header links to the new actor.</response>
+        /// <response code="400">The actor details are invalid.</response>
         [HttpPost("Create")]
         public async Task<ActionResult<ActorDTO>> CreateActor(ActorDTO request)
         {
@@ -35,6 +44,10 @@ namespace MovieAPI.Presentation.Controllers
                                     actor);
         }
 
+        /// <summary>Gets an actor by ID.</summary>
+        /// <param name="id">The actor ID.</param>
+        /// <returns>The actor’s stage name and personal details.</returns>
+        /// <response code="404">No actor has this ID.</response>
         [HttpGet("{id:int}")]
         public async Task<ActionResult<ActorDTO>> GetActorById(int id)
         {
@@ -48,7 +61,12 @@ namespace MovieAPI.Presentation.Controllers
             return Ok(actor);
         }
 
-        // PUT /api/v2/actors/5 updates actor 5's stage name and personal details.
+        /// <summary>Updates an actor’s stage name and personal details.</summary>
+        /// <param name="id">The actor ID.</param>
+        /// <param name="request">The replacement stage name, first name, last name and birth date.</param>
+        /// <returns>A confirmation and the updated actor ID.</returns>
+        /// <response code="400">The actor details are invalid.</response>
+        /// <response code="404">No actor has this ID.</response>
         [HttpPut("{id:int}")]
         public async Task<IActionResult> PutActor(int id, ActorDTO request)
         {
@@ -66,7 +84,11 @@ namespace MovieAPI.Presentation.Controllers
             });
         }
 
-        // DELETE /api/v2/actors/5 deletes an actor that has no movie associations.
+        /// <summary>Deletes an actor who has no movie credits.</summary>
+        /// <param name="id">The actor ID.</param>
+        /// <returns>A confirmation and the deleted actor ID.</returns>
+        /// <response code="404">No actor has this ID.</response>
+        /// <response code="409">The actor is still assigned to at least one movie.</response>
         [HttpDelete("{id:int}")]
         public async Task<IActionResult> DeleteActor(int id)
         {
@@ -88,6 +110,12 @@ namespace MovieAPI.Presentation.Controllers
             };
         }
 
+        /// <summary>Adds an existing actor to a movie’s cast.</summary>
+        /// <param name="movieId">The movie ID.</param>
+        /// <param name="actorId">The actor ID.</param>
+        /// <returns>No content on success.</returns>
+        /// <response code="404">The movie or actor does not exist.</response>
+        /// <response code="409">The actor is already in the cast or the documentary already has 10 actors.</response>
         [HttpPost("/api/v{version:apiVersion}/movies/{movieId:int}/actors/{actorId:int}")]
         public async Task<IActionResult> AddActorToMovie(int movieId, int actorId)
         {
