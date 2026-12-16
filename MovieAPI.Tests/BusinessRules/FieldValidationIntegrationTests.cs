@@ -83,7 +83,7 @@ public class FieldValidationIntegrationTests : DatabaseFixture
         }
 
         request.Add(movie);
-        work.Genres.StageInsert(new GenreWriteDTO { Name = "Unrelated" });
+        work.Genres.StageInsert(new GenreCreateDTO { Name = "Unrelated" });
         await AssertRejectedAsync(work, field);
         Assert.Equal(1, await Db.MovieMetadata.CountAsync());
         Assert.False(await Db.Genre.AnyAsync(g => g.Name == "Unrelated"));
@@ -101,7 +101,7 @@ public class FieldValidationIntegrationTests : DatabaseFixture
         await using var request = CreateContext();
         var work = new UnitOfWork(request);
         request.Add(new MovieMetadata { Title = "New movie", Year = 2025, Duration = 120, GenreId = genreId });
-        work.Genres.StageInsert(new GenreWriteDTO { Name = "Unrelated" });
+        work.Genres.StageInsert(new GenreCreateDTO { Name = "Unrelated" });
 
         await AssertRejectedAsync(work, nameof(MovieMetadata.GenreId));
         Assert.Equal(1, await Db.MovieMetadata.CountAsync());
@@ -186,12 +186,12 @@ public class FieldValidationIntegrationTests : DatabaseFixture
         var movie = await CreateMovieAsync(movieKey: "m01");
         await using var request = CreateContext();
         var work = new UnitOfWork(request);
-        work.Actors.StageInsert(new ActorDTO { Name = " ", LastName = "Rivera" });
+        work.Actors.StageInsert(new ActorCreateDTO { Name = " ", LastName = "Rivera" });
         await AssertRejectedAsync(work, "Name");
         var person = await request.Set<Person>().FirstAsync();
         person.LastName = " ";
         await AssertRejectedAsync(work, "LastName");
-        work.Genres.StageInsert(new GenreWriteDTO { Name = " " });
+        work.Genres.StageInsert(new GenreCreateDTO { Name = " " });
         await AssertRejectedAsync(work, "Name");
         Assert.Equal(movie.Actors.Count, await Db.Actor.CountAsync());
     }

@@ -24,7 +24,7 @@ public class ServiceInterceptorTests
                 return Task.FromResult(genre);
 
             Assert.Equal(nameof(IGenreRepository.StageUpdateAsync), method);
-            var update = Assert.IsType<GenreWriteDTO>(args![1]);
+            var update = Assert.IsType<GenreUpdateDTO>(args![1]);
             work.PendingChanges = genre.Name != update.Name;
             genre.Name = update.Name;
             return Task.FromResult(genre);
@@ -37,7 +37,7 @@ public class ServiceInterceptorTests
         };
 
         var genres = ServiceManager.Create(work).Genres;
-        var result = await genres.UpdateGenreAsync(genre.Id, new GenreWriteDTO { Name = name });
+        var result = await genres.UpdateGenreAsync(genre.Id, new GenreUpdateDTO { Name = name });
 
         Assert.True(result.IsSuccess);
         Assert.Equal(expectedSaves, work.SaveCalls);
@@ -51,7 +51,7 @@ public class ServiceInterceptorTests
         var work = new TestUnitOfWork { PendingChanges = true };
         var genres = ServiceManager.Create(work).Genres;
 
-        var result = await genres.CreateGenreAsync(new GenreWriteDTO { Name = " " });
+        var result = await genres.CreateGenreAsync(new GenreCreateDTO { Name = " " });
 
         Assert.Equal(ServiceError.Validation, result.Error);
         Assert.Equal(0, work.SaveCalls);

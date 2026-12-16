@@ -41,7 +41,7 @@ namespace MovieAPI.Presentation.Controllers
         [ProducesResponseType<ActorDTO>(StatusCodes.Status201Created)]
         [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
         [ProducesResponseType<ProblemDetails>(StatusCodes.Status415UnsupportedMediaType)]
-        public async Task<ActionResult<ActorDTO>> CreateActor(ActorDTO request)
+        public async Task<ActionResult<ActorDTO>> CreateActor(ActorCreateDTO request)
         {
             var result = await services.Actors.CreateActorAsync(request);
             if (!result.IsSuccess) return ToErrorResult(result);
@@ -82,7 +82,7 @@ namespace MovieAPI.Presentation.Controllers
         [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
         [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
         [ProducesResponseType<ProblemDetails>(StatusCodes.Status415UnsupportedMediaType)]
-        public async Task<IActionResult> PutActor(int id, ActorDTO request)
+        public async Task<IActionResult> PutActor(int id, ActorUpdateDTO request)
         {
             var actor = await services.Actors.UpdateActorAsync(id, request);
 

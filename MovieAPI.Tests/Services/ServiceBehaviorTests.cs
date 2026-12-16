@@ -102,7 +102,7 @@ public class ServiceBehaviorTests
         var result = await ServiceManager.Create(work).Movies.PatchMovieAsync(movie.Id, patch);
 
         Assert.Equal(ServiceError.Validation, result.Error);
-        Assert.Equal("LanguageId", result.Field);
+        Assert.Equal(hasDetails ? "LanguageId" : "Details", result.Field);
         Assert.Equal(2024, movie.Year);
         Assert.Equal(hasDetails ? "Original synopsis" : null, movie.Synopsis);
         Assert.Equal(0, work.SaveCalls);
@@ -428,7 +428,7 @@ public class ServiceBehaviorTests
         work.Genres = RepositoryStub.For<IGenreRepository>((method, args) =>
         {
             Assert.Equal(nameof(IGenreRepository.StageInsert), method);
-            var request = Assert.IsType<GenreWriteDTO>(args![0]);
+            var request = Assert.IsType<GenreCreateDTO>(args![0]);
             staged = new GenreDTO { Name = request.Name };
             work.PendingChanges = true;
             return (Func<GenreDTO>)(() => staged);
@@ -440,7 +440,7 @@ public class ServiceBehaviorTests
             return Task.FromResult(1);
         };
 
-        var result = await ServiceManager.Create(work).Genres.CreateGenreAsync(new GenreWriteDTO { Name = "Drama" });
+        var result = await ServiceManager.Create(work).Genres.CreateGenreAsync(new GenreCreateDTO { Name = "Drama" });
 
         Assert.True(result.IsSuccess);
         Assert.Equal(12, result.Value!.Id);
@@ -461,12 +461,12 @@ public class ServiceBehaviorTests
         {
             Assert.Equal(nameof(IActorRepository.StageInsert), method);
             work.PendingChanges = true;
-            return repository.StageInsert(Assert.IsType<ActorDTO>(args![0]));
+            return repository.StageInsert(Assert.IsType<ActorCreateDTO>(args![0]));
         });
         work.Save = () => Task.FromResult(1);
 
         var failure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            ServiceManager.Create(work).Actors.CreateActorAsync(new ActorDTO { Name = "Alex", LastName = "Rivera" }));
+            ServiceManager.Create(work).Actors.CreateActorAsync(new ActorCreateDTO { Name = "Alex", LastName = "Rivera" }));
 
         Assert.Contains("Expected 2 saved entries", failure.Message);
         Assert.Equal(1, work.SaveCalls);
@@ -483,7 +483,8 @@ public class ServiceBehaviorTests
         {
             Assert.True(work.InTransaction);
             Assert.Equal(nameof(IActorRepository.StageInsert), method);
-            staged = Assert.IsType<ActorDTO>(args![0]);
+            var input = Assert.IsType<ActorCreateDTO>(args![0]);
+            staged = new ActorDTO { Name = input.Name, LastName = input.LastName };
             work.PendingChanges = true;
             return (Func<int, Task<ActorDTO>>)(savedEntries =>
             {
@@ -503,7 +504,7 @@ public class ServiceBehaviorTests
         };
 
         var result = await ServiceManager.Create(work).Actors.CreateActorAsync(
-            new ActorDTO { Name = "Alex", LastName = "Rivera" });
+            new ActorCreateDTO { Name = "Alex", LastName = "Rivera" });
 
         Assert.True(verified);
         Assert.Equal(42, result.Value!.Id);
@@ -525,7 +526,7 @@ public class ServiceBehaviorTests
 
         var persons = ServiceManager.Create(work).Persons;
         Assert.Null(await persons.GetPersonByIdAsync(7));
-        Assert.Null(await persons.UpdatePersonAsync(7, new PersonDTO { Name = "Alex", LastName = "Rivera" }));
+        Assert.Null(await persons.UpdatePersonAsync(7, new PersonUpdateDTO { Name = "Alex", LastName = "Rivera" }));
         Assert.Equal(new[] { false, true }, observedTransactions);
         Assert.Equal(0, work.SaveCalls);
     }
@@ -544,9 +545,9 @@ public class ServiceBehaviorTests
         context.AttachRange(actor, otherActor);
         var repository = new MovieAPI.Data.Repositories.PersonRepository(context);
 
-        var result = await repository.StageUpdateAsync(10, new PersonDTO
+        var result = await repository.StageUpdateAsync(10, new PersonUpdateDTO
         {
-            Id = 999, Name = "Alexandra", LastName = "Rivera", BirthDate = new DateTime(1990, 5, 12)
+            Name = "Alexandra", LastName = "Rivera", BirthDate = new DateTime(1990, 5, 12)
         });
 
         Assert.Same(person, actor.Person);

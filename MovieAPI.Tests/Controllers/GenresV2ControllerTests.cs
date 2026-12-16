@@ -41,7 +41,7 @@ public class GenresV2ControllerTests
     [Fact]
     public async Task CreateGenreReturnsSavedGenreAndLookupRoute()
     {
-        var request = new GenreWriteDTO { Name = "Drama" };
+        var request = new GenreCreateDTO { Name = "Drama" };
         var saved = new GenreDTO { Id = 2, Name = request.Name };
         var service = ControllerTestServices.Returns<IGenreService, ServiceResult<GenreDTO>>(
             nameof(IGenreService.CreateGenreAsync), ServiceResult<GenreDTO>.Success(saved), request);
@@ -58,7 +58,7 @@ public class GenresV2ControllerTests
     [Fact]
     public async Task UpdateGenreReturnsNoContentOnSuccess()
     {
-        var request = new GenreWriteDTO { Name = "Drama" };
+        var request = new GenreUpdateDTO { Name = "Drama" };
         var saved = new GenreDTO { Id = 2, Name = request.Name };
         var service = ControllerTestServices.Returns<IGenreService, ServiceResult<GenreDTO>>(
             nameof(IGenreService.UpdateGenreAsync), ServiceResult<GenreDTO>.Success(saved), 2, request);

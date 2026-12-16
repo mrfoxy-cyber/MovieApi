@@ -3,7 +3,7 @@ using MovieAPI.Core.Models;
 
 namespace MovieAPI.Core.DTOs;
 
-public class GenreWriteDTO
+public sealed class GenreCreateDTO
 {
     [Required]
     [MaxLength(TextLimits.GenreName)]

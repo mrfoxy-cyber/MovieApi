@@ -49,7 +49,7 @@ internal sealed class ActorService(IUnitOfwork unitOfWork) : IActorService
     }
 
     [UnitOfWork]
-    public Task<ServiceResult<ActorDTO>> CreateActorAsync(ActorDTO request)
+    public Task<ServiceResult<ActorDTO>> CreateActorAsync(ActorCreateDTO request)
     {
         var verifyAfterSave = unitOfWork.Actors.StageInsert(request);
         return Task.FromResult(ServiceResult<ActorDTO>.SuccessAfterSave(verifyAfterSave));
@@ -66,6 +66,6 @@ internal sealed class ActorService(IUnitOfwork unitOfWork) : IActorService
     }
 
     [UnitOfWork]
-    public Task<ActorDTO?> UpdateActorAsync(int id, ActorDTO request) =>
+    public Task<ActorDTO?> UpdateActorAsync(int id, ActorUpdateDTO request) =>
         unitOfWork.Actors.StageUpdateAsync(id, request);
 }

@@ -35,9 +35,9 @@ public class ActorRepository(MovieContext context) : IActorRepository
                 stored.Movies.Any(movie => movie.Title == title)))
             .OrderBy(actor => actor.Id).ToPagedResultAsync(paging);
 
-    public Func<int, Task<ActorDTO>> StageInsert(ActorDTO request)
+    public Func<int, Task<ActorDTO>> StageInsert(ActorCreateDTO request)
     {
-        // Ignore the request ID: SQL generates identities for both stored rows.
+        // SQL generates the actor and person IDs when the unit of work saves.
         var actor = new Actor
         {
             StageName = request.StageName,
@@ -71,7 +71,7 @@ public class ActorRepository(MovieContext context) : IActorRepository
         return ToDto(stored);
     }
 
-    public async Task<ActorDTO?> StageUpdateAsync(int actorId, ActorDTO request)
+    public async Task<ActorDTO?> StageUpdateAsync(int actorId, ActorUpdateDTO request)
     {
         var actor = await context.Actor.Include(item => item.Person)
             .SingleOrDefaultAsync(item => item.Id == actorId);

@@ -83,20 +83,53 @@ public class MoviesV2Controller(IServiceManager services) : ServiceControllerBas
         });
     }
 
-    /// <summary>Gets the full movie through the V2 details route.</summary>
+    /// <summary>Gets the movie, its optional details, cast and reviews.</summary>
     /// <param name="id">The movie ID.</param>
-    /// <response code="200">The same movie, cast and reviews as the V2 lookup by ID.</response>
+    /// <response code="200">Separate movie and details objects. Details are null until supplied.</response>
     /// <response code="404">No movie has this ID.</response>
     [HttpGet("{id:int}/details")]
     [MapToApiVersion("2.0")]
-    [ProducesResponseType<MovieDTO>(StatusCodes.Status200OK)]
+    [ProducesResponseType<MovieDetailDTO>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
-    public async Task<ActionResult<MovieDTO>> GetMovieDetails(int id)
+    public async Task<ActionResult<MovieDetailDTO>> GetMovieDetails(int id)
     {
         var movie = await services.Movies.GetMovieDetailsAsync(id);
         if (movie is null) return NotFound();
         return Ok(movie);
     }
+
+    /// <summary>Creates or replaces only the movie details and budget.</summary>
+    /// <param name="id">The existing movie ID.</param>
+    /// <param name="request">Supply the synopsis, language ID, budget amount and currency ID together.</param>
+    /// <response code="201">Details were created. Location links to the details view.</response>
+    /// <response code="204">Existing details were replaced.</response>
+    /// <response code="400">The details, references or budget are invalid.</response>
+    /// <response code="404">No movie has this ID.</response>
+    /// <response code="415">The request body has an unsupported media type.</response>
+    [HttpPut("{id:int}/details")]
+    [MapToApiVersion("2.0")]
+    [ProducesResponseType(StatusCodes.Status201Created)]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status415UnsupportedMediaType)]
+    public async Task<IActionResult> PutMovieDetails(int id, MovieDetailsUpdateDTO request)
+    {
+        var result = await services.Movies.PutMovieDetailsAsync(id, request);
+        if (!result.IsSuccess) return ToErrorResult(result);
+        return result.Value ? CreatedAtAction(nameof(GetMovieDetails), new { id }, null) : NoContent();
+    }
+
+    /// <summary>Removes the details and budget while keeping the movie, cast and reviews.</summary>
+    /// <param name="id">The movie ID.</param>
+    /// <response code="204">The details and budget were deleted.</response>
+    /// <response code="404">The movie or its details do not exist.</response>
+    [HttpDelete("{id:int}/details")]
+    [MapToApiVersion("2.0")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> DeleteMovieDetails(int id) =>
+        await services.Movies.DeleteMovieDetailsAsync(id) ? NoContent() : NotFound();
 
     /// <summary>Creates a movie with a unique title.</summary>
     /// <remarks>If you supply both genre fields, they must match. To include details, supply synopsis, languageId, budgetAmount and currencyId together.</remarks>
@@ -119,10 +152,10 @@ public class MoviesV2Controller(IServiceManager services) : ServiceControllerBas
         return CreatedAtAction(nameof(GetMovie), new { id = result.Value!.Id }, result.Value);
     }
 
-    /// <summary>Replaces a movie’s editable fields.</summary>
-    /// <remarks>Actors and reviews are preserved. Configured cast and budget limits apply to documentaries. The minimum budget applies to every genre.</remarks>
+    /// <summary>Replaces movie metadata and preserves the details, budget, cast and reviews.</summary>
+    /// <remarks>Use PUT or DELETE on the details route to replace or remove details. A genre change must respect the existing budget and cast.</remarks>
     /// <param name="id">The movie ID.</param>
-    /// <param name="request">The replacement movie fields. Omitting all four detail fields removes the existing details.</param>
+    /// <param name="request">The title, year, duration, genre and optional country.</param>
     /// <response code="204">The movie was updated. No response body.</response>
     /// <response code="400">The movie fields or documentary limits are invalid.</response>
     /// <response code="404">No movie has this ID.</response>
@@ -142,11 +175,15 @@ public class MoviesV2Controller(IServiceManager services) : ServiceControllerBas
     }
 
     /// <summary>Replaces selected movie fields using JSON Patch.</summary>
-    /// <remarks>Send <c>application/json-patch+json</c>. Supported paths: /title, /year, /duration, /country, /genreId, /genre, /synopsis, /languageId, /budgetAmount and /currencyId.</remarks>
+    /// <remarks>Send <c>application/json-patch+json</c>. Use /movie/title, /movie/year, /movie/duration, /movie/country, /movie/genreId or /movie/genre.
+    /// For existing details, use /details/synopsis, /details/languageId, /details/budgetAmount or /details/currencyId.
+    /// Flat paths such as /year and /budgetAmount follow the same rules.
+    /// If details are null, create them first with PUT /api/v2/movies/{id}/details.
+    /// Any attempt to patch missing details rejects the entire request.</remarks>
     /// <param name="id">The movie ID.</param>
-    /// <param name="patchDocument">An array of replace operations, for example <c>[{"op":"replace","path":"/year","value":2026}]</c>.</param>
+    /// <param name="patchDocument">An array of replace operations. The year example works with or without details.</param>
     /// <response code="200">A confirmation, the distinct paths supplied and the resulting movie.</response>
-    /// <response code="400">An operation, path or resulting movie is invalid.</response>
+    /// <response code="400">An operation, path or resulting movie is invalid, or the requested details do not exist.</response>
     /// <response code="404">No movie has this ID.</response>
     /// <response code="409">Another movie already has this title.</response>
     /// <response code="415">The request does not use a supported JSON Patch media type.</response>
@@ -165,9 +202,7 @@ public class MoviesV2Controller(IServiceManager services) : ServiceControllerBas
 
         var fields = patchDocument.Operations.Select(operation => operation.path!)
             .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
-        return Ok(new MoviePatchResponse(
-            fields.Length == 0 ? "No changes requested." : "Movie updated.",
-            fields, result.Value!));
+        return Ok(new MoviePatchResponse(fields, MovieDetailDTO.From(result.Value!)));
     }
 
     /// <summary>Deletes a movie.</summary>

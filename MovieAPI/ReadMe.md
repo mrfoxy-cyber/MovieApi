@@ -4,6 +4,73 @@ For database changes, follow the [Database Migrations Guide](../Database-Migrati
 
 The guide uses the current project structure: migrations live in `MovieAPI.Data`, and `MovieAPI.Exercise5` is the startup project.
 
+## Request and response DTOs
+
+SQL Server generates IDs for new records. PUT uses the ID from the URL.
+For example, `POST /api/v2/actors/Create` accepts this body
+
+```json
+{
+  "name": "Alex",
+  "lastName": "Rivera",
+  "stageName": "Alex Rivers"
+}
+```
+
+The API returns HTTP 201 with the generated actor ID in the response and a
+`Location` header for the new actor. Stage name and birth date are optional.
+
+| Resource | POST body | PUT body | GET by ID |
+|---|---|---|---|
+| Actors | `ActorCreateDTO` | `ActorUpdateDTO` | `ActorDTO` |
+| Persons | — | `PersonUpdateDTO` | `PersonDTO` |
+| Genres | `GenreCreateDTO` | `GenreUpdateDTO` | `GenreDTO` |
+| Movies (v2) | `MovieCreateDTO` | `MovieUpdateDTO` | `MovieDTO` |
+| Reviews | `ReviewCreateDTO` | — | `ReviewDTO` |
+
+Relationship IDs such as `genreId` and `reviewerId` identify existing records.
+
+### Movie details in v2
+
+| Request | Behaviour |
+|---|---|
+| POST `/api/v2/movies` | Create the movie. Include all four detail fields at the top level to create details at the same time. |
+| PUT `/api/v2/movies/{id}` | Replace title, year, duration, genre and country. Existing details, budget, actors and reviews stay in place. |
+| GET `/api/v2/movies/{id}/details` | Return `movie`, `details`, `actors` and `reviews`. A movie without details has `"details": null`. |
+| PUT `/api/v2/movies/{id}/details` | Supply all four fields in `MovieDetailsUpdateDTO`. Creation returns 201 with a Location header. Replacement returns 204. |
+| DELETE `/api/v2/movies/{id}/details` | Remove the details and their budget. Return 204 on success or 404 if either the movie or its details are missing. |
+| PATCH `/api/v2/movies/{id}` | Update movie fields and existing details in one transaction. |
+
+Use the details PUT for this body, choosing existing language and currency IDs.
+
+```json
+{
+  "synopsis": "Two siblings board the last ferry home.",
+  "languageId": 1,
+  "budgetAmount": 500000,
+  "currencyId": 1
+}
+```
+
+For PATCH, send `application/json-patch+json`. For example, change the title and
+the budget of a movie that already has details in one request.
+
+```json
+[
+  { "op": "replace", "path": "/movie/title", "value": "Last Ferry" },
+  { "op": "replace", "path": "/details/budgetAmount", "value": 550000 }
+]
+```
+
+The original flat paths such as `/title` and `/budgetAmount` also work.
+If `details` is null, create the details first with `PUT /api/v2/movies/{id}/details`.
+Patching missing details returns HTTP 400 even if you supply all four fields.
+No changes in that request are saved. You can still patch movie fields on their own.
+PATCH returns the same nested objects as GET on the details route, plus
+`message` and `patchedFields`. The ordinary GET by movie ID keeps its flat response.
+Clients that used to send details with a movie PUT should move those changes
+to the details route or use PATCH for a combined edit.
+
 ## Business rules
 
 Edit [BusinessRules.xml](../MovieAPI.Core/Documentation/BusinessRules.xml) for
@@ -348,7 +415,7 @@ cover titles, cast membership, details, budget ownership and restricted deletion
 The [documentary checks](../MovieAPI.Data/Repositories/BusinessRuleValidator.Documentaries.cs)
 combine the final genre, cast, currency and budget.
 
-In [MovieService](../MovieAPI.Services/MovieService.cs), POST, PUT and PATCH use
+In [MovieService](../MovieAPI.Services/MovieService.cs), movie POST, metadata PUT and PATCH use
 `PrepareMovieAsync` to resolve the genre and fill in language and currency names.
 BR-011 requires an existing genre. Clients can supply its ID or name. An unknown
 genre returns HTTP 400 with a field error in Problem Details.

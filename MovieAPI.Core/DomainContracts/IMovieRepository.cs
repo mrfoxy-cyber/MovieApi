@@ -15,7 +15,10 @@ namespace MovieAPI.Core.DomainContracts
         Task<Languages?> GetLanguageAsync(int id);
         Task<Currencies?> GetCurrencyAsync(int id);
         Task<Func<MovieDTO>> StageInsertAsync(MovieDTO proposed);
-        Task StageUpdateAsync(MovieDTO proposed);
+        Task StageUpdateAsync(MovieDTO proposed, bool updateDetails = true);
+        // True when this movie gains its first details row, false for a replacement.
+        Task<bool> StagePutDetailsAsync(int id, MovieDetailsUpdateDTO request);
+        Task<bool> StageDeleteDetailsAsync(int id);
         Task<bool> StageDeleteAsync(int id);
 
     }

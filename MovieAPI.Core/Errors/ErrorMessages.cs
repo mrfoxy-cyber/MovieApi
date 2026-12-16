@@ -38,6 +38,8 @@ public static class ErrorMessages
     public const string BudgetNegative = "Budget cannot be negative.";
     public const string MovieFieldCannotBePatched = "The requested movie field cannot be patched.";
     public const string PatchMustReplaceField = "Use replace with an individual field.";
+    public static string PatchRequiresMovieDetails(int movieId) =>
+        $"This movie has no details yet. Create them first with PUT /api/v2/movies/{movieId}/details.";
 
     public const string ActorAlreadyAssigned = "The actor is already assigned to this movie.";
     public const string MovieAlreadyHasDetails = "The movie already has a details record.";

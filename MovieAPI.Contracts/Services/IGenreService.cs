@@ -12,8 +12,8 @@ namespace MovieAPI.Contracts.Services
     {
         Task<PagedResult<GenreDTO>> GetAllGenresAsync(PagingParameters pagingParameters);
         Task<GenreDTO?> GetGenreByIdAsync(int id);
-        Task<ServiceResult<GenreDTO>> CreateGenreAsync(GenreWriteDTO request);
-        Task<ServiceResult<GenreDTO>> UpdateGenreAsync(int id, GenreWriteDTO request);
+        Task<ServiceResult<GenreDTO>> CreateGenreAsync(GenreCreateDTO request);
+        Task<ServiceResult<GenreDTO>> UpdateGenreAsync(int id, GenreUpdateDTO request);
         Task<ServiceResult<bool>> DeleteGenreAsync(int id);
     }
 }

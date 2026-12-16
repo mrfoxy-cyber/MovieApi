@@ -38,7 +38,7 @@ public class GenreRepository(MovieContext context) : IGenreRepository
             .Where(genre => !context.MovieMetadata.Any(movie => movie.GenreId == genre.Id))
             .Select(Projection).OrderBy(genre => genre.Id).ToPagedResultAsync(paging);
 
-    public Func<GenreDTO> StageInsert(GenreWriteDTO request)
+    public Func<GenreDTO> StageInsert(GenreCreateDTO request)
     {
         var genre = new Genre { Name = request.Name };
         context.Genre.Add(genre);
@@ -46,7 +46,7 @@ public class GenreRepository(MovieContext context) : IGenreRepository
         return () => ToDto(genre);
     }
 
-    public async Task<GenreDTO?> StageUpdateAsync(int genreId, GenreWriteDTO request)
+    public async Task<GenreDTO?> StageUpdateAsync(int genreId, GenreUpdateDTO request)
     {
         var genre = await context.Genre.FindAsync(genreId);
         if (genre is null) return null;

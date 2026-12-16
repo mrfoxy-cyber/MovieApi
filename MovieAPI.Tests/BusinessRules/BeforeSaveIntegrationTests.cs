@@ -159,7 +159,7 @@ public class BeforeSaveIntegrationTests : DatabaseFixture
         var work = new UnitOfWork(request);
         var budget = await request.Set<Budget>().SingleAsync();
         budget.Amount = 1_000_001m;
-        work.Genres.StageInsert(new GenreWriteDTO { Name = "Comedy" });
+        work.Genres.StageInsert(new GenreCreateDTO { Name = "Comedy" });
 
         var failure = await Assert.ThrowsAsync<BusinessRuleValidationException>(work.SaveChangesAsync);
         Assert.Equal(ErrorMessages.DocumentaryBudgetLimitExceeded("EUR", 1_000_000), failure.Message);

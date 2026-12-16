@@ -12,7 +12,7 @@ public interface IGenreRepository
     Task<GenreDTO?> GetGenreByMovieIdAsync(int movieId);
 
     // Stage changes only; the interceptor saves them and then builds creation results.
-    Func<GenreDTO> StageInsert(GenreWriteDTO request);
-    Task<GenreDTO?> StageUpdateAsync(int genreId, GenreWriteDTO request);
+    Func<GenreDTO> StageInsert(GenreCreateDTO request);
+    Task<GenreDTO?> StageUpdateAsync(int genreId, GenreUpdateDTO request);
     Task<bool> StageDeleteAsync(int genreId);
 }

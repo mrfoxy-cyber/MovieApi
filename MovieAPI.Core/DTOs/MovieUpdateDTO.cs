@@ -4,7 +4,7 @@ using MovieAPI.Core.Models;
 
 namespace MovieAPI.Core.DTOs;
 
-// Only fields the client can supply when updating a movie.
+// PUT /movies/{id} replaces metadata. Details have their own PUT and DELETE.
 public class MovieUpdateDTO
 {
     [Required(ErrorMessage = ErrorMessages.MovieTitleRequired)]
@@ -24,9 +24,4 @@ public class MovieUpdateDTO
     public int? GenreId { get; set; }
     [MaxLength(TextLimits.GenreName)]
     public string? Genre { get => field; set => field = value is null ? null : TextCleanup.Trim(value); }
-    [MaxLength(TextLimits.Synopsis)]
-    public string? Synopsis { get; set; }
-    public int? LanguageId { get; set; }
-    public decimal? BudgetAmount { get; set; }
-    public int? CurrencyId { get; set; }
 }

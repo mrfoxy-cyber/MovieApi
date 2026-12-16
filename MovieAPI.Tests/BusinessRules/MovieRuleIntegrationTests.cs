@@ -34,7 +34,7 @@ public class MovieRuleIntegrationTests : DatabaseFixture
         Assert.Equal(ErrorMessages.GenreInUse, result.Message);
         Assert.False(work.HasPendingChanges());
         Assert.True(await Db.Genre.AnyAsync(g => g.Id == movie.GenreId));
-        var unused = await genres.CreateGenreAsync(new GenreWriteDTO { Name = "Unused" });
+        var unused = await genres.CreateGenreAsync(new GenreCreateDTO { Name = "Unused" });
         Assert.True((await genres.DeleteGenreAsync(unused.Value!.Id)).IsSuccess);
         Assert.Equal(ServiceError.NotFound, (await genres.DeleteGenreAsync(unused.Value.Id)).Error);
     }

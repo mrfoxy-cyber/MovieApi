@@ -90,7 +90,7 @@ public class ConfiguredLimitIntegrationTests : DatabaseFixture
         Assert.Equal(ServiceError.Validation, changed.Error);
         Assert.Equal(ErrorMessages.DocumentaryActorLimitReached(1), changed.Message);
 
-        var renamed = await services.Genres.UpdateGenreAsync(drama.GenreId, new GenreWriteDTO { Name = "Documentary" });
+        var renamed = await services.Genres.UpdateGenreAsync(drama.GenreId, new GenreUpdateDTO { Name = "Documentary" });
         Assert.Equal(ServiceError.Conflict, renamed.Error);
         Assert.Equal("Drama", (await services.Genres.GetGenreByIdAsync(drama.GenreId))!.Name);
     }
@@ -185,7 +185,7 @@ public class ConfiguredLimitIntegrationTests : DatabaseFixture
         var movie = await CreateMovieAsync(movieKey: "m04");
         await using var request = CreateContext();
         var services = ServiceManager.Create(new UnitOfWork(request));
-        var result = await services.Genres.UpdateGenreAsync(movie.GenreId, new GenreWriteDTO { Name = "Documentary" });
+        var result = await services.Genres.UpdateGenreAsync(movie.GenreId, new GenreUpdateDTO { Name = "Documentary" });
 
         Assert.Equal(ServiceError.Conflict, result.Error);
         Assert.Equal(ErrorMessages.DocumentaryBudgetLimitExceeded("USD", 1000000m), result.Message);

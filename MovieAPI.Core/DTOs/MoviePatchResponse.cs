@@ -1,3 +1,13 @@
 namespace MovieAPI.Core.DTOs;
 
-public sealed record MoviePatchResponse(string Message, string[] PatchedFields, MovieDTO Movie);
+public sealed record MoviePatchResponse : MovieDetailDTO
+{
+    public string Message { get; }
+    public string[] PatchedFields { get; }
+
+    public MoviePatchResponse(string[] fields, MovieDetailDTO result) : base(result)
+    {
+        Message = fields.Length == 0 ? "No changes requested." : "Movie updated.";
+        PatchedFields = fields;
+    }
+}

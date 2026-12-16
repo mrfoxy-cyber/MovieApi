@@ -13,6 +13,6 @@ internal sealed class PersonService(IUnitOfwork unitOfWork) : IPersonService
     public Task<PersonDTO?> GetPersonByIdAsync(int id) => unitOfWork.Persons.GetPersonAsync(id);
 
     [UnitOfWork]
-    public Task<PersonDTO?> UpdatePersonAsync(int id, PersonDTO request) =>
+    public Task<PersonDTO?> UpdatePersonAsync(int id, PersonUpdateDTO request) =>
         unitOfWork.Persons.StageUpdateAsync(id, request);
 }

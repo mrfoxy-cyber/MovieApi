@@ -34,11 +34,7 @@ namespace MovieAPI
             // Add services to the container.
 
             builder.Services.AddControllers(options => options.ReturnHttpNotAcceptable = true);
-            builder.Services.AddOpenApi();
-            if (builder.Environment.IsDevelopment())
-                builder.Services.AddMovieDocumentation();
-
-            builder.Services.AddApiVersioning(options =>
+            var versioning = builder.Services.AddApiVersioning(options =>
             {
                 options.DefaultApiVersion = new ApiVersion(2, 0);
                 options.AssumeDefaultVersionWhenUnspecified = true;
@@ -52,12 +48,15 @@ namespace MovieAPI
                 options.SubstituteApiVersionInUrl = true;
             });
 
+            if (builder.Environment.IsDevelopment())
+                versioning.AddOpenApi(MovieDocumentation.Configure);
+
             var app = builder.Build();
 
             // Configure the HTTP request pipeline.
             if (app.Environment.IsDevelopment())
             {
-                app.MapOpenApi();
+                app.MapOpenApi().WithDocumentPerVersion();
                 app.MapMovieDocumentation();
                 await app.Services.SeedDataAsync();
             }

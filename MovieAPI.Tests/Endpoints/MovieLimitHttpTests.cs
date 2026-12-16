@@ -46,19 +46,17 @@ public class MovieLimitHttpTests : DatabaseFixture
     {
         var movie = await CreateMovieAsync(movieKey: "m07");
         var documentary = await CreateMovieAsync(movieKey: "m08");
+        // A metadata-only genre change must validate the budget already on the movie.
+        movie.Details!.Budget.Amount = amount;
         if (actorCount == 10)
-        {
             movie.Actors.Remove(movie.Actors.First());
-            await Db.SaveChangesAsync();
-        }
+        await Db.SaveChangesAsync();
         await using var request = CreateContext();
         await using var app = await V2ControllerTests.StartApp(new UnitOfWork(request));
         using var client = app.GetTestClient();
         using var response = await client.PutAsJsonAsync($"/api/v2/movies/{movie.Id}", new MovieUpdateDTO
         {
-            Title = "Changed", Year = 2026, Duration = 180, GenreId = documentary.GenreId,
-            Synopsis = movie.Details!.Synopsis, LanguageId = movie.Details.LanguageId,
-            CurrencyId = movie.Details.Budget.CurrencyId, BudgetAmount = amount
+            Title = "Changed", Year = 2026, Duration = 180, GenreId = documentary.GenreId
         });
 
         var saved = await new MovieRepository(Db).GetDetailsAsync(movie.Id);
@@ -92,8 +90,8 @@ public class MovieLimitHttpTests : DatabaseFixture
         await using var request = CreateContext();
         await using var app = await V2ControllerTests.StartApp(new UnitOfWork(request));
         using var client = app.GetTestClient();
-        var genre = new { op = "replace", path = "/genreId", value = documentary.GenreId };
-        var budget = new { op = "replace", path = "/budgetAmount", value = amount };
+        var genre = new { op = "replace", path = "/movie/genreId", value = documentary.GenreId };
+        var budget = new { op = "replace", path = "/details/budgetAmount", value = amount };
         var operations = genreFirst ? new[] { genre, budget } : new[] { budget, genre };
         using var body = new StringContent(JsonSerializer.Serialize(operations), Encoding.UTF8, "application/json-patch+json");
 

@@ -5,6 +5,7 @@ using System.Xml.Linq;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ApiExplorer;
 using Microsoft.AspNetCore.Mvc.Controllers;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using MovieAPI.Core.DomainContracts;
@@ -19,6 +20,24 @@ namespace MovieAPI.Tests.Endpoints;
 [Trait("Priority", "High")]
 public class ResponseContractTests
 {
+    [Fact]
+    public async Task PostAndPutAdvertiseDedicatedRequestBodiesWithoutGeneratedIds()
+    {
+        await using var app = await V2ControllerTests.StartApp(new TestUnitOfWork());
+        var bodies = app.Services.GetRequiredService<IApiDescriptionGroupCollectionProvider>()
+            .ApiDescriptionGroups.Items.SelectMany(group => group.Items)
+            .Where(action => action.HttpMethod is "POST" or "PUT")
+            .SelectMany(action => action.ParameterDescriptions)
+            .Where(parameter => parameter.Source == BindingSource.Body)
+            .Select(parameter => parameter.Type).ToArray();
+
+        Type[] expected = [typeof(ActorCreateDTO), typeof(ActorUpdateDTO), typeof(PersonUpdateDTO),
+            typeof(GenreCreateDTO), typeof(GenreUpdateDTO), typeof(MovieCreateDTO), typeof(MovieUpdateDTO),
+            typeof(MovieDetailsUpdateDTO), typeof(ReviewCreateDTO)];
+        Assert.Equal(expected.OrderBy(t => t.Name), bodies.OrderBy(t => t.Name));
+        Assert.All(bodies, type => Assert.Null(type.GetProperty("Id")));
+    }
+
     [Fact]
     public async Task XmlResponseCodesMatchApiExplorerForEveryAction()
     {
@@ -54,7 +73,7 @@ public class ResponseContractTests
                 nameof(IGenreRepository.GetGenreAsync) => Task.FromResult<GenreDTO?>(
                     (int)args![0]! == 7 ? new GenreDTO { Id = 7, Name = "Drama" } : null),
                 nameof(IGenreRepository.StageUpdateAsync) => Task.FromResult<GenreDTO?>(
-                    new GenreDTO { Id = 7, Name = ((GenreWriteDTO)args![1]!).Name }),
+                    new GenreDTO { Id = 7, Name = ((GenreUpdateDTO)args![1]!).Name }),
                 _ => throw new InvalidOperationException(method)
             })
         };

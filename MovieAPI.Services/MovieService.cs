@@ -17,13 +17,35 @@ internal sealed class MovieService(IUnitOfwork unitOfWork) : IMovieService
 
     public Task<MovieDTO?> GetMovieByIdAsync(int id) => unitOfWork.Movies.GetDetailsAsync(id);
     public Task<MovieDTO?> GetMovieWithActorsAsync(int id) => GetMovieByIdAsync(id);
-    public Task<MovieDTO?> GetMovieDetailsAsync(int id) => GetMovieByIdAsync(id);
+
+    public async Task<MovieDetailDTO?> GetMovieDetailsAsync(int id)
+    {
+        var movie = await GetMovieByIdAsync(id);
+        return movie is null ? null : MovieDetailDTO.From(movie);
+    }
+
+    [UnitOfWork]
+    public async Task<ServiceResult<bool>> PutMovieDetailsAsync(int id, MovieDetailsUpdateDTO request)
+    {
+        var inputError = ValidationService.ValidateInput<bool>(request);
+        if (inputError is not null) return inputError;
+        if (MovieFieldRules.BudgetAmountError(request.BudgetAmount) is { } error)
+            return ServiceResult<bool>.Failure(ServiceError.Validation, error, nameof(request.BudgetAmount));
+        if (!await unitOfWork.Movies.AnyAsync(id))
+            return ServiceResult<bool>.Failure(ServiceError.NotFound, ErrorMessages.MovieNotFound);
+
+        var created = await unitOfWork.Movies.StagePutDetailsAsync(id, request);
+        return ServiceResult<bool>.Success(created);
+    }
+
+    [UnitOfWork]
+    public Task<bool> DeleteMovieDetailsAsync(int id) => unitOfWork.Movies.StageDeleteDetailsAsync(id);
 
     [UnitOfWork]
     public async Task<ServiceResult<MovieDTO>> CreateMovieAsync(MovieCreateDTO request)
     {
         // Direct service callers also get the creation-specific DTO checks.
-        var inputError = ValidationService.ValidateMovieInput(request);
+        var inputError = ValidationService.ValidateInput<MovieDTO>(request);
         if (inputError is not null) return inputError;
 
         var proposed = new MovieDTO
@@ -50,22 +72,14 @@ internal sealed class MovieService(IUnitOfwork unitOfWork) : IMovieService
     {
         var current = await GetMovieByIdAsync(id);
         if (current is null) return MissingMovie();
-        var proposed = new MovieDTO
-        {
-            Id = id,
-            Title = request.Title,
-            Year = request.Year,
-            Duration = request.Duration,
-            Country = request.Country,
-            GenreId = request.GenreId,
-            Genre = request.Genre,
-            Synopsis = request.Synopsis,
-            LanguageId = request.LanguageId,
-            BudgetAmount = request.BudgetAmount,
-            CurrencyId = request.CurrencyId,
-            Actors = current.Actors,
-            Reviews = current.Reviews
-        };
+        // A metadata replacement keeps the current details, cast and reviews.
+        var proposed = current.Copy();
+        proposed.Title = request.Title;
+        proposed.Year = request.Year;
+        proposed.Duration = request.Duration;
+        proposed.Country = request.Country;
+        proposed.GenreId = request.GenreId;
+        proposed.Genre = request.Genre;
         return await PrepareAndStageUpdateAsync(proposed, current);
     }
 
@@ -84,12 +98,12 @@ internal sealed class MovieService(IUnitOfwork unitOfWork) : IMovieService
     private async Task<ServiceResult<MovieDTO>> PrepareAndStageUpdateAsync(
         MovieDTO proposed, MovieDTO current, bool detailsRequested = false)
     {
-        var inputError = ValidationService.ValidateMovieInput(proposed);
+        var inputError = ValidationService.ValidateInput<MovieDTO>(proposed);
         if (inputError is not null) return inputError;
 
         var error = await PrepareMovieAsync(proposed, current, detailsRequested);
         if (error is not null) return error;
-        await unitOfWork.Movies.StageUpdateAsync(proposed);
+        await unitOfWork.Movies.StageUpdateAsync(proposed, updateDetails: detailsRequested);
         return ServiceResult<MovieDTO>.Success(proposed);
     }
 
@@ -100,20 +114,24 @@ internal sealed class MovieService(IUnitOfwork unitOfWork) : IMovieService
         var genreSupplied = false;
         var genreIdSupplied = false;
 
-        // Check every operation before changing the copy. Only individual writable fields are allowed.
+        // Keep the original paths for the response. Apply both path formats in the supplied order.
+        var normalized = new JsonPatchDocument<MovieDTO>([], document.SerializerOptions);
         foreach (var operation in document.Operations)
         {
-            switch (operation.path?.ToLowerInvariant())
+            var path = operation.path;
+            switch (path?.ToLowerInvariant())
             {
                 case "/title": case "/year": case "/duration": case "/country":
+                case "/movie/title": case "/movie/year": case "/movie/duration": case "/movie/country":
                     break;
-                case "/genre":
+                case "/genre": case "/movie/genre":
                     genreSupplied = true;
                     break;
-                case "/genreid":
+                case "/genreid": case "/movie/genreid":
                     genreIdSupplied = true;
                     break;
                 case "/synopsis": case "/languageid": case "/budgetamount": case "/currencyid":
+                case "/details/synopsis": case "/details/languageid": case "/details/budgetamount": case "/details/currencyid":
                     detailsRequested = true;
                     break;
                 default:
@@ -122,12 +140,20 @@ internal sealed class MovieService(IUnitOfwork unitOfWork) : IMovieService
 
             if (operation.op != "replace")
                 return ValidationService.InvalidMovie(ErrorMessages.PatchMustReplaceField);
+
+            var field = path[path.LastIndexOf('/')..];
+            normalized.Operations.Add(new(operation.op, field, operation.from, operation.value));
         }
+
+        // Check the original copy before either path format can populate its nullable fields.
+        if (detailsRequested && !MovieFieldRules.HasDetails(proposed))
+            return ValidationService.InvalidMovie(ErrorMessages.PatchRequiresMovieDetails(proposed.Id),
+                nameof(MovieDetailDTO.Details));
 
         var originalGenre = proposed.Genre;
         var originalGenreId = proposed.GenreId;
         string? patchError = null;
-        document.ApplyTo(proposed, error => patchError = error.ErrorMessage);
+        normalized.ApplyTo(proposed, error => patchError = error.ErrorMessage);
         if (patchError is not null) return ValidationService.InvalidMovie(patchError);
 
         // Discard the old counterpart only when the patch changed one side of the pair.

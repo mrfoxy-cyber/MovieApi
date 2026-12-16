@@ -10,9 +10,9 @@ namespace MovieAPI.Contracts.Services
 
         Task <ActorDTO?> GetActorByIdAsync(int id);
 
-        Task<ServiceResult<ActorDTO>> CreateActorAsync(ActorDTO request);
+        Task<ServiceResult<ActorDTO>> CreateActorAsync(ActorCreateDTO request);
 
-        Task<ActorDTO?> UpdateActorAsync(int id, ActorDTO request);
+        Task<ActorDTO?> UpdateActorAsync(int id, ActorUpdateDTO request);
 
         Task<DeleteActorResult> DeleteActorAsync(int id);
 

@@ -4,7 +4,6 @@ using MovieAPI.Core.DTOs;
 using MovieAPI.Core.Models;
 using MovieAPI.Core.Pagination;
 using MovieAPI.Data.Extensions;
-using System.Net.NetworkInformation;
 
 using MovieAPI.Core.Errors;
 using MovieAPI.Core.Validation;
@@ -166,7 +165,7 @@ namespace MovieAPI.Data.Repositories
         public Task<Func<MovieDTO>> StageInsertAsync(MovieDTO proposed)
         {
             var metadata = new MovieMetadata { Title = proposed.Title };
-            ApplyFields(metadata, proposed);
+            ApplyFields(metadata, proposed, updateDetails: true);
             _context.MovieMetadata.Add(metadata);
             // The interceptor invokes this after EF has assigned the generated ID.
             return Task.FromResult<Func<MovieDTO>>(() =>
@@ -176,19 +175,22 @@ namespace MovieAPI.Data.Repositories
             });
         }
 
-        public async Task StageUpdateAsync(MovieDTO proposed)
+        public async Task StageUpdateAsync(MovieDTO proposed, bool updateDetails = true)
         {
-            var metadata = await GetForUpdateAsync(proposed.Id)
-                ?? throw new InvalidOperationException(ErrorMessages.MovieDisappearedDuringTransaction);
-            ApplyFields(metadata, proposed);
+            // Metadata-only writes never assign the details or budget, even when the read DTO contains them.
+            var metadata = updateDetails
+                ? await GetWithDetailsForUpdateAsync(proposed.Id)
+                : await _context.MovieMetadata.FindAsync(proposed.Id);
+            if (metadata is null) throw new InvalidOperationException(ErrorMessages.MovieDisappearedDuringTransaction);
+            ApplyFields(metadata, proposed, updateDetails);
         }
 
-        private void ApplyFields(MovieMetadata metadata, MovieDTO proposed)
+        private static void ApplyFields(MovieMetadata metadata, MovieDTO proposed, bool updateDetails)
         {
             // Check the nullable DTO fields before mutating a tracked movie.
             if (proposed.GenreId is not int genreId)
                 throw new BusinessRuleValidationException(ErrorMessages.GenreIdRequired, nameof(proposed.GenreId));
-            var hasDetails = MovieFieldRules.HasDetails(proposed);
+            var hasDetails = updateDetails && MovieFieldRules.HasDetails(proposed);
             if (hasDetails && MovieFieldRules.ValidateDetails(proposed) is { } error)
                 throw new BusinessRuleValidationException(error.Message, error.Field);
 
@@ -197,31 +199,52 @@ namespace MovieAPI.Data.Repositories
             metadata.Duration = proposed.Duration;
             metadata.Country = proposed.Country;
             metadata.GenreId = genreId;
-            if (!hasDetails)
-            {
-                if (metadata.Details is { } removed)
-                {
-                    _context.Remove(removed);
-                    _context.Remove(removed.Budget);
-                    metadata.Details = null;
-                }
-                return;
-            }
+            if (hasDetails)
+                ApplyDetails(metadata, proposed.Synopsis!, proposed.LanguageId!.Value,
+                    proposed.BudgetAmount!.Value, proposed.CurrencyId!.Value);
+        }
+
+        public async Task<bool> StagePutDetailsAsync(int id, MovieDetailsUpdateDTO request)
+        {
+            var metadata = await GetWithDetailsForUpdateAsync(id)
+                ?? throw new InvalidOperationException(ErrorMessages.MovieDisappearedDuringTransaction);
+            var created = metadata.Details is null;
+            ApplyDetails(metadata, request.Synopsis, request.LanguageId, request.BudgetAmount, request.CurrencyId);
+            return created;
+        }
+
+        private static void ApplyDetails(MovieMetadata metadata, string synopsis, int languageId,
+            decimal amount, int currencyId)
+        {
             var budget = metadata.Details?.Budget ?? new Budget();
-            budget.Amount = proposed.BudgetAmount!.Value;
-            budget.CurrencyId = proposed.CurrencyId!.Value;
+            budget.Amount = amount;
+            budget.CurrencyId = currencyId;
             if (metadata.Details is null)
                 metadata.Details = new MovieDetails
                 {
-                    Synopsis = proposed.Synopsis!, LanguageId = proposed.LanguageId!.Value,
+                    Synopsis = synopsis, LanguageId = languageId,
                     Language = null!, Budget = budget
                 };
             else
             {
-                metadata.Details.Synopsis = proposed.Synopsis!;
-                metadata.Details.LanguageId = proposed.LanguageId!.Value;
+                metadata.Details.Synopsis = synopsis;
+                metadata.Details.LanguageId = languageId;
             }
         }
+
+        public async Task<bool> StageDeleteDetailsAsync(int id)
+        {
+            var details = await _context.Set<MovieDetails>().Include(d => d.Budget)
+                .SingleOrDefaultAsync(d => d.MovieId == id);
+            if (details is null) return false;
+            _context.Remove(details);
+            _context.Remove(details.Budget);
+            return true;
+        }
+
+        private Task<MovieMetadata?> GetWithDetailsForUpdateAsync(int id) => _context.MovieMetadata
+            .Include(m => m.Details).ThenInclude(d => d!.Budget)
+            .SingleOrDefaultAsync(m => m.Id == id);
 
         public async Task<bool> StageDeleteAsync(int id)
         {

@@ -16,7 +16,7 @@ internal sealed class GenreService(IUnitOfwork unitOfWork) : IGenreService
     public Task<GenreDTO?> GetGenreByIdAsync(int id) => unitOfWork.Genres.GetGenreAsync(id);
 
     [UnitOfWork]
-    public Task<ServiceResult<GenreDTO>> CreateGenreAsync(GenreWriteDTO request)
+    public Task<ServiceResult<GenreDTO>> CreateGenreAsync(GenreCreateDTO request)
     {
         if (string.IsNullOrWhiteSpace(request.Name))
             return Task.FromResult(ServiceResult<GenreDTO>.Failure(ServiceError.Validation,
@@ -27,7 +27,7 @@ internal sealed class GenreService(IUnitOfwork unitOfWork) : IGenreService
     }
 
     [UnitOfWork]
-    public async Task<ServiceResult<GenreDTO>> UpdateGenreAsync(int id, GenreWriteDTO request)
+    public async Task<ServiceResult<GenreDTO>> UpdateGenreAsync(int id, GenreUpdateDTO request)
     {
         if (await unitOfWork.Genres.GetGenreAsync(id) is null)
             return ServiceResult<GenreDTO>.Failure(ServiceError.NotFound, ErrorMessages.GenreNotFound);

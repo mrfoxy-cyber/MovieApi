@@ -58,7 +58,7 @@ public class MoviesV2ControllerTests
     [Fact]
     public async Task GetMovieDetailsReturnsNotFoundForMissingMovie()
     {
-        var service = ControllerTestServices.Returns<IMovieService, MovieDTO?>(
+        var service = ControllerTestServices.Returns<IMovieService, MovieDetailDTO?>(
             nameof(IMovieService.GetMovieDetailsAsync), null, 7);
         var controller = new MoviesV2Controller(new ControllerTestServices { Movies = service });
 

@@ -5,14 +5,26 @@
 GET {{MovieAPI_HostAddress}}/api/v2/movies
 Accept: application/json
 
-### 2. Read its current year. Send this again after the PATCH.
-GET {{MovieAPI_HostAddress}}/api/v2/movies/{{movieId}}
+### 2. Inspect movie, details, actors and reviews. Repeat after changing the movie.
+GET {{MovieAPI_HostAddress}}/api/v2/movies/{{movieId}}/details
 Accept: application/json
 
-### 3. Change just the year. Choose a value different from the current year.
+### 3. Create or replace details. Choose existing language and currency IDs.
+PUT {{MovieAPI_HostAddress}}/api/v2/movies/{{movieId}}/details
+Content-Type: application/json
+
+{
+  "synopsis": "Two siblings board the last ferry home.",
+  "languageId": 1,
+  "budgetAmount": 500000,
+  "currencyId": 1
+}
+
+### 4. Change the year and an existing budget together.
 PATCH {{MovieAPI_HostAddress}}/api/v2/movies/{{movieId}}
 Content-Type: application/json-patch+json
 
 [
-  { "op": "replace", "path": "/movie/year", "value": 2024 }
+  { "op": "replace", "path": "/movie/year", "value": 2024 },
+  { "op": "replace", "path": "/details/budgetAmount", "value": 550000 }
 ]

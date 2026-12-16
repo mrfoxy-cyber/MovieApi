@@ -41,7 +41,7 @@ public class ActorsV2ControllerTests
     [Fact]
     public async Task CreateActorReturnsSavedActorAndLookupRoute()
     {
-        var request = new ActorDTO { Name = "Alex", LastName = "Rivera" };
+        var request = new ActorCreateDTO { Name = "Alex", LastName = "Rivera" };
         var saved = new ActorDTO { Id = 3, Name = request.Name, LastName = request.LastName };
         var service = ControllerTestServices.Returns<IActorService, ServiceResult<ActorDTO>>(
             nameof(IActorService.CreateActorAsync), ServiceResult<ActorDTO>.Success(saved), request);
@@ -58,7 +58,7 @@ public class ActorsV2ControllerTests
     [Fact]
     public async Task PutActorReturnsNotFoundForMissingActor()
     {
-        var request = new ActorDTO { Name = "Alex", LastName = "Rivera" };
+        var request = new ActorUpdateDTO { Name = "Alex", LastName = "Rivera" };
         var service = ControllerTestServices.Returns<IActorService, ActorDTO?>(
             nameof(IActorService.UpdateActorAsync), null, 3, request);
         var controller = new ActorsV2Controller(new ControllerTestServices { Actors = service });

@@ -27,7 +27,7 @@ public class PersonRepository(MovieContext context) : IPersonRepository
         context.Set<Person>().AsNoTracking().Where(person => person.Id == personId)
             .Select(Projection).SingleOrDefaultAsync();
 
-    public async Task<PersonDTO?> StageUpdateAsync(int personId, PersonDTO request)
+    public async Task<PersonDTO?> StageUpdateAsync(int personId, PersonUpdateDTO request)
     {
         var person = await context.Set<Person>().FindAsync(personId);
         if (person is null) return null;

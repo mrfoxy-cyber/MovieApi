@@ -12,8 +12,8 @@ public interface IActorRepository
     Task<PagedResult<ActorDTO>> GetActorsByMovieTitleAsync(string title, PagingParameters paging);
 
     // Stage changes only. The creation callback verifies the stored actor after the interceptor saves.
-    Func<int, Task<ActorDTO>> StageInsert(ActorDTO request);
-    Task<ActorDTO?> StageUpdateAsync(int actorId, ActorDTO request);
+    Func<int, Task<ActorDTO>> StageInsert(ActorCreateDTO request);
+    Task<ActorDTO?> StageUpdateAsync(int actorId, ActorUpdateDTO request);
     Task StageDeleteAsync(int actorId);
     Task StageActorAssignmentToMovieAsync(int actorId, int movieId);
 }

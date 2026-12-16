@@ -8,12 +8,12 @@ namespace MovieAPI.Services;
 
 internal static class ValidationService
 {
-    internal static ServiceResult<MovieDTO>? ValidateMovieInput(object request)
+    internal static ServiceResult<T>? ValidateInput<T>(object request)
     {
         var errors = new List<ValidationResult>();
         Validator.TryValidateObject(request, new ValidationContext(request), errors, validateAllProperties: true);
         return errors.FirstOrDefault() is { } error
-            ? InvalidMovie(error.ErrorMessage!, error.MemberNames.FirstOrDefault())
+            ? ServiceResult<T>.Failure(ServiceError.Validation, error.ErrorMessage!, error.MemberNames.FirstOrDefault())
             : null;
     }
 

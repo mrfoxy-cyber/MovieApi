@@ -48,7 +48,7 @@ public class GenresV2Controller(IServiceManager services) : ServiceControllerBas
     [ProducesResponseType<GenreDTO>(StatusCodes.Status201Created)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status415UnsupportedMediaType)]
-    public async Task<ActionResult<GenreDTO>> CreateGenre(GenreWriteDTO request)
+    public async Task<ActionResult<GenreDTO>> CreateGenre(GenreCreateDTO request)
     {
         var result = await services.Genres.CreateGenreAsync(request);
         if (!result.IsSuccess) return ToErrorResult(result);
@@ -70,7 +70,7 @@ public class GenresV2Controller(IServiceManager services) : ServiceControllerBas
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status415UnsupportedMediaType)]
-    public async Task<IActionResult> UpdateGenre(int id, GenreWriteDTO request)
+    public async Task<IActionResult> UpdateGenre(int id, GenreUpdateDTO request)
     {
         var result = await services.Genres.UpdateGenreAsync(id, request);
         return result.IsSuccess ? NoContent() : ToErrorResult(result);

@@ -1,0 +1,13 @@
+using System.ComponentModel.DataAnnotations;
+using MovieAPI.Core.Models;
+
+namespace MovieAPI.Core.DTOs;
+
+public sealed class PersonUpdateDTO
+{
+    [Required, MaxLength(TextLimits.PersonName)]
+    public required string Name { get; set; }
+    [Required, MaxLength(TextLimits.PersonName)]
+    public required string LastName { get; set; }
+    public DateTime? BirthDate { get; set; }
+}

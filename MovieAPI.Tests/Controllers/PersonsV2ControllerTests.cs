@@ -40,7 +40,7 @@ public class PersonsV2ControllerTests
     [Fact]
     public async Task UpdatePersonReturnsUpdatedPerson()
     {
-        var request = new PersonDTO { Name = "Alex", LastName = "Rivera" };
+        var request = new PersonUpdateDTO { Name = "Alex", LastName = "Rivera" };
         var saved = new PersonDTO { Id = 3, Name = request.Name, LastName = request.LastName };
         var service = ControllerTestServices.Returns<IPersonService, PersonDTO?>(
             nameof(IPersonService.UpdatePersonAsync), saved, 3, request);

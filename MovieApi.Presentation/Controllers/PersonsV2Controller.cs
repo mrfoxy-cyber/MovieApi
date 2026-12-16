@@ -51,7 +51,7 @@ public class PersonsV2Controller(IServiceManager services) : ControllerBase
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status415UnsupportedMediaType)]
-    public async Task<ActionResult<PersonDTO>> UpdatePerson(int id, PersonDTO request)
+    public async Task<ActionResult<PersonDTO>> UpdatePerson(int id, PersonUpdateDTO request)
     {
         var person = await services.Persons.UpdatePersonAsync(id, request);
         if (person is null) return NotFound();

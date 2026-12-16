@@ -82,7 +82,7 @@ public class V2ControllerTests
     [InlineData("PUT", "/api/v2/actors/3", "LastName")]
     [InlineData("PUT", "/api/v2/persons/3", "Name")]
     [InlineData("PUT", "/api/v2/persons/3", "LastName")]
-    public async Task UnifiedPersonAndActorContractsKeepRequiredNameValidation(string method, string path, string field)
+    public async Task PersonAndActorRequestsRequireBothNames(string method, string path, string field)
     {
         var work = new TestUnitOfWork();
         await using var app = await StartApp(work);
@@ -429,6 +429,11 @@ public class V2ControllerTests
     [Trait("Priority", "Critical")]
     [InlineData("/duration", "150", HttpStatusCode.OK)]
     [InlineData("/id", "150", HttpStatusCode.BadRequest)]
+    [InlineData("/movie/id", "150", HttpStatusCode.BadRequest)]
+    [InlineData("/movie/budgetAmount", "150", HttpStatusCode.BadRequest)]
+    [InlineData("/details/title", "\"Changed\"", HttpStatusCode.BadRequest)]
+    [InlineData("/details", "null", HttpStatusCode.BadRequest)]
+    [InlineData("/movie/actors/0/name", "\"Changed\"", HttpStatusCode.BadRequest)]
     [InlineData("/year", "0", HttpStatusCode.BadRequest)]
     [InlineData("/languageId", "null", HttpStatusCode.BadRequest, "LanguageId", "Language ID is required.")]
     [InlineData("/currencyId", "null", HttpStatusCode.BadRequest, "CurrencyId", "Currency ID is required.")]
@@ -522,9 +527,13 @@ public class V2ControllerTests
 
     [Fact]
     [Trait("Priority", "High")]
-    public async Task PatchCanEditEveryFieldAndCreateMissingDetails()
+    public async Task FlatPatchCanEditMovieAndExistingDetailsTogether()
     {
-        var movie = new MovieDTO { Id = 7, Title = "Original", GenreId = 1, Genre = "Drama" };
+        var movie = new MovieDTO
+        {
+            Id = 7, Title = "Original", Year = 2020, Duration = 120, GenreId = 1, Genre = "Drama",
+            Synopsis = "Original synopsis", LanguageId = 1, BudgetAmount = 100, CurrencyId = 2
+        };
         var work = new TestUnitOfWork
         {
             PendingChanges = true,
@@ -564,6 +573,8 @@ public class V2ControllerTests
         Assert.Contains("/synopsis", paths);
         Assert.Equal(7, feedback.GetProperty("movie").GetProperty("id").GetInt32());
         Assert.Equal(2021, feedback.GetProperty("movie").GetProperty("year").GetInt32());
+        Assert.False(feedback.GetProperty("movie").TryGetProperty("synopsis", out _));
+        Assert.Equal("New synopsis", feedback.GetProperty("details").GetProperty("synopsis").GetString());
         Assert.Equal(("New title", 2021, 6000, 2), (movie.Title, movie.Year, movie.Duration, movie.GenreId));
         Assert.NotNull(movie.Synopsis);
         Assert.Equal(("New synopsis", 3, 100.5m, 4), (movie.Synopsis, movie.LanguageId,
@@ -684,9 +695,18 @@ public class V2ControllerTests
         Assert.NotNull(staged);
         Assert.Equal(method == "POST" ? 42 : 7, staged.Id);
         Assert.Equal(("Changed", 2024, 6000, "Sweden"), (staged.Title, staged.Year, staged.Duration, staged.Country));
-        Assert.Equal((1, "Drama", "A story"), (staged.GenreId, staged.Genre, staged.Synopsis));
-        Assert.Equal((2, "English", 3, "SEK", 500_000m),
-            (staged.LanguageId, staged.Language, staged.CurrencyId, staged.Currency, staged.BudgetAmount));
+        Assert.Equal((1, "Drama"), (staged.GenreId, staged.Genre));
+        if (method == "POST")
+        {
+            Assert.Equal("A story", staged.Synopsis);
+            Assert.Equal((2, "English", 3, "SEK", 500_000m),
+                (staged.LanguageId, staged.Language, staged.CurrencyId, staged.Currency, staged.BudgetAmount));
+        }
+        else
+        {
+            Assert.Null(staged.Synopsis);
+            Assert.Null(staged.BudgetAmount);
+        }
         Assert.Equal(method == "POST" ? [] : new[] { 4 }, staged.Actors.Select(actor => actor.Id));
         Assert.Equal(method == "POST" ? [] : new[] { 5 }, staged.Reviews.Select(review => review.Id));
         Assert.Equal(1, work.SaveCalls);
@@ -755,6 +775,8 @@ public class V2ControllerTests
     [Theory]
     [Trait("Priority", "High")]
     [InlineData("GET", "movies/7/details", HttpStatusCode.NotFound)]
+    [InlineData("PUT", "movies/7/details", HttpStatusCode.NotFound)]
+    [InlineData("DELETE", "movies/7/details", HttpStatusCode.NotFound)]
     [InlineData("POST", "movies", HttpStatusCode.NotFound)]
     [InlineData("PUT", "movies/7", HttpStatusCode.BadRequest)]
     [InlineData("PATCH", "movies/7", HttpStatusCode.BadRequest)]

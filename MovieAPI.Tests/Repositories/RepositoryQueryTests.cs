@@ -87,7 +87,7 @@ public class RepositoryQueryTests
 
     [Fact]
     [Trait("Priority", "Critical")]
-    public void ActorCreationStagesBothTablesAndIgnoresClientId()
+    public void ActorCreationStagesBothTablesWithDatabaseGeneratedIds()
     {
         var options = new DbContextOptionsBuilder<MovieContext>()
             .UseSqlServer("Server=localhost;Database=NotOpened;Integrated Security=true;TrustServerCertificate=true")
@@ -95,16 +95,17 @@ public class RepositoryQueryTests
         using var context = new MovieContext(options);
         var repository = new ActorRepository(context);
 
-        repository.StageInsert(new ActorDTO
+        repository.StageInsert(new ActorCreateDTO
         {
-            Id = 987, Name = "Alex", LastName = "Rivera", StageName = "Alex Rivers", BirthDate = null
+            Name = "Alex", LastName = "Rivera", StageName = "Alex Rivers", BirthDate = null
         });
 
         var actor = Assert.Single(context.ChangeTracker.Entries<Actor>());
         var person = Assert.Single(context.ChangeTracker.Entries<Person>());
         Assert.Equal(EntityState.Added, actor.State);
         Assert.Equal(EntityState.Added, person.State);
-        Assert.NotEqual(987, actor.Entity.Id);
+        Assert.True(actor.Property(nameof(Actor.Id)).IsTemporary);
+        Assert.True(person.Property(nameof(Person.Id)).IsTemporary);
         Assert.Same(person.Entity, actor.Entity.Person);
         Assert.Equal("Alex Rivers", actor.Entity.StageName);
         Assert.Equal(("Alex", "Rivera", default(DateTime)),
@@ -125,7 +126,7 @@ public class RepositoryQueryTests
         var reviewer = new Person { Id = 3, Name = "Alex", LastName = "Rivera" };
         context.Attach(reviewer);
 
-        var genreResult = new GenreRepository(context).StageInsert(new GenreWriteDTO { Name = "  Drama  " });
+        var genreResult = new GenreRepository(context).StageInsert(new GenreCreateDTO { Name = "  Drama  " });
         var reviewResult = await new ReviewRepository(context).StageInsertAsync(7,
             new ReviewCreateDTO { ReviewerId = 3, Rating = 5, Comment = "Enjoyed it" });
 

@@ -94,7 +94,7 @@
   <businessRule id="BR-004" title="Movie details" enforcedBy="unit of work, database" source="BusinessRuleValidator.ValidateDetailsAsync, IX_MovieDetails_MovieId">
     <summary>A movie can have at most one details record.</summary>
     <original reference="Exercise 3, p. 2, part 2, Movie relationships">1:1 med MovieDetails</original>
-    <interpretation>A movie may exist without details. Once details exist, no other details row may point to that movie.</interpretation>
+    <interpretation>A movie may exist without details. PUT on the movie preserves its details. PUT on the details route creates or replaces one details record. PATCH can change existing details only, using nested or flat paths. DELETE on the details route removes the details and their budget while preserving the movie, cast and reviews.</interpretation>
     <enforcementRationale>The unit of work checks the proposed details links. A unique index on MovieId lets the database prevent two writers from attaching separate details to the same movie. It also blocks reassigning details to a movie that already has them.</enforcementRationale>
     <enforcementScope>Each MovieId can have one details row in its database. Separate databases can hold different details for the same movie.</enforcementScope>
     <strategy>Unique constraint testing</strategy>
@@ -106,6 +106,11 @@
     </requiredTests>
     <requiredTests type="Direct SQL">
       <test id="BR-004-T02">IX_MovieDetails_MovieId rejects the move. Both movies keep their original details.</test>
+    </requiredTests>
+    <requiredTests type="HTTP">
+      <test id="BR-004-T04">Replacing movie metadata preserves both stored IDs. Deleting details removes only the details and budget.</test>
+      <test id="BR-004-T05">The first details PUT returns 201. A replacement returns 204 and keeps the same details and budget IDs.</test>
+      <test id="BR-004-T06">A movie without details accepts a year change. PATCH of missing details through nested or flat paths returns 400 and saves no changes, even with all four fields.</test>
     </requiredTests>
   </businessRule>
 
@@ -160,7 +165,8 @@
       <test id="BR-006-T06">SQL can lower the maximum below an existing documentary budget and raise the recorded amount further.</test>
     </requiredTests>
     <requiredTests type="HTTP">
-      <test id="BR-006-T02">PUT accepts a documentary budget of 1,000,000 and returns 400 with a BudgetAmount error at 1,000,001.</test>
+      <test id="BR-006-T02">A metadata PUT changing the genre to Documentary checks the stored budget. It accepts 1,000,000 and returns 400 with a BudgetAmount error at 1,000,001.</test>
+      <test id="BR-006-T13">A details PUT can set a documentary budget to 1,000,000. A higher amount returns 400 and preserves the previous synopsis and budget.</test>
       <test id="BR-006-T03">PATCH produces the same outcome whether the genre or budget is changed first. An over-budget request leaves both values unchanged.</test>
     </requiredTests>
   </businessRule>

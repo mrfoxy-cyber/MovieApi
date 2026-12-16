@@ -7,7 +7,9 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="Asp.Versioning.OpenApi" Version="10.2.1" />
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="10.0.15" />
+    <PackageReference Include="Swashbuckle.AspNetCore" Version="10.1.4" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.15">
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
       <PrivateAssets>all</PrivateAssets>
@@ -24,8 +26,6 @@
     <ProjectReference Include="..\MovieAPI.Data\MovieAPI.Data.csproj" />
     <ProjectReference Include="..\MovieAPI.Services\MovieAPI.Services.csproj" />
     <ProjectReference Include="..\MovieApi.Presentation\MovieApi.Presentation.csproj" />
-	<PackageReference Include="Swashbuckle.AspNetCore" Version="10.1.4" />
-	<PackageReference Include="Asp.Versioning.Mvc.ApiExplorer" Version="10.2.1" />
   </ItemGroup>
 
   <Import Project="../tools/BusinessRules.targets" />
