@@ -5,7 +5,9 @@ p03       | Freya  | Holm
 p01       | Hana   | Ito
 p08       | Inés   | Vega
 p05       | Lina   | Berg
+p13       | Liv    | Ek
 p10       | Maja   | Lind
+p14       | Nils   | Vik
 p09       | Noah   | Kim
 p12       | Nora   | Silva
 p07       | Omar   | Ali

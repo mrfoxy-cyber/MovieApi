@@ -851,6 +851,13 @@ to record parameters by name, ignoring case and column order.
 [MovieFixtures](../MovieAPI.Tests/Fixtures/MovieFixtures.cs) combines samples in memory.
 `DatabaseFixture` saves them in the current test's database.
 
+For an HTTP test, `new MovieFixtures().CreateReviews("IslandCast")` supplies 13 reviews
+by Liv Ek and Nils Vik in memory. The [movie lifecycle test](../MovieAPI.Tests/Endpoints/MovieLifecycleTests.cs)
+creates both actors through the API, looks up their person IDs via `GET /api/v2/persons`,
+then posts 11 reviews and later two more to `/api/v2/movies/{movieId}/reviews`.
+It checks each hidden review by ID. The API returns `REVIEW_ARCHIVED` for a review
+that can return and `REVIEW_NOT_FOUND` after permanent deletion.
+
 ```csharp
 var mixed = await CreateMovieAsync(dataset: "MixedRatings");
 var smaller = await CreateMovieAsync(dataset: "MixedRatings", reviewCount: 2);

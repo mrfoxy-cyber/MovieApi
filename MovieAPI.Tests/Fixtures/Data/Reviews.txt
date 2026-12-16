@@ -11,3 +11,17 @@ r09       | 4      | I noticed so many little details on a second viewing.
 r10       | 5      | I didn't expect to get so emotional.
 r11       | 2      | I wish the supporting cast had more screen time.
 r12       | 4      | My friends and I argued about the ending all the way home.
+
+r13       | 5      | I still get goosebumps when the ferry horn cuts out.
+r14       | 4      | We shot that crossing in July. It looks freezing.
+r15       | 3      | I miss the scene where we found the second map.
+r16       | 5      | Watching the tide swallow the road was worth the early start.
+r17       | 4      | You can hear the gull that kept interrupting my lines.
+r18       | 2      | The flashback gave away the lighthouse keeper's secret.
+r19       | 5      | I knew the bell was coming and still jumped.
+r20       | 3      | The argument on the pier went on a bit too long.
+r21       | 4      | I finally spotted the red scarf in the boat window.
+r22       | 5      | That last shot of the empty harbour was done in one take.
+r23       | 4      | The audience laughed in all the right places at the premiere.
+r24       | 4      | On a second watch, the dates in the logbook make sense.
+r25       | 5      | I took my dad to see it. He recognised his old fishing boat.

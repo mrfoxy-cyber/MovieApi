@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text;
+using System.Text.Json;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
@@ -9,6 +10,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using MovieAPI.Contracts.DTOs;
 using MovieAPI.Contracts.DTOs.Reports;
 using MovieAPI.Contracts.Pagination;
+using MovieAPI.Core.Models;
 using MovieAPI.Data;
 using MovieAPI.Presentation.Responses;
 using MovieAPI.Tests.Fixtures;
@@ -22,11 +24,9 @@ namespace MovieAPI.Tests.Endpoints;
 [Trait("TestType", "HTTP")]
 public class MovieLifecycleTests : DatabaseFixture
 {
-    [Fact]
-    public async Task CreateMovieAddDetailsCastAndReviewsThenEditAndDelete()
-    {
-        // Run the real startup and seed data, with a fresh fixture context for every request.
-        await using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+    // Run the real startup and seed data, with a fresh fixture context for every request.
+    private WebApplicationFactory<Program> CreateFactory() =>
+        new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
         {
             builder.UseEnvironment("Development");
             builder.UseSetting("ConnectionStrings:MovieContext", Db.Database.GetConnectionString());
@@ -36,6 +36,11 @@ public class MovieLifecycleTests : DatabaseFixture
                 services.AddScoped(_ => CreateContext());
             });
         });
+
+    [Fact]
+    public async Task CreateMovieAddDetailsCastAndReviewsThenEditAndDelete()
+    {
+        await using var factory = CreateFactory();
         using var client = factory.CreateClient(new() { BaseAddress = new Uri("https://localhost/api/v2/") });
 
         // Use existing lookup IDs exposed by the API, just as a client would.
@@ -44,9 +49,9 @@ public class MovieLifecycleTests : DatabaseFixture
         var people = await client.GetFromJsonAsync<PagedResult<PersonDTO>>("persons?pageSize=2");
         Assert.Equal(2, people!.Items.Count);
 
-        var genre = await CreateAsync<GenreDTO>("genres", new { name = "Coastal mystery" });
+        var genre = await CreateAsync<GenreDTO>(client, "genres", new { name = "Coastal mystery" });
         var input = new { title = "The Tide Clock", year = 2024, duration = 5700, country = "Sweden", genreId = genre.Id };
-        var movie = await CreateAsync<MovieDTO>("movies", input);
+        var movie = await CreateAsync<MovieDTO>(client, "movies", input);
         Assert.True(movie.Id > 0);
         var url = $"movies/{movie.Id}";
         var detailsUrl = $"{url}/details";
@@ -59,16 +64,16 @@ public class MovieLifecycleTests : DatabaseFixture
             budgetAmount = 125000m, sample.CurrencyId };
         await ExpectAsync(client.PutAsJsonAsync(detailsUrl, details), HttpStatusCode.Created);
 
-        var first = await CreateAsync<ActorDTO>("actors/Create", new { name = "Mira", lastName = "Dahl" });
-        var second = await CreateAsync<ActorDTO>("actors/Create", new { name = "Leon", lastName = "Sund" });
+        var first = await CreateAsync<ActorDTO>(client, "actors/Create", new { name = "Mira", lastName = "Dahl" });
+        var second = await CreateAsync<ActorDTO>(client, "actors/Create", new { name = "Leon", lastName = "Sund" });
         Assert.NotEqual(first.Id, second.Id);
         foreach (var actor in new[] { first, second })
             await ExpectAsync(client.PostAsync($"{url}/actors/{actor.Id}", null), HttpStatusCode.NoContent);
 
         var reviews = $"{url}/reviews";
-        var high = await CreateAsync<ReviewDTO>(reviews,
+        var high = await CreateAsync<ReviewDTO>(client, reviews,
             new { reviewerId = people.Items[0].Id, rating = 5, comment = "Loved the ending." });
-        var low = await CreateAsync<ReviewDTO>(reviews,
+        var low = await CreateAsync<ReviewDTO>(client, reviews,
             new { reviewerId = people.Items[1].Id, rating = 3, comment = "Slow start." });
 
         // Rejected writes must leave the movie and its relationships intact.
@@ -115,13 +120,163 @@ public class MovieLifecycleTests : DatabaseFixture
         await ExpectAsync(client.DeleteAsync($"actors/{first.Id}"), HttpStatusCode.OK);
         await ExpectAsync(client.DeleteAsync($"actors/{second.Id}"), HttpStatusCode.OK);
         await ExpectAsync(client.DeleteAsync($"genres/{genre.Id}"), HttpStatusCode.NoContent);
+    }
 
-        async Task<T> CreateAsync<T>(string path, object payload)
+    [Fact]
+    public async Task CastReviewsOwnMovieThenYearChangesAndDeletionsRestoreArchivedReviews()
+    {
+        await using var factory = CreateFactory();
+        using var client = factory.CreateClient(new() { BaseAddress = new Uri("https://localhost/api/v2/") });
+
+        var catalogue = await client.GetFromJsonAsync<PagedResult<MovieSummaryDTO>>("movies?pageSize=100");
+        var sample = catalogue!.Items.First(m => m.LanguageId != null && m.CurrencyId != null);
+        var genres = await client.GetFromJsonAsync<PagedResult<GenreDTO>>("genres?pageSize=100");
+        var documentary = Assert.Single(genres!.Items, g => g.Name == "Documentary");
+        var genre = await CreateAsync<GenreDTO>(client, "genres", new { name = "Island mystery" });
+        var year = DateTime.UtcNow.Year;
+        var movie = await CreateAsync<MovieDTO>(client, "movies", new
         {
-            using var response = await client.PostAsJsonAsync(path, payload);
-            Assert.Equal(HttpStatusCode.Created, response.StatusCode);
-            return (await response.Content.ReadFromJsonAsync<T>())!;
+            title = "The Vanishing Island", year, duration = 5400, genreId = genre.Id
+        });
+        var url = $"movies/{movie.Id}";
+        var detailsUrl = $"{url}/details";
+        var reviewsUrl = $"{url}/reviews";
+
+        // PUT replaces the single details record. There is no POST for a second one.
+        var details = new { synopsis = "An island disappears.", sample.LanguageId, sample.CurrencyId, budgetAmount = 250000m };
+        await ExpectAsync(client.PutAsJsonAsync(detailsUrl, details), HttpStatusCode.Created);
+        var revised = details with { synopsis = "An island disappears at high tide." };
+        await ExpectAsync(client.PostAsJsonAsync(detailsUrl, revised), HttpStatusCode.MethodNotAllowed);
+        Assert.Equal(details.synopsis, (await client.GetFromJsonAsync<MovieDetailResponse>(detailsUrl))!.Details!.Synopsis);
+        await ExpectAsync(client.PutAsJsonAsync(detailsUrl, revised), HttpStatusCode.NoContent);
+        Assert.Equal(revised.synopsis, (await client.GetFromJsonAsync<MovieDetailResponse>(detailsUrl))!.Details!.Synopsis);
+
+        // The dataset supplies request values only. All IDs come from the API.
+        var samples = new MovieFixtures().CreateReviews("IslandCast");
+        Assert.Equal(13, samples.Count);
+        var reviewers = samples.Select(r => r.Reviewer).Distinct().ToArray();
+        Assert.Equal(2, reviewers.Length);
+        var cast = new List<ActorDTO>();
+        foreach (var person in reviewers)
+        {
+            var actor = await CreateAsync<ActorDTO>(client, "actors/Create", new { person.Name, person.LastName });
+            await ExpectAsync(client.PostAsync($"{url}/actors/{actor.Id}", null), HttpStatusCode.NoContent);
+            cast.Add(actor);
         }
+
+        // Reviewers are people. Actor IDs and person IDs can differ.
+        var people = await client.GetFromJsonAsync<PagedResult<PersonDTO>>("persons?pageSize=100");
+        var reviewerIds = reviewers.ToDictionary(person => person, person => Assert.Single(people!.Items,
+            p => p.Name == person.Name && p.LastName == person.LastName).Id);
+        var remaining = new List<ReviewDTO>();
+        await AddReviewsAsync(samples[..10]);
+        await AssertVisibleAsync(10);
+        await AddReviewsAsync(samples[10..11]);
+        await AssertVisibleAsync(10);
+
+        // Only the release year changes the review limit.
+        await UpdateMovieAsync(documentary, year);
+        await AssertVisibleAsync(10);
+        await UpdateMovieAsync(documentary, year - 21);
+        await AssertVisibleAsync(5);
+        var nextInLine = remaining[^6];
+        await DeleteNewestAsync();
+        await AssertVisibleAsync(5);
+        var restored = await client.GetFromJsonAsync<ReviewDTO>($"reviews/{nextInLine.Id}");
+        Assert.Equivalent(nextInLine, restored);
+
+        await UpdateMovieAsync(genre, year - 21);
+        await AssertVisibleAsync(5);
+        await UpdateMovieAsync(genre, year);
+        await AssertVisibleAsync(10);
+        await AddReviewsAsync(samples[11..]);
+        await AssertVisibleAsync(10);
+        await DeleteNewestAsync();
+        await AssertVisibleAsync(10);
+
+        // One review is still archived. The first deletion restores it, then the count falls.
+        foreach (var expectedCount in new[] { 10, 9, 8, 7, 6 })
+        {
+            await DeleteNewestAsync();
+            await AssertVisibleAsync(expectedCount);
+        }
+
+        await ExpectAsync(client.DeleteAsync($"genres/{genre.Id}"), HttpStatusCode.Conflict);
+        await ExpectAsync(client.DeleteAsync($"actors/{cast[0].Id}"), HttpStatusCode.Conflict);
+        await ExpectAsync(client.DeleteAsync(detailsUrl), HttpStatusCode.NoContent);
+        await ExpectAsync(client.DeleteAsync(detailsUrl), HttpStatusCode.NotFound);
+        var saved = await client.GetFromJsonAsync<MovieDetailResponse>(detailsUrl);
+        Assert.Null(saved!.Details);
+        Assert.Equal(cast.Select(a => a.Id).Order(), saved.Actors.Select(a => a.Id).Order());
+        await AssertVisibleAsync(6);
+
+        await ExpectAsync(client.DeleteAsync(url), HttpStatusCode.NoContent);
+        await ExpectAsync(client.GetAsync(url), HttpStatusCode.NotFound);
+        foreach (var review in remaining)
+            await AssertUnavailableAsync(review.Id, "REVIEW_NOT_FOUND");
+        foreach (var actor in cast)
+            await ExpectAsync(client.DeleteAsync($"actors/{actor.Id}"), HttpStatusCode.OK);
+        await ExpectAsync(client.DeleteAsync($"genres/{genre.Id}"), HttpStatusCode.NoContent);
+
+        async Task UpdateMovieAsync(GenreDTO target, int releaseYear)
+        {
+            await ExpectAsync(client.PutAsJsonAsync(url, new
+            {
+                movie.Title, movie.Duration, year = releaseYear, genreId = target.Id
+            }), HttpStatusCode.NoContent);
+            var result = await client.GetFromJsonAsync<MovieDetailResponse>(detailsUrl);
+            Assert.Equal(target.Name, result!.Movie.Genre);
+            Assert.Equal(releaseYear, result.Movie.Year);
+        }
+
+        async Task AddReviewsAsync(IEnumerable<Review> batch)
+        {
+            foreach (var input in batch)
+            {
+                var person = input.Reviewer;
+                var review = await CreateAsync<ReviewDTO>(client, reviewsUrl,
+                    new { reviewerId = reviewerIds[person], rating = (int)input.Rating, input.Comment });
+                Assert.Equal($"{person.Name} {person.LastName}", review.ReviewerName);
+                Assert.Equal((int)input.Rating, review.Rating);
+                Assert.Equal(input.Comment, review.Comment);
+                remaining.Add(review);
+            }
+        }
+
+        async Task DeleteNewestAsync()
+        {
+            var id = remaining[^1].Id;
+            await ExpectAsync(client.DeleteAsync($"reviews/{id}"), HttpStatusCode.NoContent);
+            await AssertUnavailableAsync(id, "REVIEW_NOT_FOUND");
+            remaining.RemoveAt(remaining.Count - 1);
+        }
+
+        async Task AssertVisibleAsync(int count)
+        {
+            var expected = remaining.TakeLast(count).Select(r => r.Id).ToArray();
+            var page = await client.GetFromJsonAsync<PagedResult<ReviewDTO>>($"{reviewsUrl}?pageSize=100");
+            Assert.Equal(count, page!.TotalItems);
+            Assert.Equal(expected, page.Items.Select(r => r.Id));
+            var result = await client.GetFromJsonAsync<MovieDetailResponse>(detailsUrl);
+            Assert.Equal(expected, result!.Reviews.Select(r => r.Id));
+            foreach (var review in remaining.SkipLast(count))
+                await AssertUnavailableAsync(review.Id, "REVIEW_ARCHIVED");
+        }
+
+        async Task AssertUnavailableAsync(int id, string code)
+        {
+            using var response = await client.GetAsync($"reviews/{id}");
+            Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+            var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal(code, problem.GetProperty("code").GetString());
+        }
+    }
+
+    private static async Task<T> CreateAsync<T>(HttpClient client, string path, object payload)
+    {
+        using var response = await client.PostAsJsonAsync(path, payload);
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        return (await response.Content.ReadFromJsonAsync<T>())!;
     }
 
     private static async Task ExpectAsync(Task<HttpResponseMessage> request, HttpStatusCode expected)

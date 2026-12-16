@@ -60,15 +60,21 @@ internal sealed class MovieFixtures
         return row.CreateReview(GetPerson(personKey ?? DefaultPersonKey(reviewKey, dataset)));
     }
 
+    public List<Review> CreateReviews(string dataset, int? reviewCount = null)
+    {
+        var selected = PairsFor(dataset);
+        var rows = First(selected, reviewCount ?? selected.Length, $"Dataset '{dataset}' in ReviewPairs.txt");
+        return rows.Select(pair => CreateReview(pair.ReviewKey, pair.PersonKey)).ToList();
+    }
+
     public MovieMetadata CreateMovie(int reviewCount = 0, string? movieKey = null) =>
         CreateMovie(DefaultDataset, reviewCount, movieKey);
 
     public MovieMetadata CreateMovie(string dataset, int? reviewCount = null, string? movieKey = null)
     {
-        var selected = PairsFor(dataset);
-        var rows = First(selected, reviewCount ?? selected.Length, $"Dataset '{dataset}' in ReviewPairs.txt");
+        var reviews = CreateReviews(dataset, reviewCount);
         var movie = movieKey is null ? CreateMinimalMovie() : Catalog.Create(movieKey);
-        movie.Reviews = rows.Select(pair => CreateReview(pair.ReviewKey, pair.PersonKey)).ToList();
+        movie.Reviews = reviews;
         return movie;
     }
 

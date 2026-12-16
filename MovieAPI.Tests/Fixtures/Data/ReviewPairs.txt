@@ -15,3 +15,17 @@ Default      | r12       | p12
 MixedRatings | r03       | p04
 MixedRatings | r07       | p06
 MixedRatings | r10       | p03
+
+IslandCast   | r13       | p13
+IslandCast   | r14       | p14
+IslandCast   | r15       | p13
+IslandCast   | r16       | p14
+IslandCast   | r17       | p13
+IslandCast   | r18       | p14
+IslandCast   | r19       | p13
+IslandCast   | r20       | p14
+IslandCast   | r21       | p13
+IslandCast   | r22       | p14
+IslandCast   | r23       | p13
+IslandCast   | r24       | p14
+IslandCast   | r25       | p13

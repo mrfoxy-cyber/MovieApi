@@ -35,13 +35,28 @@ links each walkthrough to its source files.
 
 ## Run tests
 
-To try the [complete movie workflow](MovieAPI.Tests/Endpoints/MovieLifecycleTests.cs),
-run this test on Windows with LocalDB. It starts the API in a test host, creates a movie,
-adds details, two actors and two reviews, checks the rating report, and verifies edits
-and deletions. The fixture creates and removes its own database.
+Run both [movie workflows](MovieAPI.Tests/Endpoints/MovieLifecycleTests.cs) on Windows
+with LocalDB. Each test starts the API in a test host and creates and removes its own database.
+
+- **The Tide Clock** adds details, two actors and two reviews, checks the rating report,
+  then verifies edits and deletions.
+- **The Vanishing Island** uses the `IslandCast` [review pairs](MovieAPI.Tests/Fixtures/Data/ReviewPairs.txt)
+  and [review text and ratings](MovieAPI.Tests/Fixtures/Data/Reviews.txt). The test creates
+  two actors through the API and posts their first 11 reviews for the movie.
+  Switching to Documentary leaves the newest ten visible. Moving the release year
+  back 21 years reduces that to five. Deleting a visible review brings back the
+  newest archived one. The test restores the original year, adds two reviews,
+  then deletes one active review followed by five more. All six remaining reviews
+  are now visible.
 
 ```powershell
 dotnet test MovieAPI.Tests -c Release --filter "FullyQualifiedName~MovieLifecycleTests"
+```
+
+To run just the review archiving workflow through the v2 HTTP endpoints, use
+
+```powershell
+dotnet test MovieAPI.Tests -c Release --filter "FullyQualifiedName~MovieAPI.Tests.Endpoints.MovieLifecycleTests.CastReviewsOwnMovie"
 ```
 
 The full suite creates and removes isolated SQL Server LocalDB databases on Windows. The second command selects tests outside the integration category.
