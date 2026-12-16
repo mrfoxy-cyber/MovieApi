@@ -3,7 +3,7 @@ using System.Reflection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
-using MovieAPI.Core.DTOs;
+using MovieAPI.Contracts.DTOs;
 using MovieAPI.Core.Models;
 using MovieAPI.Data;
 using Xunit;
@@ -14,6 +14,13 @@ namespace MovieAPI.Tests.BusinessRules;
 [Trait("Priority", "Critical")]
 public class DatabaseBusinessRuleTests
 {
+    [Fact]
+    public void CurrentModelMatchesTheMigrationSnapshot()
+    {
+        using var context = new MovieContext(new DbContextOptionsBuilder<MovieContext>().UseSqlServer().Options);
+        Assert.False(context.Database.HasPendingModelChanges());
+    }
+
     // Inspect the SQL Server model without opening a connection.
     private static IModel GetModel()
     {

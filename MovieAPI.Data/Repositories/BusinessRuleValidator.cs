@@ -1,6 +1,5 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
-using MovieAPI.Core.DTOs;
 using MovieAPI.Core.Errors;
 using MovieAPI.Core.Models;
 
@@ -9,8 +8,15 @@ namespace MovieAPI.Data.Repositories;
 internal sealed record SavePlan(ReviewRefreshPlan Reviews, bool SettingsChanged);
 
 /// <summary>Checks the combined effect of one save while the transaction holds the reads stable.</summary>
+/// <remarks>
+/// A movie can change genre and budget together. Validating each field against the previous database
+/// state could reject a valid result depending on edit order. The validator collects the proposed changes,
+/// reads the affected relationships and checks the resulting state before EF writes any rows.
+/// </remarks>
 internal sealed partial class BusinessRuleValidator(MovieContext context, Func<Task<BusinessRuleSettings>> readSettingsAsync)
 {
+    /// <summary>Group the tracked entries by the rules they affect, including the join rows that represent movie credits.</summary>
+    /// <returns>A plan for work that needs saved IDs or final values, including review refresh and settings invalidation.</returns>
     public async Task<SavePlan> ValidateAsync(EntityEntry[] entries)
     {
         var changes = new PendingChanges();
@@ -122,15 +128,18 @@ internal sealed partial class BusinessRuleValidator(MovieContext context, Func<T
         foreach (var entry in budgets)
         {
             if (!Writes(entry, nameof(Budget.Amount))) continue;
-            var budget = (Budget)entry.Entity;
-            if (budget.Amount < settings.MinMovieBudget)
-                throw new BusinessRuleValidationException(ErrorMessages.BudgetBelowMinimum(settings.MinMovieBudget),
-                    nameof(MovieDTO.BudgetAmount));
+            settings.ValidateMinimumBudget(((Budget)entry.Entity).Amount);
         }
         // BR-008 finish
     }
 
     // BR-003 start
+    /// <summary>Identify which movies can gain or lose visible reviews and lock existing movie IDs in ascending order.</summary>
+    /// <remarks>
+    /// Moving a review affects both its old and new film. A partial update may only provide the destination,
+    /// so the validator reads the stored source. A consistent lock order reduces competing lock cycles.
+    /// New movies stay in the plan as object references until SQL assigns their IDs.
+    /// </remarks>
     private async Task<ReviewRefreshPlan> PrepareReviewRefreshAsync(PendingChanges changes)
     {
         var plan = new ReviewRefreshPlan { AllMovies = changes.ReviewLimitsChanged };

@@ -2,7 +2,7 @@ using System.Data;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using MovieAPI.Core.Models;
-using MovieAPI.Core.DomainContracts;
+using MovieAPI.Contracts.Repositories;
 
 namespace MovieAPI.Data.Extensions;
 

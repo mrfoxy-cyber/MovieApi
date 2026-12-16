@@ -1,14 +1,13 @@
 using System.Data.Common;
 using System.Threading.Channels;
-using Microsoft.AspNetCore.JsonPatch.SystemTextJson;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using MovieAPI.BackgroundServices;
-using MovieAPI.Core.DomainContracts;
-using MovieAPI.Core.DTOs;
+using MovieAPI.Contracts.Repositories;
+using MovieAPI.Contracts.DTOs;
 using MovieAPI.Core.Errors;
 using MovieAPI.Core.Models;
 using MovieAPI.Data;
@@ -41,8 +40,7 @@ public class ReviewRefreshTests : DatabaseFixture
         var work = new UnitOfWork(request);
         var movies = ServiceManager.Create(work).Movies;
 
-        var title = new JsonPatchDocument<MovieDTO>();
-        title.Replace(m => m.Title, "Changed title");
+        var title = new MoviePatch { Title = new("Changed title") };
         var result = await movies.PatchMovieAsync(movie.Id, title);
         Assert.True(result.IsSuccess, result.Message);
         Assert.Equal(ErrorMessages.ReviewLimitExceeded(6, 4), result.Value!.ReviewLimitNotice);
@@ -52,14 +50,12 @@ public class ReviewRefreshTests : DatabaseFixture
         await Db.Database.ExecuteSqlRawAsync("UPDATE dbo.BusinessRuleSettings SET MaxReviewsPerMovie = 7");
         await work.ExecuteInTransactionAsync(async () =>
         {
-            var rename = new JsonPatchDocument<MovieDTO>();
-            rename.Replace(m => m.Title, "Final title");
+            var rename = new MoviePatch { Title = new("Final title") };
             var renamed = await movies.PatchMovieAsync(movie.Id, rename);
             Assert.True(renamed.IsSuccess, renamed.Message);
             Assert.Null(renamed.Value!.ReviewLimitNotice);
 
-            var year = new JsonPatchDocument<MovieDTO>();
-            year.Replace(m => m.Year, DateTime.UtcNow.Year - 21);
+            var year = new MoviePatch { Year = new(DateTime.UtcNow.Year - 21) };
             var corrected = await movies.PatchMovieAsync(movie.Id, year);
             Assert.True(corrected.IsSuccess, corrected.Message);
             Assert.Equal(ErrorMessages.ReviewsArchived(1, 5), corrected.Value!.ReviewLimitNotice);

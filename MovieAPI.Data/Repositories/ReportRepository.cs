@@ -1,8 +1,8 @@
 using Microsoft.EntityFrameworkCore;
-using MovieAPI.Core.DomainContracts;
-using MovieAPI.Core.DTOs;
-using MovieAPI.Core.DTOs.Reports;
-using MovieAPI.Core.Pagination;
+using MovieAPI.Contracts.Repositories;
+using MovieAPI.Contracts.DTOs;
+using MovieAPI.Contracts.DTOs.Reports;
+using MovieAPI.Contracts.Pagination;
 using MovieAPI.Data.Extensions;
 
 namespace MovieAPI.Data.Repositories;
@@ -10,7 +10,7 @@ namespace MovieAPI.Data.Repositories;
 /// <summary>Builds read-only SQL queries for the v2 reports.</summary>
 /// <remarks>
 /// EF composes the projections, ordering and paging before execution. Two reports use SQL Server
-/// window functions to select winners within each group. This avoids loading the catalog into C#
+/// ROW_NUMBER window functions to select winners within each group. This avoids loading the catalog into C#
 /// but ties those queries to SQL Server and can require sorting many rows even for a small page.
 /// Aggregates are computed on demand so inserts, deletions and genre changes require no stored
 /// totals to maintain. Repeated reads pay the aggregation cost again as review history grows.
@@ -19,7 +19,7 @@ public class ReportRepository(MovieContext context) : IReportRepository
 {
     private readonly MovieRepository movies = new(context);
 
-    /// <summary>Each retained rating contributes once. An unrated movie has count zero and a null mean.</summary>
+    /// <summary>A movie’s average is the sum of its retained ratings divided by their count. An unrated movie has count zero and a null mean.</summary>
     /// <remarks>
     /// Casting to nullable double preserves fractional averages and represents an empty set as null.
     /// Do not average the nested list. LoadRelatedDataAsync only includes active reviews there.
@@ -53,6 +53,8 @@ public class ReportRepository(MovieContext context) : IReportRepository
             .Average(review => (double?)review.Rating)
     });
 
+    /// <summary>Take up to five rated films per genre, ordered by average rating, then review count, then lowest movie ID.</summary>
+    /// <remarks>One perfect rating can beat hundreds averaging 4.9. Paging the combined list by genre ID can split a genre across pages.</remarks>
     public Task<PagedResult<MovieReportDTO>> GetTopFivePerGenreAsync(PagingParameters paging)
     {
         // INNER JOIN excludes unrated movies. ROW_NUMBER caps each genre at five even on ties.
@@ -79,12 +81,12 @@ public class ReportRepository(MovieContext context) : IReportRepository
         return GetMoviePageAsync(query, paging);
     }
 
-    /// <summary>Order by review-weighted mean, then genre ID. SQL Server puts nulls last on descending sort.</summary>
+    /// <summary>Highest review-weighted mean first, then lowest genre ID. Genres without ratings appear last.</summary>
     public Task<PagedResult<GenreReportDTO>> GetAverageRatingsAsync(PagingParameters paging) =>
         Genres.OrderByDescending(row => row.AverageRating).ThenBy(row => row.Genre.Id)
             .ToPagedResultAsync(paging);
 
-    /// <summary>Count unique movie credits per ActorId. Two aliases can split one person's credits.</summary>
+    /// <summary>Most movie credits first, then lowest actor ID. Exclude actors without credits. Two aliases can split one person's credits.</summary>
     public Task<PagedResult<ActorReportDTO>> GetMostActiveActorsAsync(PagingParameters paging) =>
         (from actor in context.ActorView
          join stored in context.Actor.AsNoTracking() on actor.Id equals stored.Id
@@ -92,7 +94,7 @@ public class ReportRepository(MovieContext context) : IReportRepository
          select new ActorReportDTO { Actor = actor, MovieCount = stored.Movies.Count })
         .OrderByDescending(row => row.MovieCount).ThenBy(row => row.Actor.Id).ToPagedResultAsync(paging);
 
-    /// <summary>Choose one winner per stored country using SQL collation. No alias mapping is applied.</summary>
+    /// <summary>Longest film per country, then lowest movie ID. Order by country and skip missing or blank values. SQL collation compares stored names without resolving aliases.</summary>
     public Task<PagedResult<MovieReportDTO>> GetLongestPerCountryAsync(PagingParameters paging)
     {
         var ids = context.Database.SqlQuery<int>($"""
@@ -110,7 +112,7 @@ public class ReportRepository(MovieContext context) : IReportRepository
         return GetMoviePageAsync(query, paging);
     }
 
-    /// <summary>Volume wins regardless of score. A null result lets the controller return 404.</summary>
+    /// <summary>Return the film with the most retained reviews, then lowest movie ID. No paging. A null result lets the controller return 404 when no reviews exist.</summary>
     public async Task<MovieReportDTO?> GetMovieWithMostReviewsAsync()
     {
         var result = await Movies.Where(row => row.ReviewCount > 0).OrderByDescending(row => row.ReviewCount)
@@ -133,7 +135,7 @@ public class ReportRepository(MovieContext context) : IReportRepository
         return page;
     }
 
-    /// <summary>Use movie count as a proxy for popularity. Viewing figures are unavailable.</summary>
+    /// <summary>Most films first, then lowest genre ID. Include empty genres. Popularity measures catalog size because viewing figures are unavailable.</summary>
     public Task<PagedResult<GenreReportDTO>> GetPopularGenresAsync(PagingParameters paging) =>
         Genres.OrderByDescending(row => row.MovieCount).ThenBy(row => row.Genre.Id).ToPagedResultAsync(paging);
 }

@@ -1,8 +1,8 @@
 using Microsoft.EntityFrameworkCore;
-using MovieAPI.Core.DomainContracts;
-using MovieAPI.Core.DTOs;
+using MovieAPI.Contracts.Repositories;
+using MovieAPI.Contracts.DTOs;
 using MovieAPI.Core.Models;
-using MovieAPI.Core.Pagination;
+using MovieAPI.Contracts.Pagination;
 using MovieAPI.Data.Extensions;
 
 using MovieAPI.Core.Errors;
@@ -10,6 +10,12 @@ using MovieAPI.Core.Validation;
 
 namespace MovieAPI.Data.Repositories
 {
+    /// <summary>Reads movies through the SQL view and stages edits against the tables that own each field.</summary>
+    /// <remarks>
+    /// The view joins metadata to its genre and uses left joins for optional details. A film can appear in
+    /// the catalog before it has a synopsis or budget. Keeping cast and reviews out of the view gives each
+    /// movie one row for paging and reporting. Loading the cast and reviews takes two additional queries.
+    /// </remarks>
     public class MovieRepository : IMovieRepository
     {
         private readonly MovieContext _context;
@@ -19,9 +25,14 @@ namespace MovieAPI.Data.Repositories
             _context = context;
         }
 
+        /// <summary>Take an update lock on the movie before checking its current cast.</summary>
+        /// <remarks>
+        /// Two requests might both see the last free place on a documentary. Under the service transaction,
+        /// the second assignment waits until the first finishes. The SQL Server lock hint trades concurrency
+        /// on that movie for a stable decision. The validator still checks all credits in the pending save.
+        /// </remarks>
         public async Task<MovieDTO?> GetForCastAssignmentAsync(int id)
         {
-            // Hold the movie lock until assignment commits so two requests cannot take the last place.
             var metadata = await _context.MovieMetadata
                 .FromSql($"SELECT * FROM [MovieMetadata] WITH (UPDLOCK) WHERE [Id] = {id}")
                 .AsSplitQuery()
@@ -36,6 +47,7 @@ namespace MovieAPI.Data.Repositories
             return await _context.MovieMetadata.AnyAsync(m => m.Id == id);
         }
 
+        /// <summary>Keep the view projection queryable so callers can add filters, aggregates and paging before SQL executes.</summary>
         internal IQueryable<MovieDTO> MovieSummaries => _context.MovieDetailsView.Select(row => new MovieDTO
         {
             Id = row.MovieId,
@@ -53,9 +65,16 @@ namespace MovieAPI.Data.Repositories
             Currency = row.CurrencyName
         });
 
+        /// <summary>Read the scalar fields first so a missing movie needs no cast or review queries.</summary>
         public Task<MovieDTO?> GetSummaryAsync(int id) =>
             MovieSummaries.SingleOrDefaultAsync(movie => movie.Id == id);
 
+        /// <summary>Combine the requested filters before counting and paging in movie ID order.</summary>
+        /// <remarks>
+        /// The actor filter matches the person's full name. A subquery selects matching movie IDs so a film
+        /// appears once even when two cast members share that name. The result contains only summaries,
+        /// so a larger cast does not increase the number of objects sent to the client.
+        /// </remarks>
         public async Task<PagedResult<MovieSummaryDTO>> GetFilteredAsync(string? genre, int? year, string? actor, string? title, PagingParameters paging)
         {
             var query = MovieSummaries;
@@ -106,6 +125,7 @@ namespace MovieAPI.Data.Repositories
                                 .ToPagedResultAsync(paging);
         }
 
+        /// <summary>Load only the cast alongside the summary for callers that have no use for individual reviews.</summary>
         public async Task<MovieDTO?> GetWithActorsAsync(int id)
         {
             var summary = await GetSummaryAsync(id);
@@ -120,6 +140,7 @@ namespace MovieAPI.Data.Repositories
             .OrderBy(actor => actor.Id)
             .ToListAsync();
 
+        /// <summary>Use the same related-data loader as reports so a single film and a report row show the same active reviews.</summary>
         public async Task<MovieDTO?> GetDetailsAsync(int id)
         {
             var result = await GetSummaryAsync(id);
@@ -129,12 +150,17 @@ namespace MovieAPI.Data.Repositories
             return result;
         }
 
+        /// <summary>Fetch cast and active reviews separately for the selected IDs, then group both sets by movie.</summary>
+        /// <remarks>
+        /// Joining both collections would turn a film with four actors and five reviews into twenty rows.
+        /// Two batched queries return nine related rows in that example and avoid a pair of queries per film.
+        /// Outside a transaction the collections can reflect different moments if a writer commits between reads.
+        /// </remarks>
         internal async Task LoadRelatedDataAsync(IReadOnlyList<MovieDTO> movies)
         {
             if (movies.Count == 0) return;
             var movieIds = movies.Select(movie => movie.Id).ToArray();
 
-            // Load the selected movies' relations in two batches, rather than querying once per movie.
             var cast = await (
                 from movie in _context.MovieMetadata.AsNoTracking()
                 where movieIds.Contains(movie.Id)
@@ -162,22 +188,24 @@ namespace MovieAPI.Data.Repositories
             }
         }
 
-        public Task<Func<MovieDTO>> StageInsertAsync(MovieDTO proposed)
+        /// <summary>Stage metadata and any supplied details as one graph so a failed budget check also prevents creation of the film.</summary>
+        /// <returns>A callback that reads the assigned movie ID after EF saves the graph.</returns>
+        public Func<int> StageInsert(IMovieWrite proposed)
         {
             var metadata = new MovieMetadata { Title = proposed.Title };
             ApplyFields(metadata, proposed, updateDetails: true);
             _context.MovieMetadata.Add(metadata);
-            // The interceptor invokes this after EF has assigned the generated ID.
-            return Task.FromResult<Func<MovieDTO>>(() =>
-            {
-                proposed.Id = metadata.Id;
-                return proposed;
-            });
+            return () => metadata.Id;
         }
 
-        public async Task StageUpdateAsync(MovieDTO proposed, bool updateDetails = true)
+        /// <summary>Use the requested scope of the edit to decide which entities EF must track.</summary>
+        /// <remarks>
+        /// A copy of a movie can contain its old synopsis and budget even when only the title changed.
+        /// Passing <c>updateDetails: false</c> keeps those values out of the write. A PATCH that explicitly
+        /// edits details loads the existing rows so metadata and budget can change in one save.
+        /// </remarks>
+        public async Task StageUpdateAsync(IMovieWrite proposed, bool updateDetails = true)
         {
-            // Metadata-only writes never assign the details or budget, even when the read DTO contains them.
             var metadata = updateDetails
                 ? await GetWithDetailsForUpdateAsync(proposed.Id)
                 : await _context.MovieMetadata.FindAsync(proposed.Id);
@@ -185,9 +213,10 @@ namespace MovieAPI.Data.Repositories
             ApplyFields(metadata, proposed, updateDetails);
         }
 
-        private static void ApplyFields(MovieMetadata metadata, MovieDTO proposed, bool updateDetails)
+        /// <summary>Check the genre key and any requested detail fields before assigning values to a tracked movie.</summary>
+        /// <remarks>Validating first keeps a rejected input from leaving a partial edit in the shared change tracker.</remarks>
+        private static void ApplyFields(MovieMetadata metadata, IMovieWrite proposed, bool updateDetails)
         {
-            // Check the nullable DTO fields before mutating a tracked movie.
             if (proposed.GenreId is not int genreId)
                 throw new BusinessRuleValidationException(ErrorMessages.GenreIdRequired, nameof(proposed.GenreId));
             var hasDetails = updateDetails && MovieFieldRules.HasDetails(proposed);
@@ -204,7 +233,9 @@ namespace MovieAPI.Data.Repositories
                     proposed.BudgetAmount!.Value, proposed.CurrencyId!.Value);
         }
 
-        public async Task<bool> StagePutDetailsAsync(int id, MovieDetailsUpdateDTO request)
+        /// <summary>Load the current details and budget together so a replacement can reuse both keys.</summary>
+        /// <returns>True when this creates the first details row. False indicates a successful replacement.</returns>
+        public async Task<bool> StagePutDetailsAsync(int id, MovieDetailsWrite request)
         {
             var metadata = await GetWithDetailsForUpdateAsync(id)
                 ?? throw new InvalidOperationException(ErrorMessages.MovieDisappearedDuringTransaction);
@@ -232,6 +263,8 @@ namespace MovieAPI.Data.Repositories
             }
         }
 
+        /// <summary>Remove the details and their dedicated budget together while preserving the movie, its credits and its reviews.</summary>
+        /// <remarks>The details row holds the budget foreign key. Deleting that row alone would leave an unreferenced budget.</remarks>
         public async Task<bool> StageDeleteDetailsAsync(int id)
         {
             var details = await _context.Set<MovieDetails>().Include(d => d.Budget)
@@ -246,6 +279,7 @@ namespace MovieAPI.Data.Repositories
             .Include(m => m.Details).ThenInclude(d => d!.Budget)
             .SingleOrDefaultAsync(m => m.Id == id);
 
+        /// <summary>Stage the film and any dedicated budget for deletion. Removing a movie's credits leaves the actors available to other films.</summary>
         public async Task<bool> StageDeleteAsync(int id)
         {
             var metadata = await GetForUpdateAsync(id);

@@ -1,0 +1,46 @@
+---
+config:
+  theme: base
+  htmlLabels: false
+  themeVariables:
+    fontSize: 17px
+    lineColor: '#446771'
+    edgeLabelBackground: '#ffffff'
+    primaryTextColor: '#152e3b'
+  flowchart:
+    useMaxWidth: false
+    wrappingWidth: 450
+    curve: monotoneY
+    nodeSpacing: 32
+    rankSpacing: 36
+    padding: 14
+    diagramPadding: 14
+---
+flowchart TD
+    accTitle: Two ways to refresh active reviews
+    accDescr: An API write refreshes affected movies before commit. ReviewRefreshService starts a separate unit of work on a schedule so age changes and direct SQL edits are covered. When enabled it checks all movies with reviews. Both paths use ReviewRefresh.ApplyAsync and the same SQL procedure.
+
+    write("API write<br/>A new review can displace an older one"):::immediate
+    worker("ReviewRefreshService<br/>A film can age without a single edit"):::scheduled
+    save["UnitOfWork.AfterSaveAsync<br/>Use the current write transaction"]:::writeStep
+    tick["UnitOfWork<br/>RunScheduledReviewRefreshAsync<br/>Start a fresh transaction"]:::workerStep
+    affected["Affected movies in the save plan"]:::writeStep
+    all["All movies with reviews"]:::workerStep
+
+    write -->|Immediately after saving| save
+    save -->|Before commit| affected
+    worker -->|At startup and each wake| tick
+    tick -->|If scheduling is enabled| all
+    affected --> refresh
+    all --> refresh
+    refresh("ReviewRefresh.ApplyAsync<br/>Use the same policy for either path"):::shared
+    refresh --> limits["BusinessRuleSettings.GetReviewLimit<br/>Use the release year and current UTC year"]:::step
+    limits --> sql["dbo.RefreshActiveReviews<br/>Rank newest first, then archive or restore reviews"]:::step
+    sql --> finish("Synchronize tracked reviews<br/>The calling unit of work commits or rolls back"):::shared
+
+    classDef immediate fill:#11675f,stroke:#11675f,color:#fff,font-weight:bold
+    classDef scheduled fill:#365780,stroke:#365780,color:#fff,font-weight:bold
+    classDef writeStep fill:#e7f5f0,stroke:#74a99d,color:#124c49
+    classDef workerStep fill:#edf3fa,stroke:#8daacb,color:#203e63
+    classDef shared fill:#163640,stroke:#163640,color:#fff,font-weight:bold
+    classDef step fill:#f6f8f8,stroke:#89a6aa,color:#152e3b

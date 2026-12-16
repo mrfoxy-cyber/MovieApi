@@ -1,9 +1,10 @@
+using MovieAPI.Contracts.Repositories;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
-using MovieAPI.Core.DTOs;
+using MovieAPI.Contracts.DTOs;
 using MovieAPI.Core.Errors;
 using MovieAPI.Core.Models;
-using MovieAPI.Core.ServiceResults;
+using MovieAPI.Contracts.ServiceResults;
 using MovieAPI.Data.Repositories;
 using MovieAPI.Services;
 using MovieAPI.Tests.Fixtures;
@@ -83,7 +84,7 @@ public class FieldValidationIntegrationTests : DatabaseFixture
         }
 
         request.Add(movie);
-        work.Genres.StageInsert(new GenreCreateDTO { Name = "Unrelated" });
+        work.Genres.StageInsert("Unrelated");
         await AssertRejectedAsync(work, field);
         Assert.Equal(1, await Db.MovieMetadata.CountAsync());
         Assert.False(await Db.Genre.AnyAsync(g => g.Name == "Unrelated"));
@@ -101,7 +102,7 @@ public class FieldValidationIntegrationTests : DatabaseFixture
         await using var request = CreateContext();
         var work = new UnitOfWork(request);
         request.Add(new MovieMetadata { Title = "New movie", Year = 2025, Duration = 120, GenreId = genreId });
-        work.Genres.StageInsert(new GenreCreateDTO { Name = "Unrelated" });
+        work.Genres.StageInsert("Unrelated");
 
         await AssertRejectedAsync(work, nameof(MovieMetadata.GenreId));
         Assert.Equal(1, await Db.MovieMetadata.CountAsync());
@@ -186,12 +187,12 @@ public class FieldValidationIntegrationTests : DatabaseFixture
         var movie = await CreateMovieAsync(movieKey: "m01");
         await using var request = CreateContext();
         var work = new UnitOfWork(request);
-        work.Actors.StageInsert(new ActorCreateDTO { Name = " ", LastName = "Rivera" });
+        work.Actors.StageInsert(new ActorWrite(" ", "Rivera"));
         await AssertRejectedAsync(work, "Name");
         var person = await request.Set<Person>().FirstAsync();
         person.LastName = " ";
         await AssertRejectedAsync(work, "LastName");
-        work.Genres.StageInsert(new GenreCreateDTO { Name = " " });
+        work.Genres.StageInsert(" ");
         await AssertRejectedAsync(work, "Name");
         Assert.Equal(movie.Actors.Count, await Db.Actor.CountAsync());
     }

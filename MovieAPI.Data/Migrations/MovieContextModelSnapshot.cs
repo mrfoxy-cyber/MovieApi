@@ -22,7 +22,7 @@ namespace MovieAPI.Data.Migrations
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
 
-            modelBuilder.Entity("MovieAPI.Core.DTOs.ActorDTO", b =>
+            modelBuilder.Entity("MovieAPI.Contracts.DTOs.ActorDTO", b =>
                 {
                     b.Property<DateTime?>("BirthDate")
                         .HasColumnType("datetime2");

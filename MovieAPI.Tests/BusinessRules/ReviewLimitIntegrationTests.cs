@@ -1,10 +1,11 @@
+using MovieAPI.Contracts.Repositories;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
-using MovieAPI.Core.DTOs;
+using MovieAPI.Contracts.DTOs;
 using MovieAPI.Core.Errors;
 using MovieAPI.Core.Models;
-using MovieAPI.Core.Pagination;
-using MovieAPI.Core.ServiceResults;
+using MovieAPI.Contracts.Pagination;
+using MovieAPI.Contracts.ServiceResults;
 using MovieAPI.Data;
 using MovieAPI.Data.Repositories;
 using MovieAPI.Services;
@@ -32,7 +33,7 @@ public class ReviewLimitIntegrationTests : DatabaseFixture
             """);
         var work = new UnitOfWork(Db);
         await work.Reviews.StageInsertAsync(movie.Id,
-            new ReviewCreateDTO { ReviewerId = extra.ReviewerId, Rating = 4 });
+            new ReviewWrite(extra.ReviewerId, 4));
         var failure = await Assert.ThrowsAsync<SqlException>(work.SaveChangesAsync);
         Assert.Equal(51009, failure.Number);
         Assert.Equal(10, await Db.Review.CountAsync());
@@ -162,7 +163,7 @@ public class ReviewLimitIntegrationTests : DatabaseFixture
         var work = new UnitOfWork(request);
         var tracked = await request.MovieMetadata.SingleAsync();
         tracked.Year = DateTime.UtcNow.Year - 21;
-        var input = new ReviewCreateDTO { ReviewerId = sixth.ReviewerId, Rating = 4 };
+        var input = new ReviewWrite(sixth.ReviewerId, 4);
         await work.Reviews.StageInsertAsync(movie.Id, input);
         await work.SaveChangesAsync();
         Assert.Equal(tracked.Year, await Db.MovieMetadata.Select(m => m.Year).SingleAsync());

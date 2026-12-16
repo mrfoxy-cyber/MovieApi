@@ -15,10 +15,12 @@
 
   <Target Name="BuildBusinessRuleDocs" AfterTargets="Build" Condition="'$(DesignTimeBuild)' != 'true'">
     <ItemGroup>
+      <ImplementationDocs Include="$(TargetDir)MovieAPI.Data.xml;$(TargetDir)MovieAPI.Services.xml;$(TargetDir)MovieAPI.Contracts.xml;$(TargetDir)$(AssemblyName).xml" />
       <RuleSource Include="../MovieAPI*/**/*.cs;../**/*.sql"
                   Exclude="../**/bin/**;../**/obj/**;../MovieAPI.Tests/**;../MovieAPI.Data/Migrations/**;../tmp/**" />
     </ItemGroup>
     <GenerateBusinessRules Definitions="$(TargetDir)MovieAPI.Core.xml"
+                           ImplementationDocs="@(ImplementationDocs)"
                            TestSources="@(RuleTestSource)"
                            CatalogueFile="$(IntermediateOutputPath)BusinessRules.xml"
                            Sources="@(RuleSource)" />

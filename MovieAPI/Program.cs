@@ -1,18 +1,14 @@
+using Asp.Versioning;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using MovieAPI.BackgroundServices;
-
+using MovieAPI.Contracts.Repositories;
+using MovieAPI.Contracts.Services;
 using MovieAPI.Data;
 using MovieAPI.Data.Extensions;
-using MovieAPI.Core.DomainContracts;
 using MovieAPI.Data.Repositories;
-
-using MovieAPI.Contracts.Services;
+using MovieAPI.Presentation;
 using MovieAPI.Services;
-
-using MovieAPI.Core.Errors;
-
-using Asp.Versioning;
 
 namespace MovieAPI
 {
@@ -21,7 +17,7 @@ namespace MovieAPI
         public static async Task Main(string[] args)
         {
             var builder = WebApplication.CreateBuilder(args);
-            var connectionString = builder.Configuration.GetConnectionString("MovieContext") ?? throw new InvalidOperationException(ErrorMessages.MovieConnectionStringMissing);
+            var connectionString = builder.Configuration.GetConnectionString("MovieContext") ?? throw new InvalidOperationException("Connection string 'MovieContext' not found.");
 
             builder.Services.AddDbContext<MovieContext>(options => options.UseSqlServer(connectionString));
             builder.Services.AddSingleton(TimeProvider.System);
@@ -33,15 +29,14 @@ namespace MovieAPI
             builder.Services.AddScoped<IReviewService>(sp => sp.GetRequiredService<IServiceManager>().Reviews);
             builder.Services.AddScoped<IGenreService>(sp => sp.GetRequiredService<IServiceManager>().Genres);
             builder.Services.AddScoped<IReportService>(sp => sp.GetRequiredService<IServiceManager>().Reports);
-            builder.Services.AddScoped<IServiceManager>(sp => ServiceManager.Create(sp.GetRequiredService<IUnitOfwork>()));
-
-            // Add services to the container.
+            builder.Services.AddScoped<IServiceManager>(sp => ServiceManager.Create(
+                sp.GetRequiredService<IUnitOfwork>(), sp.GetRequiredService<TimeProvider>()));
 
             builder.Services.AddControllers(options =>
             {
                 options.ReturnHttpNotAcceptable = true;
                 options.Filters.Add(new ProducesResponseTypeAttribute(typeof(ProblemDetails), StatusCodes.Status406NotAcceptable));
-            });
+            }).AddMovieJson();
             var versioning = builder.Services.AddApiVersioning(options =>
             {
                 options.DefaultApiVersion = new ApiVersion(2, 0);
@@ -76,8 +71,8 @@ namespace MovieAPI
                 {
                     await Results.Problem(
                         statusCode: StatusCodes.Status406NotAcceptable,
-                        title: ErrorMessages.NotAcceptableTitle,
-                        detail: ErrorMessages.ResponseFormatNotSupported)
+                        title: ApiMessages.NotAcceptableTitle,
+                        detail: ApiMessages.ResponseFormatNotSupported)
                         .ExecuteAsync(context.HttpContext);
                 }
             });

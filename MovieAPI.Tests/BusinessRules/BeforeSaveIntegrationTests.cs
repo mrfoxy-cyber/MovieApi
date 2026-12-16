@@ -1,7 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using MovieAPI.Core.DomainContracts;
-using MovieAPI.Core.DTOs;
+using MovieAPI.Contracts.Repositories;
+using MovieAPI.Contracts.DTOs;
 using MovieAPI.Core.Errors;
 using MovieAPI.Core.Models;
 using MovieAPI.Data;
@@ -27,7 +27,7 @@ public class BeforeSaveIntegrationTests : DatabaseFixture
         await using var request = CreateContext();
         var work = new UnitOfWork(request);
         foreach (var title in new[] { "Lights", "LIGHTS" })
-            await work.Movies.StageInsertAsync(new MovieDTO
+            work.Movies.StageInsert(new MovieDTO
             {
                 Title = title, Year = 2025, Duration = 180, GenreId = movie.GenreId
             });
@@ -91,9 +91,9 @@ public class BeforeSaveIntegrationTests : DatabaseFixture
         var eleventh = await PrepareReviewAsync("r11");
         await using var request = CreateContext();
         var work = new UnitOfWork(request);
-        var review = new ReviewCreateDTO { ReviewerId = tenth.ReviewerId, Rating = 4 };
+        var review = new ReviewWrite(tenth.ReviewerId, 4);
         await work.Reviews.StageInsertAsync(movie.Id, review);
-        await work.Reviews.StageInsertAsync(movie.Id, new ReviewCreateDTO { ReviewerId = eleventh.ReviewerId, Rating = 5 });
+        await work.Reviews.StageInsertAsync(movie.Id, new ReviewWrite(eleventh.ReviewerId, 5));
 
         await using var transaction = await request.Database.BeginTransactionAsync();
         await work.SaveChangesAsync();
@@ -136,13 +136,13 @@ public class BeforeSaveIntegrationTests : DatabaseFixture
             LanguageId = original.Details!.LanguageId, Synopsis = "A new documentary.",
             BudgetAmount = 1_000_001m, CurrencyId = original.Details.Budget.CurrencyId
         };
-        await work.Movies.StageInsertAsync(proposal);
+        work.Movies.StageInsert(proposal);
         var failure = await Assert.ThrowsAsync<BusinessRuleValidationException>(work.SaveChangesAsync);
         Assert.Equal(nameof(MovieDTO.BudgetAmount), failure.Field);
         Assert.Equal(1, await Db.MovieMetadata.CountAsync());
 
         proposal.BudgetAmount = 1_000_000m;
-        await work.Movies.StageInsertAsync(proposal);
+        work.Movies.StageInsert(proposal);
         await work.SaveChangesAsync();
         Assert.Equal(2, await Db.MovieMetadata.CountAsync());
     }
@@ -157,7 +157,7 @@ public class BeforeSaveIntegrationTests : DatabaseFixture
         var work = new UnitOfWork(request);
         var budget = await request.Set<Budget>().SingleAsync();
         budget.Amount = 1_000_001m;
-        work.Genres.StageInsert(new GenreCreateDTO { Name = "Comedy" });
+        work.Genres.StageInsert("Comedy");
 
         var failure = await Assert.ThrowsAsync<BusinessRuleValidationException>(work.SaveChangesAsync);
         Assert.Equal(ErrorMessages.DocumentaryBudgetLimitExceeded("EUR", 1_000_000), failure.Message);

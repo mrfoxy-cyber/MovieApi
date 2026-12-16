@@ -2,10 +2,10 @@ using Microsoft.AspNetCore.Mvc;
 using Asp.Versioning;
 using Microsoft.AspNetCore.Http;
 using MovieAPI.Contracts.Services;
-using MovieAPI.Core.DTOs;
+using MovieAPI.Contracts.DTOs;
 using MovieAPI.Core.Errors;
-using MovieAPI.Core.Pagination;
-using MovieAPI.Core.ServiceResults;
+using MovieAPI.Contracts.Pagination;
+using MovieAPI.Contracts.ServiceResults;
 
 namespace MovieAPI.Presentation.Controllers;
 
@@ -44,8 +44,8 @@ public class ReviewsV2Controller(IServiceManager services) : ServiceControllerBa
         return result switch
         {
             ReviewLookupResult.Active active => Ok(active.Review),
-            ReviewLookupResult.Archived => ReviewUnavailable(ArchivedCode, ErrorMessages.ReviewArchivedTitle, ErrorMessages.ReviewArchived),
-            ReviewLookupResult.NotFound => ReviewUnavailable(NotFoundCode, ErrorMessages.ResourceNotFoundTitle, ErrorMessages.ReviewNotFound),
+            ReviewLookupResult.Archived => ReviewUnavailable(ArchivedCode, ApiMessages.ReviewArchivedTitle, ApiMessages.ReviewArchived),
+            ReviewLookupResult.NotFound => ReviewUnavailable(NotFoundCode, ApiMessages.ResourceNotFoundTitle, ErrorMessages.ReviewNotFound),
             _ => throw new System.Diagnostics.UnreachableException()
         };
     }

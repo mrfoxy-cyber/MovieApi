@@ -2,6 +2,8 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
+using System.Xml.Linq;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
@@ -47,13 +49,19 @@ public class SwaggerTests : DatabaseFixture
             var description = info.GetProperty("description").GetString();
             Assert.Contains("](/docs/business-rules)", description);
             Assert.Contains("/docs/business-rules#write-path", description);
+            Assert.Contains("/docs/business-rules#review-refresh", description);
+            Assert.Contains("/docs/business-rules#implementation", description);
             if (version == 2)
             {
                 Assert.Contains("/docs/business-rules#reports", description);
                 Assert.Contains("src=\"/docs/write-path.svg\"", description);
+                Assert.Contains("src=\"/docs/review-refresh.svg\"", description);
             }
             else
+            {
                 Assert.DoesNotContain("/docs/write-path.svg", description);
+                Assert.DoesNotContain("/docs/review-refresh.svg", description);
+            }
             var paths = document.GetProperty("paths");
             var tags = document.GetProperty("tags").EnumerateArray().ToDictionary(
                 tag => tag.GetProperty("name").GetString()!, tag => tag.GetProperty("description").GetString());
@@ -100,17 +108,12 @@ public class SwaggerTests : DatabaseFixture
         // Request both versions before either document has been initialized.
         var documents = await Task.WhenAll(GetPathsAsync(2), GetPathsAsync(3));
         var guide = await client.GetStringAsync("/docs/business-rules");
-        Assert.Contains("id=\"write-path\"", guide);
-        Assert.Contains("src=\"/docs/write-path.svg\"", guide);
-        using var diagram = await client.GetAsync("/docs/write-path.svg");
-        diagram.EnsureSuccessStatusCode();
-        Assert.Equal("image/svg+xml", diagram.Content.Headers.ContentType?.MediaType);
-        var svg = await diagram.Content.ReadAsStringAsync();
-        Assert.Contains("ServiceInterceptor", svg);
-        Assert.Contains("UnitOfWork", svg);
-        Assert.Contains("BusinessRuleValidator", svg);
-        Assert.Contains("Commit", svg);
-        Assert.Contains("Roll back", svg);
+        VerifyImplementationDocs(guide);
+        await VerifyDiagramAsync(client, guide, "write-path",
+            "ServiceInterceptor", "UnitOfWork", "BusinessRuleValidator", "Commit", "Roll back");
+        await VerifyDiagramAsync(client, guide, "review-refresh",
+            "ReviewRefreshService", "UnitOfWork.AfterSaveAsync", "RunScheduledReviewRefreshAsync",
+            "ReviewRefresh.ApplyAsync", "BusinessRuleSettings.GetReviewLimit", "dbo.RefreshActiveReviews");
         Assert.Contains("id=\"reports\"", guide);
         Assert.Contains("(5 + 1 + 1 + 1) / 4 = 2", guide);
         Assert.Contains("id=\"settings\"", guide);
@@ -159,6 +162,57 @@ public class SwaggerTests : DatabaseFixture
         using var unsupported = await client.SendAsync(request);
         Assert.Equal(HttpStatusCode.NotAcceptable, unsupported.StatusCode);
         Assert.Equal("application/problem+json", unsupported.Content.Headers.ContentType?.MediaType);
+    }
+
+    private static async Task VerifyDiagramAsync(HttpClient client, string guide, string name, params string[] labels)
+    {
+        var path = $"/docs/{name}.svg";
+        Assert.Contains($"id=\"{name}\"", guide);
+        Assert.Contains($"src=\"{path}\"", guide);
+        using var diagram = await client.GetAsync(path);
+        diagram.EnsureSuccessStatusCode();
+        Assert.Equal("image/svg+xml", diagram.Content.Headers.ContentType?.MediaType);
+        var svg = XDocument.Parse(await diagram.Content.ReadAsStringAsync());
+        var text = svg.Descendants(XName.Get("text", "http://www.w3.org/2000/svg")).Select(t => t.Value).ToArray();
+        foreach (var label in labels)
+            Assert.Contains(text, line => line.Contains(label, StringComparison.Ordinal));
+    }
+
+    private static void VerifyImplementationDocs(string guide)
+    {
+        static string Normalize(string text) => Regex.Replace(text, @"\s+", " ").Trim();
+
+        Assert.Contains("id=\"implementation\"", guide);
+        Assert.DoesNotContain("#ctor", guide);
+        Assert.DoesNotContain("component-InitialCreate", guide);
+        foreach (var area in new[] { "Actor", "Genre", "Movie", "Person", "Review", "Report" })
+        {
+            VerifyComment("Data", area + "Repository", $"T:MovieAPI.Data.Repositories.{area}Repository", "remarks");
+            VerifyComment("Services", area + "Service", $"T:MovieAPI.Services.{area}Service", "remarks");
+        }
+        foreach (var (assembly, type, member, element) in new[]
+        {
+            ("Exercise5", "ReviewRefreshService", "T:MovieAPI.BackgroundServices.ReviewRefreshService", "remarks"),
+            ("Data", "ReportRepository", "P:MovieAPI.Data.Repositories.ReportRepository.Genres", "remarks"),
+            ("Data", "UnitOfWork", "M:MovieAPI.Data.Repositories.UnitOfWork.SavePendingChangesAsync", "summary"),
+            ("Contracts", "IUnitOfwork", "M:MovieAPI.Contracts.Repositories.IUnitOfwork.SaveChangesAsync", "summary"),
+            ("Contracts", "UnitOfWorkAttribute", "T:MovieAPI.Contracts.Services.UnitOfWorkAttribute", "summary")
+        })
+            VerifyComment(assembly, type, member, element);
+
+        void VerifyComment(string assembly, string type, string member, string element)
+        {
+            var xml = XDocument.Load(Path.Combine(AppContext.BaseDirectory, $"MovieAPI.{assembly}.xml"));
+            var source = xml.Descendants("member").Single(m => (string?)m.Attribute("name") == member);
+            var expected = Normalize(source.Element(element)!.Value);
+            var marker = $"id=\"component-{type}\"";
+            Assert.Contains(marker, guide);
+            var start = guide.IndexOf(marker, StringComparison.Ordinal);
+            var end = guide.IndexOf("</details>", start, StringComparison.Ordinal);
+            var section = Normalize(WebUtility.HtmlDecode(Regex.Replace(guide[start..end], "<[^>]+>", " ")));
+            Assert.Contains(expected, section);
+            Assert.Equal(section.IndexOf(expected, StringComparison.Ordinal), section.LastIndexOf(expected, StringComparison.Ordinal));
+        }
     }
 
     private static async Task VerifyMovieExamplesAsync(HttpClient client, JsonElement paths)

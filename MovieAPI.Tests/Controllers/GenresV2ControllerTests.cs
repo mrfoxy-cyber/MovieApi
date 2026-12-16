@@ -1,9 +1,9 @@
 using Microsoft.AspNetCore.Mvc;
 using MovieAPI.Contracts.Services;
-using MovieAPI.Core.DTOs;
-using MovieAPI.Core.Pagination;
+using MovieAPI.Contracts.DTOs;
+using MovieAPI.Contracts.Pagination;
 using MovieAPI.Presentation.Controllers;
-using MovieAPI.Core.ServiceResults;
+using MovieAPI.Contracts.ServiceResults;
 using Xunit;
 
 namespace MovieAPI.Tests.Controllers;

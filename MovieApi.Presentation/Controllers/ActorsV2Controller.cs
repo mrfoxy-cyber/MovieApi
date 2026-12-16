@@ -2,9 +2,10 @@
 using Asp.Versioning;
 using Microsoft.AspNetCore.Http;
 using MovieAPI.Contracts.Services;
-using MovieAPI.Core.DTOs;
-using MovieAPI.Core.Pagination;
-using MovieAPI.Core.ServiceResults;
+using MovieAPI.Contracts.DTOs;
+using MovieAPI.Presentation.Responses;
+using MovieAPI.Contracts.Pagination;
+using MovieAPI.Contracts.ServiceResults;
 
 using MovieAPI.Core.Errors;
 
@@ -112,10 +113,10 @@ namespace MovieAPI.Presentation.Controllers
                 DeleteActorResult.NotFound => NotFound(),
                 DeleteActorResult.HasMovies => Problem(
                     statusCode: 409,
-                    title: ErrorMessages.ActorCannotBeDeletedTitle,
+                    title: ApiMessages.ActorCannotBeDeletedTitle,
                     detail: ErrorMessages.ActorHasMovies(id)),
                 DeleteActorResult.Deleted => Ok(new ActorChangeResponse("Actor deleted successfully.", id)),
-                _ => throw new InvalidOperationException(ErrorMessages.UnknownActorDeletionResult)
+                _ => throw new InvalidOperationException(ApiMessages.UnknownActorDeletionResult)
             };
         }
 

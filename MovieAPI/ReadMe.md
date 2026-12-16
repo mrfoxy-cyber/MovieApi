@@ -4,6 +4,29 @@ For database changes, follow the [Database Migrations Guide](../Database-Migrati
 
 The guide uses the current project structure: migrations live in `MovieAPI.Data`, and `MovieAPI.Exercise5` is the startup project.
 
+## Architecture
+
+| Project | Responsibility | Project dependencies |
+|---|---|---|
+| MovieAPI.Core | Domain models, business rules and validation | None |
+| MovieAPI.Contracts | Application inputs, read models, results, service interfaces and repository interfaces | Core |
+| MovieAPI.Services | Use cases and transaction coordination through interfaces | Contracts, Core |
+| MovieAPI.Data | EF Core mapping, queries, migrations and transactions | Contracts, Core |
+| MovieApi.Presentation | Controllers, JSON Patch conversion, versioned responses and HTTP errors | Contracts, Core |
+| MovieAPI.Exercise5 | Application startup, dependency injection, scheduled work and OpenAPI | Composes the application |
+
+For a movie PATCH, [MoviePatchMapper](../MovieApi.Presentation/MoviePatchMapper.cs)
+converts the submitted operations to typed replacements. [MovieService](../MovieAPI.Services/MovieService.cs)
+applies them to a copy and resolves references. The repository receives only the fields
+available through [IMovieWrite](../MovieAPI.Contracts/Repositories/WriteModels.cs).
+At save time, Data combines stored and pending changes before asking
+[BusinessRuleSettings](../MovieAPI.Core/Models/BusinessRuleSettings.cs) to check the final cast and budget.
+The transaction covers validation, writes and review refresh.
+
+[Architecture tests](../MovieAPI.Tests/MetaTests/ArchitectureTests.cs) check the compiled
+dependencies and repository write signatures. Run them from the repository root with
+`dotnet test MovieAPI.Tests --filter FullyQualifiedName~ArchitectureTests`.
+
 ## Request and response DTOs
 
 SQL Server generates IDs for new records. PUT uses the ID from the URL.
@@ -90,6 +113,9 @@ launch profile. In v2, expand **How a movie PATCH works** to see how the interce
 unit of work and validator handle a successful write or a rollback. Both versions link to
 the [sequence diagram and walkthrough](https://localhost:7262/docs/business-rules#write-path)
 and the [business rules and test plan](https://localhost:7262/docs/business-rules).
+Expand **How the background service and unit of work share review refresh** in v2
+to compare immediate and scheduled updates. Both versions link to the
+[review refresh walkthrough](https://localhost:7262/docs/business-rules#review-refresh).
 The v2 document also links directly to [Report calculations](https://localhost:7262/docs/business-rules#reports).
 
 The guide covers [field limits](https://localhost:7262/docs/business-rules#fields),
@@ -100,18 +126,27 @@ Link to a rule such as [BR-003](https://localhost:7262/docs/business-rules#BR-00
 or a scenario such as [BR-003-T01](https://localhost:7262/docs/business-rules#BR-003-T01).
 Expand the code and test sections for source locations. Run xUnit for the results.
 
-Edit [BusinessRules.xml](../MovieAPI.Core/Documentation/BusinessRules.xml) to update
-the guide. The compiler includes the shared `<design>` topics through `IUnitOfwork`
-and the rules through Core models. Building the API combines them with marked
-code and tagged tests in one HTML page beside the assembly.
+Both Swagger versions link to [Implementation documentation](https://localhost:7262/docs/business-rules#implementation).
+Edit the `/// <summary>` and `/// <remarks>` on a service, repository, unit of work
+or contract and rebuild the API. The guide reads the compiler XML from Services,
+Data, Core, Contracts and the API's background services, including comments on internal types and private helpers.
+Expand a type to see its documented members.
 
-The diagram uses [Mermaid source](Documentation/write-path.mmd) and a
-[pre-rendered SVG](Documentation/write-path.svg) so Swagger works offline.
-After editing the diagram, regenerate the SVG from this directory with Mermaid CLI
-and commit both files together.
+Edit [BusinessRules.xml](../MovieAPI.Core/Documentation/BusinessRules.xml) for
+rules and walkthroughs. Use `<p doc="ReportRepository.Genres" />` to reuse a comment
+in the guide. The same `doc` attribute works on steps and table rows. Missing or
+ambiguous references fail the build. The compiler includes the shared `<design>`
+topics through `BusinessRuleSettings` and the rules through Core models. Building the API
+combines these with marked code and tagged tests in one HTML page beside the assembly.
+
+The [PATCH sequence](Documentation/write-path.mmd) and
+[review refresh flowchart](Documentation/review-refresh.mmd) use pre-rendered SVGs
+so Swagger works offline. After editing a diagram, regenerate its SVG from this
+directory with Mermaid CLI and commit both files together.
 
 ```sh
 mmdc -i Documentation/write-path.mmd -o Documentation/write-path.svg
+mmdc -i Documentation/review-refresh.mmd -o Documentation/review-refresh.svg
 ```
 
 ### Recording an open question

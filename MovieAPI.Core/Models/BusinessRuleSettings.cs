@@ -1,5 +1,9 @@
+using MovieAPI.Core.Errors;
+using MovieAPI.Core.Validation;
+
 namespace MovieAPI.Core.Models;
 
+/// <include file="../Documentation/BusinessRules.xml" path="/businessRules/design" />
 public sealed class BusinessRuleSettings : TimestampedEntity
 {
     public const int DefaultReviewRefreshIntervalMinutes = 10;
@@ -29,6 +33,36 @@ public sealed class BusinessRuleSettings : TimestampedEntity
     /// <include file="../Documentation/BusinessRules.xml" path="/businessRules/businessRule[@id='BR-006']" />
     public decimal? GetBudgetLimit(string? genre) =>
         IsDocumentary(genre) ? MaxDocumentaryBudget : null;
+
+    // BR-005 start
+    public void ValidateCast(string genre, int storedCount, int change, bool ruleOrGenreChanged)
+    {
+        if (GetCastLimit(genre) is not int limit || storedCount + change <= limit) return;
+        if (change > 0) throw new BusinessRuleConflictException(ErrorMessages.GenreActorLimitReached(genre, limit));
+        var message = ErrorMessages.DocumentaryActorLimitReached(limit);
+        if (ruleOrGenreChanged) throw new BusinessRuleConflictException(message);
+        throw new BusinessRuleValidationException(message, nameof(MovieMetadata.GenreId));
+    }
+    // BR-005 finish
+
+    // BR-006 start
+    public void ValidateGenreBudget(string genre, decimal amount, string currency, bool ruleOrLookupChanged)
+    {
+        if (GetBudgetLimit(genre) is not decimal limit || amount <= limit) return;
+        var message = ErrorMessages.DocumentaryBudgetLimitExceeded(currency, limit);
+        if (ruleOrLookupChanged) throw new BusinessRuleConflictException(message);
+        throw new BusinessRuleValidationException(message, nameof(IMovieDetailFields.BudgetAmount));
+    }
+    // BR-006 finish
+
+    // BR-008 start
+    public void ValidateMinimumBudget(decimal amount)
+    {
+        if (amount < MinMovieBudget)
+            throw new BusinessRuleValidationException(ErrorMessages.BudgetBelowMinimum(MinMovieBudget),
+                nameof(IMovieDetailFields.BudgetAmount));
+    }
+    // BR-008 finish
 
     public static bool IsDocumentary(string? genre) =>
         string.Equals(genre, "Documentary", StringComparison.OrdinalIgnoreCase);

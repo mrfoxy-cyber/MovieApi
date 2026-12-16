@@ -1,5 +1,5 @@
-using MovieAPI.Core.DTOs;
-using MovieAPI.Core.Pagination;
+using MovieAPI.Contracts.DTOs;
+using MovieAPI.Contracts.Pagination;
 
 namespace MovieAPI.Contracts.Services;
 

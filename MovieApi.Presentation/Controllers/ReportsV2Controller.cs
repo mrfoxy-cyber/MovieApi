@@ -2,9 +2,9 @@ using Microsoft.AspNetCore.Mvc;
 using Asp.Versioning;
 using Microsoft.AspNetCore.Http;
 using MovieAPI.Contracts.Services;
-using MovieAPI.Core.DTOs.Reports;
+using MovieAPI.Contracts.DTOs.Reports;
 using MovieAPI.Core.Errors;
-using MovieAPI.Core.Pagination;
+using MovieAPI.Contracts.Pagination;
 
 namespace MovieAPI.Presentation.Controllers;
 
@@ -94,7 +94,7 @@ public class ReportsV2Controller(IServiceManager services) : ControllerBase
     {
         var movie = await services.Reports.GetMovieWithMostReviewsAsync();
         return movie is null
-            ? Problem(statusCode: 404, title: ErrorMessages.ResourceNotFoundTitle, detail: ErrorMessages.NoReviewedMovies)
+            ? Problem(statusCode: 404, title: ApiMessages.ResourceNotFoundTitle, detail: ErrorMessages.NoReviewedMovies)
             : Ok(movie);
     }
 

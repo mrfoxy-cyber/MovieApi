@@ -1,4 +1,4 @@
-using MovieAPI.Core.DomainContracts;
+using MovieAPI.Contracts.Repositories;
 using MovieAPI.Core.Models;
 
 namespace MovieAPI.Tests.TestDoubles;

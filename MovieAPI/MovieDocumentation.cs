@@ -6,8 +6,9 @@ using Microsoft.AspNetCore.Mvc.Controllers;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.AspNetCore.OpenApi;
 using Microsoft.OpenApi;
-using MovieAPI.Core.DTOs;
+using MovieAPI.Contracts.DTOs;
 using MovieAPI.Core.Errors;
+using MovieAPI.Presentation;
 using MovieAPI.Presentation.Controllers;
 
 namespace MovieAPI;
@@ -15,7 +16,8 @@ namespace MovieAPI;
 internal static class MovieDocumentation
 {
     private const string RulesPath = "/docs/business-rules";
-    private const string DiagramPath = "/docs/write-path.svg";
+    private const string WriteDiagram = "/docs/write-path.svg";
+    private const string RefreshDiagram = "/docs/review-refresh.svg";
 
     public static void Configure(VersionedOpenApiOptions options)
     {
@@ -28,15 +30,22 @@ internal static class MovieDocumentation
         options.Document.AddDocumentTransformer((document, _, _) =>
         {
             document.Info.Title = "Movie API";
-            document.Info.Description = $"[Business rules and test plan]({RulesPath}) · [Write sequence diagram]({RulesPath}#write-path)";
+            document.Info.Description = $"[Business rules and test plan]({RulesPath}) · [Write sequence diagram]({RulesPath}#write-path)" +
+                                        $" · [Review refresh diagram]({RulesPath}#review-refresh) · [Implementation documentation]({RulesPath}#implementation)";
             if (document.Info.Version == "2.0")
                 document.Info.Description = $"""
                     {document.Info.Description} · [Report calculations]({RulesPath}#reports)
 
                     <details>
                     <summary>How a movie PATCH works · Interception, unit of work and business rules</summary>
-                    <p>The interceptor starts a transaction before MovieService runs. The unit of work validates all pending edits together before saving. <a href="{DiagramPath}">View full size</a></p>
-                    <a href="{DiagramPath}"><img src="{DiagramPath}" alt="Movie PATCH sequence showing commit on success and rollback on a business rule exception." /></a>
+                    <p>The interceptor starts a transaction before MovieService runs. The unit of work validates all pending edits together before saving. <a href="{WriteDiagram}">View full size</a></p>
+                    <a href="{WriteDiagram}"><img src="{WriteDiagram}" alt="Movie PATCH sequence showing commit on success and rollback on a business rule exception." /></a>
+                    </details>
+
+                    <details>
+                    <summary>How the background service and unit of work share review refresh</summary>
+                    <p>A new review needs an immediate update. A film can also cross the age threshold without a write. Both paths call ReviewRefresh.ApplyAsync. <a href="{RefreshDiagram}">View full size</a></p>
+                    <a href="{RefreshDiagram}"><img src="{RefreshDiagram}" alt="API writes refresh affected movies before commit. The scheduled worker checks all movies with reviews in a separate transaction. Both apply the same limits and SQL ranking." /></a>
                     </details>
                     """;
             return Task.CompletedTask;
@@ -166,15 +175,15 @@ internal static class MovieDocumentation
                 json.Examples = new Dictionary<string, IOpenApiExample>
                 {
                     ["Archived"] = ReviewProblem(ReviewsV2Controller.ArchivedCode,
-                        ErrorMessages.ReviewArchivedTitle, ErrorMessages.ReviewArchived),
+                        ApiMessages.ReviewArchivedTitle, ApiMessages.ReviewArchived),
                     ["Missing"] = ReviewProblem(ReviewsV2Controller.NotFoundCode,
-                        ErrorMessages.ResourceNotFoundTitle, ErrorMessages.ReviewNotFound)
+                        ApiMessages.ResourceNotFoundTitle, ErrorMessages.ReviewNotFound)
                 };
             }
         }
 
         if (responses.TryGetValue("406", out var response406) && response406 is OpenApiResponse error)
-            error.Description = ErrorMessages.ResponseFormatNotSupported;
+            error.Description = ApiMessages.ResponseFormatNotSupported;
         return Task.CompletedTask;
     }
 
@@ -224,9 +233,11 @@ internal static class MovieDocumentation
             Path.Combine(AppContext.BaseDirectory, "BusinessRules.html"), "text/html; charset=utf-8"))
             .ExcludeFromDescription();
 
-        app.MapGet(DiagramPath, () => Results.File(
-            Path.Combine(AppContext.BaseDirectory, "Documentation", "write-path.svg"), "image/svg+xml"))
-            .ExcludeFromDescription();
+        foreach (var diagram in new[] { WriteDiagram, RefreshDiagram })
+        {
+            var file = Path.Combine(AppContext.BaseDirectory, "Documentation", Path.GetFileName(diagram));
+            app.MapGet(diagram, () => Results.File(file, "image/svg+xml")).ExcludeFromDescription();
+        }
 
         app.UseSwaggerUI(options =>
         {

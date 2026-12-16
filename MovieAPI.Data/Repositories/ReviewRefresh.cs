@@ -16,10 +16,23 @@ internal sealed class ReviewRefreshPlan
     public bool RequiresRefresh => AllMovies || MovieIds.Count > 0 || NewReviews.Count > 0 || NewDestinations.Count > 0;
 }
 
+/// <summary>ReviewRefresh applies the limits to affected movies and synchronizes tracked reviews with SQL changes before commit.</summary>
+/// <remarks>
+/// C# calculates a limit from each movie's release year and the current UTC year. One JSON batch
+/// sends those limits to SQL Server, which ranks retained reviews by creation time and then ID.
+/// Only changed archive timestamps come back. This keeps the review history in the database, but
+/// a catalog-wide refresh still has to rank the reviews for every affected movie.
+/// </remarks>
 internal sealed class ReviewRefresh(MovieContext context, TimeProvider clock)
 {
     private sealed record ArchiveChange(int Id, int MovieId, DateTimeOffset? ArchivedAtUtc);
 
+    /// <summary>Reconcile active slots and reject a transfer or manual reactivation that would displace a review at a protected destination.</summary>
+    /// <remarks>
+    /// The stored procedure runs inside the caller's transaction, so a conflict rolls back the edit and
+    /// the visibility changes together. Updating EF's original and current timestamps prevents a later
+    /// save from treating the procedure's work as another pending edit.
+    /// </remarks>
     public async Task ApplyAsync(ReviewRefreshPlan plan, BusinessRuleSettings settings,
         CancellationToken cancellationToken = default)
     {

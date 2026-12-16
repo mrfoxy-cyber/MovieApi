@@ -1,5 +1,5 @@
 ﻿using Microsoft.EntityFrameworkCore;
-using MovieAPI.Core.Pagination;
+using MovieAPI.Contracts.Pagination;
 
 namespace MovieAPI.Data.Extensions;
 

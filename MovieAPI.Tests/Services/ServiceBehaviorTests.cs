@@ -1,10 +1,9 @@
-using Microsoft.AspNetCore.JsonPatch.SystemTextJson;
 using MovieAPI.Contracts.Services;
-using MovieAPI.Core.DomainContracts;
-using MovieAPI.Core.DTOs;
+using MovieAPI.Contracts.Repositories;
+using MovieAPI.Contracts.DTOs;
 using MovieAPI.Core.Models;
-using MovieAPI.Core.Pagination;
-using MovieAPI.Core.ServiceResults;
+using MovieAPI.Contracts.Pagination;
+using MovieAPI.Contracts.ServiceResults;
 using MovieAPI.Services;
 using MovieAPI.Tests.TestDoubles;
 using Xunit;
@@ -13,6 +12,39 @@ namespace MovieAPI.Tests.Services;
 
 public class ServiceBehaviorTests
 {
+    private sealed class FixedClock(int year) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => new(year, 1, 1, 0, 0, 0, TimeSpan.Zero);
+    }
+
+    [Fact]
+    [Trait("Priority", "Critical")]
+    public async Task ReviewNoticesUseTheConfiguredClockAtTheAgeBoundary()
+    {
+        var movie = new MovieDTO
+        {
+            Id = 7,
+            Year = 2000,
+            Reviews = Enumerable.Range(1, 6)
+                .Select(id => new ReviewDTO { Id = id, ReviewerName = "Viewer" }).ToList()
+        };
+        var work = new TestUnitOfWork
+        {
+            Movies = RepositoryStub.For<IMovieRepository>((method, _) =>
+            {
+                Assert.Equal(nameof(IMovieRepository.GetDetailsAsync), method);
+                return Task.FromResult<MovieDTO?>(movie.Copy());
+            })
+        };
+
+        var atLimit = await ServiceManager.Create(work, new FixedClock(2020)).Movies.GetMovieByIdAsync(7);
+        var older = await ServiceManager.Create(work, new FixedClock(2021)).Movies.GetMovieByIdAsync(7);
+
+        Assert.Null(atLimit!.ReviewLimitNotice);
+        Assert.Equal(MovieAPI.Core.Errors.ErrorMessages.ReviewLimitExceeded(6, 5), older!.ReviewLimitNotice);
+        Assert.Equal(0, work.SaveCalls);
+    }
+
     [Theory]
     [Trait("Priority", "Critical")]
     [InlineData(null, "Comedy", true)]
@@ -49,9 +81,11 @@ public class ServiceBehaviorTests
                 return Task.FromResult<GenreDTO?>(new GenreDTO { Id = id ?? 2, Name = id == 1 ? "Drama" : "Comedy" });
             })
         };
-        var patch = new JsonPatchDocument<MovieDTO>();
-        if (id.HasValue) patch.Replace(m => m.GenreId, id);
-        if (name is not null) patch.Replace(m => m.Genre, name);
+        var patch = new MoviePatch
+        {
+            GenreId = id.HasValue ? new(id) : null,
+            Genre = name is not null ? new(name) : null
+        };
 
         var result = await ServiceManager.Create(work).Movies.PatchMovieAsync(current.Id, patch);
 
@@ -92,12 +126,14 @@ public class ServiceBehaviorTests
                 return Task.FromResult<MovieDTO?>(movie);
             })
         };
-        var patch = new JsonPatchDocument<MovieDTO>();
-        patch.Replace(dto => dto.Year, 2025);
-        patch.Replace(dto => dto.Synopsis, null);
-        patch.Replace(dto => dto.LanguageId, null);
-        patch.Replace(dto => dto.CurrencyId, null);
-        patch.Replace(dto => dto.BudgetAmount, null);
+        var patch = new MoviePatch
+        {
+            Year = new(2025),
+            Synopsis = new(null),
+            LanguageId = new(null),
+            CurrencyId = new(null),
+            BudgetAmount = new(null)
+        };
 
         var result = await ServiceManager.Create(work).Movies.PatchMovieAsync(movie.Id, patch);
 
@@ -258,9 +294,9 @@ public class ServiceBehaviorTests
             }),
             Movies = RepositoryStub.For<IMovieRepository>((name, args) =>
             {
-                Assert.Equal(nameof(IMovieRepository.StageInsertAsync), name);
+                Assert.Equal(nameof(IMovieRepository.StageInsert), name);
                 staged = (MovieDTO)args![0]!;
-                return Task.FromResult<Func<MovieDTO>>(() => staged!);
+                return (Func<int>)(() => staged!.Id);
             })
         };
         work.Save = async () =>
@@ -326,7 +362,7 @@ public class ServiceBehaviorTests
                 Task.FromResult<GenreDTO?>(new GenreDTO { Id = 1, Name = "Drama" })),
             Movies = RepositoryStub.For<IMovieRepository>((name, _) => name switch
             {
-                nameof(IMovieRepository.StageInsertAsync) => Task.FromResult<Func<MovieDTO>>(() => new MovieDTO { Title = "Example" }),
+                nameof(IMovieRepository.StageInsert) => (Func<int>)(() => 1),
                 _ => throw new InvalidOperationException(name)
             }),
             Save = () => Task.FromException<int>(failure)
@@ -428,8 +464,8 @@ public class ServiceBehaviorTests
         work.Genres = RepositoryStub.For<IGenreRepository>((method, args) =>
         {
             Assert.Equal(nameof(IGenreRepository.StageInsert), method);
-            var request = Assert.IsType<GenreCreateDTO>(args![0]);
-            staged = new GenreDTO { Name = request.Name };
+            var name = Assert.IsType<string>(args![0]);
+            staged = new GenreDTO { Name = name };
             work.PendingChanges = true;
             return (Func<GenreDTO>)(() => staged);
         });
@@ -461,7 +497,7 @@ public class ServiceBehaviorTests
         {
             Assert.Equal(nameof(IActorRepository.StageInsert), method);
             work.PendingChanges = true;
-            return repository.StageInsert(Assert.IsType<ActorCreateDTO>(args![0]));
+            return repository.StageInsert(Assert.IsType<ActorWrite>(args![0]));
         });
         work.Save = () => Task.FromResult(1);
 
@@ -483,7 +519,7 @@ public class ServiceBehaviorTests
         {
             Assert.True(work.InTransaction);
             Assert.Equal(nameof(IActorRepository.StageInsert), method);
-            var input = Assert.IsType<ActorCreateDTO>(args![0]);
+            var input = Assert.IsType<ActorWrite>(args![0]);
             staged = new ActorDTO { Name = input.Name, LastName = input.LastName };
             work.PendingChanges = true;
             return (Func<int, Task<ActorDTO>>)(savedEntries =>
@@ -545,10 +581,7 @@ public class ServiceBehaviorTests
         context.AttachRange(actor, otherActor);
         var repository = new MovieAPI.Data.Repositories.PersonRepository(context);
 
-        var result = await repository.StageUpdateAsync(10, new PersonUpdateDTO
-        {
-            Name = "Alexandra", LastName = "Rivera", BirthDate = new DateTime(1990, 5, 12)
-        });
+        var result = await repository.StageUpdateAsync(10, new PersonWrite("Alexandra", "Rivera", new DateTime(1990, 5, 12)));
 
         Assert.Same(person, actor.Person);
         Assert.Same(person, otherActor.Person);

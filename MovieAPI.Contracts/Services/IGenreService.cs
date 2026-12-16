@@ -2,9 +2,9 @@
 using System.Collections.Generic;
 using System.Text;
 
-using MovieAPI.Core.DTOs;
-using MovieAPI.Core.ServiceResults;
-using MovieAPI.Core.Pagination;
+using MovieAPI.Contracts.DTOs;
+using MovieAPI.Contracts.ServiceResults;
+using MovieAPI.Contracts.Pagination;
 
 namespace MovieAPI.Contracts.Services
 {

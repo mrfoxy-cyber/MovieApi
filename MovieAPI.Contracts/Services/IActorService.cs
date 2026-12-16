@@ -1,6 +1,6 @@
-﻿using MovieAPI.Core.DTOs;
-using MovieAPI.Core.Pagination;
-using MovieAPI.Core.ServiceResults;
+﻿using MovieAPI.Contracts.DTOs;
+using MovieAPI.Contracts.Pagination;
+using MovieAPI.Contracts.ServiceResults;
 
 namespace MovieAPI.Contracts.Services
 {

@@ -1,10 +1,9 @@
-using Microsoft.AspNetCore.JsonPatch.SystemTextJson;
 using Microsoft.EntityFrameworkCore;
 using MovieAPI.Contracts.Services;
-using MovieAPI.Core.DTOs;
+using MovieAPI.Contracts.DTOs;
 using MovieAPI.Core.Errors;
 using MovieAPI.Core.Models;
-using MovieAPI.Core.ServiceResults;
+using MovieAPI.Contracts.ServiceResults;
 using MovieAPI.Data.Repositories;
 using MovieAPI.Services;
 using MovieAPI.Tests.Fixtures;
@@ -77,8 +76,7 @@ public class MovieRuleIntegrationTests : DatabaseFixture
         await using var request = CreateContext();
         var movies = ServiceManager.Create(new UnitOfWork(request)).Movies;
 
-        var patch = new JsonPatchDocument<MovieDTO>();
-        patch.Replace(item => item.Title, newTitle);
+        var patch = new MoviePatch { Title = new(newTitle) };
         var result = await movies.PatchMovieAsync(movie.Id, patch);
 
         Assert.True(result.IsSuccess, result.Message);
@@ -152,8 +150,7 @@ public class MovieRuleIntegrationTests : DatabaseFixture
         await using var request = CreateContext();
         var movies = ServiceManager.Create(new UnitOfWork(request)).Movies;
 
-        var patch = new JsonPatchDocument<MovieDTO>();
-        patch.Replace(movie => movie.GenreId, documentary.GenreId);
+        var patch = new MoviePatch { GenreId = new(documentary.GenreId) };
         var result = await movies.PatchMovieAsync(drama.Id, patch);
 
         Assert.Equal(ServiceError.Validation, result.Error);
@@ -208,8 +205,7 @@ public class MovieRuleIntegrationTests : DatabaseFixture
 
     private static Task<ServiceResult<MovieDTO>> SetBudgetAsync(IMovieService movies, int id, decimal amount)
     {
-        var patch = new JsonPatchDocument<MovieDTO>();
-        patch.Replace(movie => movie.BudgetAmount, amount);
+        var patch = new MoviePatch { BudgetAmount = new(amount) };
         return movies.PatchMovieAsync(id, patch);
     }
 

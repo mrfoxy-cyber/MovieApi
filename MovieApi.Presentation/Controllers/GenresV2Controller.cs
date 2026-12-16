@@ -2,8 +2,8 @@ using Microsoft.AspNetCore.Mvc;
 using Asp.Versioning;
 using Microsoft.AspNetCore.Http;
 using MovieAPI.Contracts.Services;
-using MovieAPI.Core.DTOs;
-using MovieAPI.Core.Pagination;
+using MovieAPI.Contracts.DTOs;
+using MovieAPI.Contracts.Pagination;
 
 namespace MovieAPI.Presentation.Controllers;
 

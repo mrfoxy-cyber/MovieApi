@@ -1,9 +1,8 @@
-using Microsoft.AspNetCore.JsonPatch.SystemTextJson;
 using Microsoft.EntityFrameworkCore;
-using MovieAPI.Core.DTOs;
+using MovieAPI.Contracts.DTOs;
 using MovieAPI.Core.Errors;
 using MovieAPI.Core.Models;
-using MovieAPI.Core.ServiceResults;
+using MovieAPI.Contracts.ServiceResults;
 using MovieAPI.Data.Repositories;
 using MovieAPI.Services;
 using MovieAPI.Tests.Fixtures;
@@ -70,9 +69,7 @@ public class MovieTitleConflictIntegrationTests : DatabaseFixture
         }
         else
         {
-            var patch = new JsonPatchDocument<MovieDTO>();
-            patch.Replace(movie => movie.Year, other.Year + 1);
-            patch.Replace(movie => movie.Title, $" {owner.Title} ");
+            var patch = new MoviePatch { Year = new(other.Year + 1), Title = new($" {owner.Title} ") };
             result = await movies.PatchMovieAsync(other.Id, patch);
         }
 
@@ -115,8 +112,7 @@ public class MovieTitleConflictIntegrationTests : DatabaseFixture
         var movie = await CreateMovieAsync(movieKey: "m01");
         await using var request = CreateContext();
         var movies = ServiceManager.Create(new UnitOfWork(request)).Movies;
-        var patch = new JsonPatchDocument<MovieDTO>();
-        patch.Replace(m => m.Title, new string('a', MovieMetadata.MaxTitleLength + 1));
+        var patch = new MoviePatch { Title = new(new string('a', MovieMetadata.MaxTitleLength + 1)) };
 
         var result = await movies.PatchMovieAsync(movie.Id, patch);
 

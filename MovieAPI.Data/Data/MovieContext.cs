@@ -7,7 +7,7 @@ public class MovieContext(DbContextOptions<MovieContext> options) : DbContext(op
 {
     public DbSet<MovieAPI.Core.Models.MovieMetadata> MovieMetadata { get; set; } = default!;
     public DbSet<Actor> Actor => Set<Actor>();
-    internal DbSet<MovieAPI.Core.DTOs.ActorDTO> ActorView => Set<MovieAPI.Core.DTOs.ActorDTO>();
+    internal DbSet<MovieAPI.Contracts.DTOs.ActorDTO> ActorView => Set<MovieAPI.Contracts.DTOs.ActorDTO>();
     public DbSet<Review> Review => Set<Review>();
     internal IQueryable<Review> ActiveReviews => Review.Where(r => r.ArchivedAtUtc == null);
 
@@ -47,7 +47,8 @@ public class MovieContext(DbContextOptions<MovieContext> options) : DbContext(op
             });
         });
 
-        modelBuilder.Entity<MovieAPI.Core.DTOs.ActorDTO>(view =>
+        modelBuilder.Entity<Actor>().Ignore(actor => actor.DisplayName);
+        modelBuilder.Entity<MovieAPI.Contracts.DTOs.ActorDTO>(view =>
         {
             view.HasNoKey();
             view.ToView("vw_Actor", "dbo");

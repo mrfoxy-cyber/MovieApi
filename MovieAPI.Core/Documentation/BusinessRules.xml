@@ -5,30 +5,47 @@
       <p>One PATCH changes a drama into a documentary and lowers its budget. The old budget exceeds the documentary limit. The new one fits. The API checks the proposed genre and budget together so the order of the edits makes no difference.</p>
       <diagram src="/docs/write-path.svg" alt="Movie PATCH sequence. ServiceInterceptor starts a unit of work before MovieService stages edits. BusinessRuleValidator checks them together. The transaction commits on success or rolls back on a rule exception." />
       <steps>
-        <step>The controller calls IMovieService. ServiceManager.Create wraps MovieService in a ServiceInterceptor proxy. The proxy finds [UnitOfWork] on the implementation of PatchMovieAsync and calls ExecuteInTransactionAsync before running the service.</step>
-        <step>MovieService applies supported replace operations to a copy, resolves references and asks the repository to stage the edits in the shared MovieContext. A missing movie (404) or invalid patch (400) returns early. The interceptor skips saving failed results and skips SaveChangesAsync when nothing changed.</step>
-        <step>On success with pending changes, the interceptor calls UnitOfWork.SaveChangesAsync. BeforeSaveAsync gives BusinessRuleValidator all added, modified and deleted entries. It checks fields, references, duplicates and deletions, reads related rows as needed and tests the final cast and budget against the proposed genre.</step>
-        <step>The validator returns a save plan. EF Core writes the rows and SQL Server checks keys, constraints and the budget minimum. AfterSaveAsync uses the plan to refresh reviews when needed, for example after a year change. The interceptor completes the service result before the unit of work commits. The controller then returns 200.</step>
-        <step>An exception rolls back the edits and any review changes together. For this PATCH, the interceptor converts a rule exception into a failed service result. The controller returns 400 for a validation error such as an excessive documentary budget, or 409 for a conflict such as a duplicate title.</step>
+        <step doc="ServiceManager" />
+        <step doc="ServiceInterceptor.Invoke" />
+        <step doc="MovieService.PatchMovieAsync" />
+        <step doc="UnitOfWork.SavePendingChangesAsync" />
+        <step doc="ServiceInterceptor.RunInTransactionAsync" />
       </steps>
-      <p>For reads such as a v3 movie lookup, the proxy calls the unmarked method directly. ReportService runs without a proxy. Neither path starts a write transaction. Nested writes join the existing transaction. A standalone UnitOfWork.SaveChangesAsync starts its own and runs the same validation.</p>
+      <p>For this PATCH, a valid change returns 200. A budget above the documentary limit returns 400. A duplicate title returns 409. A v3 movie lookup calls an unmarked method and skips the write transaction.</p>
+      <reference href="#implementation">Explore the unit of work, services and repositories</reference>
+    </topic>
+    <topic id="review-refresh" title="Why reviews refresh in two ways">
+      <p>With the default limits, a 20-year-old movie can have 10 active reviews. When the UTC year changes and the movie turns 21, only the newest 5 should stay visible. Nobody has to edit the movie for that limit to change.</p>
+      <diagram src="/docs/review-refresh.svg" alt="The unit of work refreshes affected movies before a write commits. ReviewRefreshService starts its own unit of work to check all reviewed movies when enabled. Both call ReviewRefresh.ApplyAsync and dbo.RefreshActiveReviews." />
+      <p>During a write, adding an eleventh review should archive the oldest one immediately. Waiting for the worker would leave too many reviews visible. UnitOfWork.AfterSaveAsync uses the save plan while the transaction is still open, so a failed refresh also rolls back the edit.</p>
+      <p>Without a write, the scheduled worker catches changes in age and edits made directly in SQL. It creates a fresh unit of work for each run. Pausing automatic refresh skips the scheduled scan. The worker still checks the schedule on its next wake, and API writes still refresh affected movies.</p>
+      <p>Both paths call ReviewRefresh.ApplyAsync. BusinessRuleSettings.GetReviewLimit calculates each movie’s limit. The SQL procedure dbo.RefreshActiveReviews ranks the reviews and only changes rows that need archiving or restoring. Archived ratings still count in reports.</p>
+      <reference href="#BR-003">Active review limits and test scenarios</reference>
+      <reference href="#async">How the worker handles scheduling and failures</reference>
+      <reference href="#settings">Review limits and refresh settings</reference>
     </topic>
     <topic id="reports" title="How v2 reports are calculated">
-      <p>For GET /api/v2/reports/movies/average-ratings, ReportsV2Controller accepts the paging parameters. ReportService delegates to ReportRepository. The repository builds a query that SQL Server executes. The controller returns the results as JSON. The shorter /api/reports prefix reaches the same actions.</p>
-      <p>For a movie, divide the sum of its retained ratings by the number of ratings. For a genre, apply the same formula across all its films. Imagine two films in the same genre. One has a single 5. The other has three 1s. The genre average is (5 + 1 + 1 + 1) / 4 = 2. Averaging the two movie averages would give 3. Our approach gives every review equal weight, so films with more reviews have more influence.</p>
-      <p>Archiving one of the 1s keeps the average at 2. Deleting that review changes it to 7 / 3. A film with 11 ratings may show only 10 active reviews in its nested list. Use reviewCount and averageRating for the totals. A nullable double preserves fractions and gives null when no ratings exist. Changing genre moves all the film’s ratings with it.</p>
+      <p>For GET /api/v2/reports/movies/average-ratings, ReportsV2Controller accepts paging parameters and returns the results as JSON. The shorter /api/reports prefix reaches the same actions.</p>
+      <p doc="ReportRepository.Movies" />
+      <p doc="ReportRepository.Genres" />
+      <p>Archiving one of the 1s keeps the average at 2. Deleting that review changes it to 7 / 3. A film with 11 ratings may show only 10 active reviews in its nested list. Use reviewCount and averageRating for the totals.</p>
       <reference href="#BR-003-T28">See the SQL Server test for this calculation</reference>
       <table first="GET under /api/v2/reports/" second="Selection and ordering">
-        <row key="movies/average-ratings">Highest genre average first, then lowest genre ID. Genres without ratings appear last.</row>
-        <row key="movies/top5pergenre">Up to five rated films per genre. Highest mean wins, then most reviews, then lowest movie ID. One perfect rating can beat hundreds averaging 4.9. Paging the combined list by genre ID can split a genre across pages.</row>
-        <row key="movies/with-most-reviews">One film with the most retained reviews, then lowest movie ID. Returns 404 if there are no reviews. No paging.</row>
-        <row key="movies/longest-per-country">Longest duration per country, then lowest movie ID. Ordered by country. Missing and space-only values are excluded. SQL Server compares stored country names without resolving aliases.</row>
-        <row key="actors/most-active">Most movie credits first, then lowest actor ID. Actors without credits are excluded. Two acting identities for one person count separately.</row>
-        <row key="genres/popular">Most movies first, then lowest genre ID. Includes empty genres. Popularity here measures catalog size. The API has no viewing figures.</row>
+        <row key="movies/average-ratings" doc="ReportRepository.GetAverageRatingsAsync" />
+        <row key="movies/top5pergenre" doc="ReportRepository.GetTopFivePerGenreAsync" />
+        <row key="movies/with-most-reviews" doc="ReportRepository.GetMovieWithMostReviewsAsync" />
+        <row key="movies/longest-per-country" doc="ReportRepository.GetLongestPerCountryAsync" />
+        <row key="actors/most-active" doc="ReportRepository.GetMostActiveActorsAsync" />
+        <row key="genres/popular" doc="ReportRepository.GetPopularGenresAsync" />
       </table>
-      <p>SQL calculates averages and counts on demand. This keeps edits and deletions simple because there are no saved totals to synchronize. Frequent reads repeat the aggregation over a growing review history. Two queries use ROW_NUMBER to rank films inside each genre or country before paging. This saves transferring the whole catalog to C# but depends on SQL Server syntax and can require a large sort.</p>
-      <p>Lists start at page 1 with 10 items. Page sizes above 100 are capped. Values below 1 return 400. A page beyond the results returns 200 with an empty list. EF counts matches, then fetches the ordered page. Movie results load cast and active reviews in two batches for the selected IDs, avoiding a query per film and duplicate rows from joining two collections.</p>
-      <p>Report reads run outside the write transaction. A concurrent edit can change the data between the count, page and related queries. ID tie-breakers make ordering repeatable for unchanged data. Inserts or new scores can still move a film between pages while a reader browses.</p>
+      <p>Lists start at page 1 with 10 items. Page sizes above 100 are capped. Values below 1 return 400. A page beyond the results returns 200 with an empty list.</p>
+      <p doc="ReportService" />
+      <p doc="ReportRepository" />
+      <p doc="ReportRepository.GetMoviePageAsync" />
+    </topic>
+    <topic id="implementation" title="Implementation documentation">
+      <p>Expand a class or interface to read its XML comments and the notes on its members.</p>
+      <implementation />
     </topic>
     <topic id="settings" title="Settings and review visibility">
       <p>Update the single row with Id = 1 in dbo.BusinessRuleSettings. The next transaction that reads settings after the update commits uses the new values. The following defaults apply to a new installation.</p>
@@ -89,20 +106,21 @@ WHERE Id = 1;</example>
     <topic id="transactions" title="What if someone changes a limit during a request?">
       <p>Suppose a title PATCH reads a review limit of 10 to check whether a movie with reviews needs a notice. A title edit alone requires no review refresh. If validation or another save needs the settings in that transaction, it reuses the same row. The first lookup loads it on demand. A reviewer name edit needs no lookup.</p>
       <p>The unit of work starts SQL Server transactions at Serializable isolation. Before the first settings read, another connection may commit a new value. After the read, an update from 10 to 5 on another connection normally waits for commit or rollback. The next transaction can see 5 once that update commits. AsNoTracking controls EF tracking and leaves SQL locks in effect.</p>
-      <p>The shared read avoids duplicate database calls. Saving settings through the unit of work invalidates the cached row so even a partial edit gets a complete reread when needed. Commit, rollback and retry discard the cache. Standalone reads always query the database. Raw SQL inside the same transaction bypasses cache invalidation.</p>
-      <p>Holding locks prevents competing writers from both claiming the last cast place, at the cost of waiting and possible deadlocks. On SQL Server error 1205 the unit of work can replay the full service operation up to twice. It clears tracked changes and reads settings again. A standalone save cannot reconstruct the caller’s earlier work, so it does not retry. Keep external side effects outside a retried operation.</p>
+      <p doc="UnitOfWork.ReadSettingsAsync" />
+      <p>Holding locks prevents competing writers from both claiming the last cast place, at the cost of waiting and possible deadlocks.</p>
+      <p doc="UnitOfWork.RunInTransactionAsync" />
       <reference href="https://learn.microsoft.com/en-us/sql/t-sql/statements/set-transaction-isolation-level-transact-sql?view=sql-server-ver17">SQL Server isolation levels</reference>
       <reference href="https://learn.microsoft.com/en-us/ef/core/querying/tracking">EF Core change tracking</reference>
     </topic>
     <topic id="async" title="Why use asynchronous database calls?">
       <p>While a query or save waits for I/O, ASP.NET Core can use the request thread for other work. Each operation on a shared DbContext is awaited in sequence. Independent requests and background runs get separate scopes. Awaiting a query keeps the transaction open and its locks in place.</p>
-      <p>Review writes need immediate, consistent results. The background service covers changes without a normal save, such as a new calendar year or a direct SQL edit. At startup and each wake-up, the unit of work reads one settings row, refreshes if enabled and returns the interval. The worker disposes the scope before waiting. The default is 10 minutes.</p>
-      <p>There is no polling between runs. A schedule change or re-enabling takes effect on the next wake-up or restart. If a run fails, the worker waits the last interval returned successfully, or 10 minutes if none has been returned. A paused or stopped worker can leave stale visibility until another relevant save or refresh.</p>
+      <p doc="ReviewRefreshService" />
+      <p doc="ReviewRefreshService.ExecuteAsync" />
       <reference href="https://learn.microsoft.com/en-us/ef/core/miscellaneous/async">Asynchronous operations in EF Core</reference>
     </topic>
     <topic id="scale" title="Scale assumptions and trade-offs">
       <p>This design assumes a shared SQL Server database and a catalog small enough to refresh in one transaction. Normal review writes target affected movies. A change to either limit or the age threshold through the unit of work refreshes every movie with reviews. The scheduled job does the same.</p>
-      <p>C# reads movie IDs and years, then sends one JSON batch of calculated limits. SQL ranks the reviews where they are stored and returns only changed rows. This avoids transferring every review to the API. Archived rows still consume storage and participate in ranking and reports.</p>
+      <p doc="ReviewRefresh" />
       <p>Each running API instance schedules its own refresh. Repeating a refresh with unchanged data preserves archive times, but overlapping runs can compete for locks. The integration tests exercise conflicts and rollback. They establish no production throughput guarantee.</p>
       <p>Before scaling out, measure refresh duration, lock waits, deadlocks and request latency with realistic review history. If runs overlap, consider one coordinated worker. Batching by movie can shorten transactions, but different batches may then reflect different settings until the run finishes.</p>
     </topic>
@@ -248,7 +266,7 @@ WHERE Id = 1;</example>
     </requiredTests>
   </businessRule>
 
-  <businessRule id="BR-005" title="Documentary cast" enforcedBy="unit of work" source="BusinessRuleValidator.ValidateCast">
+  <businessRule id="BR-005" title="Documentary cast" enforcedBy="unit of work" source="BusinessRuleSettings.ValidateCast, BusinessRuleValidator.ValidateDocumentariesAsync">
     <summary>A documentary can have up to MaxActorsPerDocumentary actors. The default is 10, including when a movie changes genre.</summary>
     <original reference="Exercise 5, p. 8, part 6, item 5">En Dokumentär film får inte ha fler än 10 skådespelare och en budget över en miljon</original>
     <assumption>The two documentary limits are independent. Each ActorId counts once. The genre name Documentary is matched without regard to case.</assumption>
@@ -277,7 +295,7 @@ WHERE Id = 1;</example>
     </requiredTests>
   </businessRule>
 
-  <businessRule id="BR-006" title="Documentary budget" enforcedBy="unit of work" source="BusinessRuleValidator.ValidateDocumentariesAsync">
+  <businessRule id="BR-006" title="Documentary budget" enforcedBy="unit of work" source="BusinessRuleSettings.ValidateGenreBudget, BusinessRuleValidator.ValidateDocumentariesAsync">
     <summary>MaxDocumentaryBudget defaults to 1,000,000 in the budget's own currency. The same limit applies to every currency.</summary>
     <original reference="Exercise 5, p. 8, part 6, item 5">En Dokumentär film får inte ha fler än 10 skådespelare och en budget över en miljon</original>
     <assumption>The exercise gives no exchange rate or base currency. The ceiling is a nominal amount in each currency, so equal limits can represent different purchasing power.</assumption>
@@ -329,7 +347,7 @@ WHERE Id = 1;</example>
     </requiredTests>
   </businessRule>
 
-  <businessRule id="BR-008" title="Minimum budget" enforcedBy="service, unit of work, model, database" source="MovieFieldRules.BudgetAmountError, BusinessRuleValidator.ValidateMinimumBudgets, Budget.Amount, CK_Budget_Amount_NonNegative, dbo.ValidateBudgetLimits, dbo.ValidateSettingsExistence">
+  <businessRule id="BR-008" title="Minimum budget" enforcedBy="service, unit of work, model, database" source="MovieFieldRules.BudgetAmountError, BusinessRuleSettings.ValidateMinimumBudget, BusinessRuleValidator.ValidateMinimumBudgets, Budget.Amount, CK_Budget_Amount_NonNegative, dbo.ValidateBudgetLimits, dbo.ValidateSettingsExistence">
     <summary>A budget must meet MinMovieBudget, which defaults to zero and cannot be negative.</summary>
     <original reference="Exercise 5, p. 8, part 6, item 3">Budget får inte vara negativt</original>
     <assumption>Budget.Amount represents allocated production funding. Expenses and additional funding would be tracked separately. Overspending could make the remaining balance negative while the original allocation stays unchanged.</assumption>

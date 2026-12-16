@@ -1,16 +1,47 @@
-using MovieAPI.Core.DTOs;
 using MovieAPI.Core.Errors;
+using MovieAPI.Core.Models;
 
 namespace MovieAPI.Core.Validation;
 
+public interface IMovieDetailFields
+{
+    string? Synopsis { get; }
+    int? LanguageId { get; }
+    decimal? BudgetAmount { get; }
+    int? CurrencyId { get; }
+}
+
 public static class MovieFieldRules
 {
-    public static bool HasDetails(MovieSummaryDTO fields) =>
+    public static void ValidateTitle(string title)
+    {
+        if (string.IsNullOrWhiteSpace(title))
+            throw new BusinessRuleValidationException(ErrorMessages.MovieTitleRequired, nameof(MovieMetadata.Title));
+        if (title != title.Trim())
+            throw new BusinessRuleValidationException(ErrorMessages.MovieTitleNotTrimmed, nameof(MovieMetadata.Title));
+    }
+
+    public static void ValidateYear(int year, bool creating)
+    {
+        var maxYear = creating ? MovieMetadata.MaxCreationYear : MovieMetadata.MaxYear;
+        if (year < 1 || year > maxYear)
+            throw new BusinessRuleValidationException(
+                creating ? ErrorMessages.MovieCreationYearOutOfRange : ErrorMessages.MovieYearOutOfRange,
+                nameof(MovieMetadata.Year));
+    }
+
+    public static void ValidateDuration(int seconds)
+    {
+        if (seconds < 1)
+            throw new BusinessRuleValidationException(ErrorMessages.MovieDurationOutOfRange, nameof(MovieMetadata.Duration));
+    }
+
+    public static bool HasDetails(IMovieDetailFields fields) =>
         fields.Synopsis is not null || fields.LanguageId is not null ||
         fields.BudgetAmount is not null || fields.CurrencyId is not null;
 
     // A movie can have no details. Once requested, all four values are needed for staging.
-    public static (string Field, string Message)? ValidateDetails(MovieSummaryDTO fields)
+    public static (string Field, string Message)? ValidateDetails(IMovieDetailFields fields)
     {
         if (fields.LanguageId is null) return (nameof(fields.LanguageId), ErrorMessages.LanguageIdRequired);
         if (fields.CurrencyId is null) return (nameof(fields.CurrencyId), ErrorMessages.CurrencyIdRequired);

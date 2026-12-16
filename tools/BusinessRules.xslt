@@ -56,6 +56,13 @@
           section p { font-size:.94rem }
           details { margin-top:5px; font-size:.87rem }
           summary { color:#00665b; cursor:pointer; font-weight:600 }
+          .component { border-top:1px solid #d5dfdf; margin:0; font-size:.95rem }
+          .component summary { padding:10px 0 }
+          .component summary:hover { background:#f2f6f7 }
+          .component[open] { padding-bottom:10px }
+          .component p { margin:4px 0 10px }
+          .member { padding-left:14px; border-left:3px solid #d5e6e3; margin-top:14px }
+          .member dt { margin-top:6px; text-transform:none; letter-spacing:normal }
           ul { padding-left:20px; margin:6px 0 }
           li { margin-bottom:8px }
           .missing { color:#943700; font-weight:bold }
@@ -100,22 +107,63 @@
   <xsl:template match="design/topic">
     <article class="topic" id="{@id}">
       <h2><xsl:value-of select="@title" /></h2>
-      <xsl:apply-templates select="p | diagram | steps | table | example" />
+      <xsl:apply-templates select="p | diagram | steps | table | example | implementation" />
       <xsl:for-each select="reference">
         <div class="source"><a href="{@href}"><xsl:value-of select="." /></a></div>
       </xsl:for-each>
       <footer><a href="#top">Back to index</a></footer>
     </article>
   </xsl:template>
-  <xsl:template match="topic/p"><p><xsl:value-of select="." /></p></xsl:template>
+  <xsl:template match="topic/implementation">
+    <xsl:for-each select="group">
+      <h3><xsl:value-of select="@name" /></h3>
+      <xsl:for-each select="type">
+        <details class="component" id="component-{@name}">
+          <summary><code><xsl:value-of select="@name" /></code></summary>
+          <xsl:apply-templates select="comment[@name='']" />
+          <xsl:for-each select="comment[@name!='']">
+            <div class="member">
+              <code><xsl:value-of select="@name" /></code>
+              <xsl:apply-templates select="." />
+            </div>
+          </xsl:for-each>
+        </details>
+      </xsl:for-each>
+    </xsl:for-each>
+  </xsl:template>
+  <xsl:template match="comment">
+    <xsl:for-each select="summary | remarks"><p><xsl:apply-templates /></p></xsl:for-each>
+    <xsl:if test="param | typeparam | returns | exception">
+      <dl>
+        <xsl:for-each select="param | typeparam | returns | exception">
+          <dt><xsl:choose>
+            <xsl:when test="@name"><xsl:value-of select="@name" /></xsl:when>
+            <xsl:when test="@cref"><xsl:value-of select="substring-after(@cref, ':')" /></xsl:when>
+            <xsl:otherwise>Returns</xsl:otherwise>
+          </xsl:choose></dt>
+          <dd><xsl:apply-templates /></dd>
+        </xsl:for-each>
+      </dl>
+    </xsl:if>
+  </xsl:template>
+  <xsl:template match="c | paramref | typeparamref | see">
+    <code><xsl:choose>
+      <xsl:when test="text()"><xsl:value-of select="." /></xsl:when>
+      <xsl:when test="@cref"><xsl:value-of select="substring-after(@cref, ':')" /></xsl:when>
+      <xsl:otherwise><xsl:value-of select="@name | @langword" /></xsl:otherwise>
+    </xsl:choose></code>
+  </xsl:template>
+  <xsl:template match="para"><br /><xsl:apply-templates /></xsl:template>
+  <xsl:template match="*[@doc]/remarks"><xsl:text> </xsl:text><xsl:apply-templates /></xsl:template>
+  <xsl:template match="topic/p"><p><xsl:apply-templates /></p></xsl:template>
   <xsl:template match="topic/diagram">
     <figure>
       <a href="{@src}"><img src="{@src}" alt="{@alt}" /></a>
-      <figcaption><a href="{@src}">Open the sequence diagram at full size</a></figcaption>
+      <figcaption><a href="{@src}">Open the diagram at full size</a></figcaption>
     </figure>
   </xsl:template>
   <xsl:template match="topic/steps">
-    <ol><xsl:for-each select="step"><li><xsl:value-of select="." /></li></xsl:for-each></ol>
+    <ol><xsl:for-each select="step"><li><xsl:apply-templates /></li></xsl:for-each></ol>
   </xsl:template>
   <xsl:template match="topic/table">
     <table>
@@ -129,7 +177,7 @@
           <tr>
             <th scope="row"><xsl:value-of select="@key" /></th>
             <xsl:if test="../@third"><td><xsl:value-of select="@value" /></td></xsl:if>
-            <td><xsl:value-of select="." /></td>
+            <td><xsl:apply-templates /></td>
           </tr>
         </xsl:for-each>
       </tbody>

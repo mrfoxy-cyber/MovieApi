@@ -4,7 +4,8 @@ using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
-using MovieAPI.Core.DTOs;
+using MovieAPI.Contracts.DTOs;
+using MovieAPI.Presentation.Responses;
 using MovieAPI.Data.Repositories;
 using MovieAPI.Tests.Fixtures;
 using Xunit;
@@ -69,7 +70,7 @@ public class MovieLimitHttpTests : DatabaseFixture
         var expected = ids.Skip(4).Append(added!.Id);
         foreach (var endpoint in new[] { url + "/reviews", "/api/v2/reviews" })
         {
-            var page = await client.GetFromJsonAsync<MovieAPI.Core.Pagination.PagedResult<ReviewDTO>>(endpoint);
+            var page = await client.GetFromJsonAsync<MovieAPI.Contracts.Pagination.PagedResult<ReviewDTO>>(endpoint);
             Assert.Equal(5, page!.TotalItems);
             Assert.Equal(expected, page.Items.Select(r => r.Id));
         }

@@ -7,6 +7,7 @@ namespace MovieAPI.Data.Repositories;
 
 internal sealed partial class BusinessRuleValidator
 {
+    /// <summary>Check duplicates within this save and against unchanged movies. Excluding replaced titles lets a film keep its own title during an edit.</summary>
     private async Task ValidateTitlesAsync(List<EntityEntry> movies)
     {
         // BR-001 start
@@ -23,6 +24,7 @@ internal sealed partial class BusinessRuleValidator
         // BR-001 finish
     }
 
+    /// <summary>Check both ends of a details row so a movie cannot acquire two sets of details and two films cannot share a budget.</summary>
     private async Task ValidateDetailsAsync(List<EntityEntry> details)
     {
         var links = details.Where(e => Writes(e, nameof(MovieDetails.MovieId)) ||
@@ -45,6 +47,7 @@ internal sealed partial class BusinessRuleValidator
         // BR-007 finish
     }
 
+    /// <summary>Compare exact movie and actor pairs. Matching the two ID lists separately could mistake a credit on another film for a duplicate.</summary>
     private async Task ValidateCastMembershipAsync(List<EntityEntry> credits)
     {
         // BR-002 start
@@ -62,6 +65,8 @@ internal sealed partial class BusinessRuleValidator
         // BR-002 finish
     }
 
+    /// <summary>Reject deletion of actors or genres that would still be referenced after this save.</summary>
+    /// <remarks>A stored reference may disappear when a movie moves or is deleted in the same operation. New links in the change tracker can also prevent a deletion that looks safe in SQL alone.</remarks>
     private async Task ValidateDeletionsAsync(PendingChanges changes)
     {
         // BR-009 start

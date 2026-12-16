@@ -10,8 +10,6 @@ public static class ErrorMessages
     public const string GenreNotFound = "The genre does not exist.";
     public const string ReviewerNotFound = "The reviewer does not exist.";
     public const string ReviewNotFound = "The review does not exist.";
-    public const string ReviewArchivedTitle = "Review archived";
-    public const string ReviewArchived = "This review has been archived and is no longer active.";
     public const string LanguageNotFound = "The language does not exist.";
     public const string CurrencyNotFound = "The currency does not exist.";
     public const string BudgetNotFound = "The budget does not exist.";
@@ -39,27 +37,13 @@ public static class ErrorMessages
     public const string BudgetAmountTooLarge = "Budget amount cannot exceed 99,999,999,999,999.9999.";
     public const string BudgetAmountTooPrecise = "Budget amount can have at most four decimal places.";
     public const string BudgetNegative = "Budget cannot be negative.";
-    public const string MovieFieldCannotBePatched = "The requested movie field cannot be patched.";
-    public const string PatchMustReplaceField = "Use replace with an individual field.";
-    public static string PatchRequiresMovieDetails(int movieId) =>
-        $"This movie has no details yet. Create them first with PUT /api/v2/movies/{movieId}/details.";
 
     public const string ActorAlreadyAssigned = "The actor is already assigned to this movie.";
     public const string MovieAlreadyHasDetails = "The movie already has a details record.";
     public const string BudgetAlreadyAssigned = "The budget already belongs to another movie.";
     public const string GenreInUse = "The genre is used by one or more movies and cannot be deleted.";
 
-    public const string ResourceNotFoundTitle = "Resource not found";
-    public const string ConflictTitle = "Request conflicts with existing data";
-    public const string ActorCannotBeDeletedTitle = "Actor cannot be deleted";
-    public const string NotAcceptableTitle = "Not Acceptable";
-    public const string ResponseFormatNotSupported = "The requested response format is unavailable. Use Accept: application/json.";
-
-    public const string UnknownActorDeletionResult = "Unknown actor deletion result.";
-    public const string ExpectedServiceErrorResult = "Expected a service error result.";
-    public const string CreatedActorVerificationFailed = "The created actor could not be found in the database or database actor does not match up.";
     public const string MovieDisappearedDuringTransaction = "The movie disappeared during the transaction.";
-    public const string MovieConnectionStringMissing = "Connection string 'MovieContext' not found.";
 
     public static string GenreIdNotFound(int id) =>
         $"No genre exists with ID {id}.";
@@ -93,10 +77,4 @@ public static class ErrorMessages
 
     public static string ActorHasMovies(int id) =>
         $"Actor {id} is assigned to one or more movies. Remove its movie associations before deleting it.";
-
-    public static string UnexpectedActorSaveCount(int savedEntries) =>
-        $"Expected 2 saved entries, but EF reported {savedEntries}.";
-
-    public static string UnitOfWorkRequiresTask(string methodName) =>
-        $"[UnitOfWork] requires {methodName} to return Task<T>.";
 }

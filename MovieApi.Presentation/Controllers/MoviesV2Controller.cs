@@ -3,8 +3,10 @@ using Microsoft.AspNetCore.JsonPatch.SystemTextJson;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Http;
 using MovieAPI.Contracts.Services;
-using MovieAPI.Core.DTOs;
-using MovieAPI.Core.Pagination;
+using MovieAPI.Contracts.ServiceResults;
+using MovieAPI.Contracts.DTOs;
+using MovieAPI.Presentation.Responses;
+using MovieAPI.Contracts.Pagination;
 
 namespace MovieAPI.Presentation.Controllers;
 
@@ -94,9 +96,9 @@ public class MoviesV2Controller(IServiceManager services) : ServiceControllerBas
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<MovieDetailDTO>> GetMovieDetails(int id)
     {
-        var movie = await services.Movies.GetMovieDetailsAsync(id);
+        var movie = await services.Movies.GetMovieByIdAsync(id);
         if (movie is null) return NotFound();
-        return Ok(movie);
+        return Ok(MovieDetailDTO.From(movie));
     }
 
     /// <summary>Creates or replaces only the movie details and budget.</summary>
@@ -202,7 +204,12 @@ public class MoviesV2Controller(IServiceManager services) : ServiceControllerBas
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status415UnsupportedMediaType)]
     public async Task<IActionResult> PatchMovie(int id, [FromBody] JsonPatchDocument<MovieDTO> patchDocument)
     {
-        var result = await services.Movies.PatchMovieAsync(id, patchDocument);
+        var result = await services.Movies.PatchMovieAsync(id, MoviePatchMapper.Map(patchDocument));
+        if (result is { Error: ServiceError.Validation, Field: nameof(MovieDetailDTO.Details) })
+        {
+            ModelState.AddModelError(result.Field, $"This movie has no details yet. Create them first with PUT /api/v2/movies/{id}/details.");
+            return ValidationProblem(ModelState);
+        }
         if (!result.IsSuccess) return ToErrorResult(result);
 
         var fields = patchDocument.Operations.Select(operation => operation.path!)

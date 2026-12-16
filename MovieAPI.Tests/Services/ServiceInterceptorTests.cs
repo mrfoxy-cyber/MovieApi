@@ -1,6 +1,6 @@
-using MovieAPI.Core.DomainContracts;
-using MovieAPI.Core.DTOs;
-using MovieAPI.Core.ServiceResults;
+using MovieAPI.Contracts.Repositories;
+using MovieAPI.Contracts.DTOs;
+using MovieAPI.Contracts.ServiceResults;
 using MovieAPI.Services;
 using MovieAPI.Tests.TestDoubles;
 using Xunit;
@@ -24,9 +24,9 @@ public class ServiceInterceptorTests
                 return Task.FromResult(genre);
 
             Assert.Equal(nameof(IGenreRepository.StageUpdateAsync), method);
-            var update = Assert.IsType<GenreUpdateDTO>(args![1]);
-            work.PendingChanges = genre.Name != update.Name;
-            genre.Name = update.Name;
+            var updatedName = Assert.IsType<string>(args![1]);
+            work.PendingChanges = genre.Name != updatedName;
+            genre.Name = updatedName;
             return Task.FromResult(genre);
         });
         work.Save = () =>

@@ -1,10 +1,10 @@
 using System.Data.Common;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
-using MovieAPI.Core.DomainContracts;
-using MovieAPI.Core.DTOs;
+using MovieAPI.Contracts.Repositories;
+using MovieAPI.Contracts.DTOs;
 using MovieAPI.Core.Models;
-using MovieAPI.Core.Pagination;
+using MovieAPI.Contracts.Pagination;
 using MovieAPI.Data;
 using MovieAPI.Data.Repositories;
 using Xunit;
@@ -95,10 +95,7 @@ public class RepositoryQueryTests
         using var context = new MovieContext(options);
         var repository = new ActorRepository(context);
 
-        repository.StageInsert(new ActorCreateDTO
-        {
-            Name = "Alex", LastName = "Rivera", StageName = "Alex Rivers", BirthDate = null
-        });
+        repository.StageInsert(new ActorWrite("Alex", "Rivera", StageName: "Alex Rivers"));
 
         var actor = Assert.Single(context.ChangeTracker.Entries<Actor>());
         var person = Assert.Single(context.ChangeTracker.Entries<Person>());
@@ -126,9 +123,9 @@ public class RepositoryQueryTests
         var reviewer = new Person { Id = 3, Name = "Alex", LastName = "Rivera" };
         context.Attach(reviewer);
 
-        var genreResult = new GenreRepository(context).StageInsert(new GenreCreateDTO { Name = "  Drama  " });
+        var genreResult = new GenreRepository(context).StageInsert("  Drama  ");
         var reviewResult = await new ReviewRepository(context).StageInsertAsync(7,
-            new ReviewCreateDTO { ReviewerId = 3, Rating = 5, Comment = "Enjoyed it" });
+            new ReviewWrite(3, 5, "Enjoyed it"));
 
         var genre = Assert.Single(context.ChangeTracker.Entries<Genre>()).Entity;
         var review = Assert.Single(context.ChangeTracker.Entries<Review>()).Entity;

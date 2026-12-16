@@ -1,6 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using MovieAPI.Core.Models;
-using MovieAPI.Core.Pagination;
+using MovieAPI.Contracts.Pagination;
 using MovieAPI.Data.Repositories;
 using MovieAPI.Tests.Fixtures;
 using Xunit;

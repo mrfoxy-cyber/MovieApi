@@ -1,6 +1,5 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
-using MovieAPI.Core.DTOs;
 using MovieAPI.Core.Errors;
 using MovieAPI.Core.Models;
 using MovieAPI.Core.Validation;
@@ -9,7 +8,7 @@ namespace MovieAPI.Data.Repositories;
 
 internal sealed partial class BusinessRuleValidator
 {
-    // Read the same limits EF uses for the database, including writes that bypass DTOs.
+    /// <summary>Use the EF model's length limits for written properties so callers that bypass DTO validation still get field errors.</summary>
     private static void ValidateTextLengths(EntityEntry entry)
     {
         if (entry.State == EntityState.Deleted) return;
@@ -27,28 +26,12 @@ internal sealed partial class BusinessRuleValidator
         }
     }
 
-    // Partial updates may attach an entity with only the changed properties populated.
+    /// <summary>Check only fields being written. An attached partial update can leave every other property at its default value.</summary>
     private static void ValidateMovieFields(EntityEntry entry, MovieMetadata movie)
     {
-        if (Writes(entry, nameof(movie.Title)))
-        {
-            RequireText(entry, nameof(movie.Title), movie.Title, ErrorMessages.MovieTitleRequired);
-            if (movie.Title != movie.Title.Trim())
-                throw new BusinessRuleValidationException(ErrorMessages.MovieTitleNotTrimmed, nameof(movie.Title));
-        }
-
-        if (Writes(entry, nameof(movie.Year)))
-        {
-            var creating = entry.State == EntityState.Added;
-            var maxYear = creating ? MovieMetadata.MaxCreationYear : MovieMetadata.MaxYear;
-            if (movie.Year < 1 || movie.Year > maxYear)
-                throw new BusinessRuleValidationException(
-                    creating ? ErrorMessages.MovieCreationYearOutOfRange : ErrorMessages.MovieYearOutOfRange,
-                    nameof(movie.Year));
-        }
-
-        if (Writes(entry, nameof(movie.Duration)) && movie.Duration < 1)
-            throw new BusinessRuleValidationException(ErrorMessages.MovieDurationOutOfRange, nameof(movie.Duration));
+        if (Writes(entry, nameof(movie.Title))) MovieFieldRules.ValidateTitle(movie.Title);
+        if (Writes(entry, nameof(movie.Year))) MovieFieldRules.ValidateYear(movie.Year, entry.State == EntityState.Added);
+        if (Writes(entry, nameof(movie.Duration))) MovieFieldRules.ValidateDuration(movie.Duration);
     }
 
     private static void RequireText(EntityEntry entry, string field, string? value, string message)
@@ -60,9 +43,11 @@ internal sealed partial class BusinessRuleValidator
     private static void ValidateBudgetAmount(EntityEntry entry, Budget budget)
     {
         if (Writes(entry, nameof(budget.Amount)) && MovieFieldRules.BudgetAmountError(budget.Amount) is { } error)
-            throw new BusinessRuleValidationException(error, nameof(MovieDTO.BudgetAmount));
+            throw new BusinessRuleValidationException(error, nameof(IMovieDetailFields.BudgetAmount));
     }
 
+    /// <summary>Check changed foreign keys against both the pending save and the database.</summary>
+    /// <remarks>New related rows share temporary EF keys. Resolving those first allows a whole graph to be created together. Remaining distinct keys are checked in batches by target type.</remarks>
     private async Task ValidateReferencesAsync(PendingChanges changes, EntityEntry[] entries)
     {
         // BR-011 start

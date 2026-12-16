@@ -1,10 +1,9 @@
-using Microsoft.AspNetCore.JsonPatch.SystemTextJson;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
-using MovieAPI.Core.DTOs;
+using MovieAPI.Contracts.DTOs;
 using MovieAPI.Core.Errors;
 using MovieAPI.Core.Models;
-using MovieAPI.Core.ServiceResults;
+using MovieAPI.Contracts.ServiceResults;
 using MovieAPI.Data;
 using MovieAPI.Data.Repositories;
 using MovieAPI.Services;
@@ -134,8 +133,7 @@ public class ConfiguredLimitIntegrationTests : DatabaseFixture
         var result = await services.Actors.AddActorToMovieAsync(documentary.Id, actor.Id);
         Assert.Equal(ServiceError.Conflict, result.Error);
         Assert.Equal(ErrorMessages.GenreActorLimitReached("Documentary", 1), result.Message);
-        var patch = new JsonPatchDocument<MovieDTO>();
-        patch.Replace(m => m.GenreId, documentary.GenreId);
+        var patch = new MoviePatch { GenreId = new(documentary.GenreId) };
         var changed = await services.Movies.PatchMovieAsync(drama.Id, patch);
         Assert.Equal(ServiceError.Validation, changed.Error);
         Assert.Equal(ErrorMessages.DocumentaryActorLimitReached(1), changed.Message);
@@ -171,8 +169,7 @@ public class ConfiguredLimitIntegrationTests : DatabaseFixture
 
         Task<ServiceResult<MovieDTO>> SetBudgetAsync(int id, decimal amount)
         {
-            var patch = new JsonPatchDocument<MovieDTO>();
-            patch.Replace(m => m.BudgetAmount, amount);
+            var patch = new MoviePatch { BudgetAmount = new(amount) };
             return movies.PatchMovieAsync(id, patch);
         }
     }
@@ -192,9 +189,7 @@ public class ConfiguredLimitIntegrationTests : DatabaseFixture
         {
             await using var request = CreateContext();
             var movies = ServiceManager.Create(new UnitOfWork(request)).Movies;
-            var patch = new JsonPatchDocument<MovieDTO>();
-            patch.Replace(m => m.GenreId, genre);
-            patch.Replace(m => m.BudgetAmount, amount);
+            var patch = new MoviePatch { GenreId = new(genre), BudgetAmount = new(amount) };
             var result = await movies.PatchMovieAsync(movie.Id, patch);
             Assert.True(result.IsSuccess, result.Message);
             var saved = await movies.GetMovieByIdAsync(movie.Id);

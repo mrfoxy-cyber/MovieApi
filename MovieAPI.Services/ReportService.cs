@@ -1,15 +1,14 @@
 using MovieAPI.Contracts.Services;
-using MovieAPI.Core.DomainContracts;
-using MovieAPI.Core.DTOs.Reports;
-using MovieAPI.Core.Pagination;
+using MovieAPI.Contracts.Repositories;
+using MovieAPI.Contracts.DTOs.Reports;
+using MovieAPI.Contracts.Pagination;
 
 namespace MovieAPI.Services;
 
-/// <summary>Forwards the six read-only report requests to the repository in the current request scope.</summary>
+/// <summary>ReportService forwards the six read-only report requests to the repository in the current request scope.</summary>
 /// <remarks>
-/// These methods omit the UnitOfWork write attribute. No changes need saving, so the interceptor
-/// skips the serializable write transaction. This keeps report reads from holding those locks
-/// across the whole request. Counts, page contents and nested rows may reflect different commits.
+/// ServiceManager constructs this service without a proxy. Report reads run outside the serializable
+/// write transaction. Counts, page contents and nested rows may reflect different commits.
 /// Keep filtering and ranking in the query so paging happens after the winners are selected.
 /// </remarks>
 internal sealed class ReportService(IUnitOfwork unitOfWork) : IReportService

@@ -8,11 +8,12 @@ using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using MovieAPI.Contracts.Services;
-using MovieAPI.Core.DomainContracts;
-using MovieAPI.Core.DTOs;
+using MovieAPI.Contracts.Repositories;
+using MovieAPI.Contracts.DTOs;
 using MovieAPI.Core.Models;
-using MovieAPI.Core.Pagination;
-using MovieAPI.Core.ServiceResults;
+using MovieAPI.Contracts.Pagination;
+using MovieAPI.Contracts.ServiceResults;
+using MovieAPI.Presentation;
 using MovieAPI.Presentation.Controllers;
 using MovieAPI.Services;
 using MovieAPI.Tests.TestDoubles;
@@ -221,6 +222,8 @@ public class V2ControllerTests
         using var detailResponse = await client.GetAsync("/api/v2/movies/7");
         Assert.Equal(HttpStatusCode.OK, detailResponse.StatusCode);
         using var detailBody = JsonDocument.Parse(await detailResponse.Content.ReadAsStringAsync());
+        Assert.False(detailBody.RootElement.TryGetProperty("reviewLimitNotice", out _));
+        Assert.Equal(["actors", "reviews"], detailBody.RootElement.EnumerateObject().Select(p => p.Name).TakeLast(2));
         var actors = detailBody.RootElement.GetProperty("actors");
         var reviews = detailBody.RootElement.GetProperty("reviews");
         Assert.Equal(hasRelations ? 1 : 0, actors.GetArrayLength());
@@ -330,7 +333,7 @@ public class V2ControllerTests
         {
             if (name == nameof(IReviewRepository.StageInsertAsync))
             {
-                var request = Assert.IsType<ReviewCreateDTO>(args![1]);
+                var request = Assert.IsType<ReviewWrite>(args![1]);
                 Assert.Equal(7, args[0]);
                 Assert.Equal(person.Id, request.ReviewerId);
                 staged = new ReviewDTO
@@ -659,10 +662,10 @@ public class V2ControllerTests
                     case nameof(IMovieRepository.GetCurrencyAsync):
                         Assert.Equal(3, args![0]);
                         return Task.FromResult<Currencies?>(new Currencies { Id = 3, Name = "SEK" });
-                    case nameof(IMovieRepository.StageInsertAsync):
+                    case nameof(IMovieRepository.StageInsert):
                         staged = (MovieDTO)args![0]!;
                         Assert.Equal(0, staged.Id);
-                        return Task.FromResult<Func<MovieDTO>>(() => staged!);
+                        return (Func<int>)(() => staged!.Id);
                     case nameof(IMovieRepository.StageUpdateAsync):
                         staged = (MovieDTO)args![0]!;
                         return Task.CompletedTask;
@@ -804,6 +807,7 @@ public class V2ControllerTests
         builder.Services.AddScoped<IGenreService>(sp => sp.GetRequiredService<IServiceManager>().Genres);
         builder.Services.AddScoped<IServiceManager>(sp => ServiceManager.Create(sp.GetRequiredService<IUnitOfwork>()));
         builder.Services.AddControllers(options => options.Filters.Add(new ResponseContractFilter()))
+            .AddMovieJson()
             .AddApplicationPart(typeof(MoviesV2Controller).Assembly);
         builder.Services.AddApiVersioning(options =>
         {

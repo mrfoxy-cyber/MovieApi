@@ -10,6 +10,7 @@ using Microsoft.Build.Utilities;
 public sealed class GenerateBusinessRules : Task
 {
     [Required] public string Definitions { get; set; }
+    [Required] public ITaskItem[] ImplementationDocs { get; set; }
     [Required] public ITaskItem[] Sources { get; set; }
     public ITaskItem[] TestSources { get; set; } = new ITaskItem[0];
     [Required] public string CatalogueFile { get; set; }
@@ -23,6 +24,7 @@ public sealed class GenerateBusinessRules : Task
     {
         var definitions = XDocument.Load(Definitions);
         var design = definitions.Descendants("design").Single();
+        AddImplementationDocs(design, definitions);
         foreach (var rule in definitions.Descendants("businessRule"))
         {
             var id = (string)rule.Attribute("id");
@@ -45,6 +47,71 @@ public sealed class GenerateBusinessRules : Task
         new XElement("businessRules", design, catalogue.OrderBy(pair => pair.Key).Select(pair => pair.Value))
             .Save(CatalogueFile);
         return true;
+    }
+
+    private void AddImplementationDocs(XElement design, XDocument core)
+    {
+        var index = design.Descendants("implementation").Single();
+        var documents = ImplementationDocs.Select(file => XDocument.Load(file.GetMetadata("FullPath")));
+        var comments = documents.Concat(new[] { core })
+            .SelectMany(doc => doc.Root.Element("members").Elements("member"))
+            .Where(member => member.Element("summary") != null || member.Element("remarks") != null)
+            .Select(ReadComment).Where(comment => comment != null).ToList();
+
+        foreach (var group in comments.GroupBy(c => (string)c.Attribute("group")).OrderBy(g => g.Key))
+        {
+            var section = new XElement("group", new XAttribute("name", group.Key));
+            foreach (var type in group.GroupBy(c => (string)c.Attribute("type")).OrderBy(t => t.Key))
+            {
+                // The compiler also emits the class comment on its primary constructor.
+                var heading = type.FirstOrDefault(c => (string)c.Attribute("name") == "");
+                var entries = type.Where(c => (string)c.Attribute("name") != "Constructor" ||
+                    heading == null || !heading.Elements().SequenceEqual(c.Elements(), XNode.EqualityComparer));
+                section.Add(new XElement("type", new XAttribute("name", type.Key), entries));
+            }
+            index.Add(section);
+        }
+
+        // Walkthroughs can quote the same comment. A rename must not silently empty the guide.
+        foreach (var slot in design.Descendants().Where(e => e.Attribute("doc") != null))
+        {
+            var key = (string)slot.Attribute("doc");
+            var matches = comments.Where(c => (string)c.Attribute("key") == key).ToList();
+            if (matches.Count != 1)
+                Log.LogError($"Expected one XML comment for '{key}' in the implementation guide, found {matches.Count}.");
+            else
+                slot.Add(matches[0].Elements("summary"), matches[0].Elements("remarks"));
+        }
+    }
+
+    private static XElement ReadComment(XElement member)
+    {
+        // Compiler IDs start with T: for types or M:, P:, etc. for their members.
+        // Drop the parameter list before looking at dots in the declaring type.
+        var id = (string)member.Attribute("name");
+        var path = Regex.Replace(id.Substring(2).Split('(')[0], @"`+\d+", "");
+        var declaringType = id.StartsWith("T:") ? path : path.Substring(0, path.LastIndexOf('.'));
+        var separator = declaringType.LastIndexOf('.');
+        if (separator < 0) return null;
+        var ns = declaringType.Substring(0, separator);
+        var type = declaringType.Substring(separator + 1);
+        string group;
+        if (ns == "MovieAPI.Services" || ns == "MovieAPI.Contracts.Services" || ns == "MovieAPI.BackgroundServices")
+            group = "Services";
+        else if (ns == "MovieAPI.Data.Repositories" || ns == "MovieAPI.Contracts.Repositories")
+            group = "Repositories";
+        else
+            return null;
+        if (type == "UnitOfWork" || type == "IUnitOfwork" || type == "UnitOfWorkAttribute" ||
+            type == "BusinessRuleValidator" || type == "ReviewRefresh" || type == "ServiceInterceptor")
+            group = "Unit of work and validation";
+
+        var key = path.Substring(separator + 1);
+        var name = key == type ? "" : key.Substring(type.Length + 1);
+        return new XElement("comment", new XAttribute("group", group), new XAttribute("type", type),
+            new XAttribute("key", key), new XAttribute("name", name == "#ctor" ? "Constructor" : name),
+            member.Elements().Where(e => e.Name == "summary" || e.Name == "remarks" ||
+                e.Name == "param" || e.Name == "typeparam" || e.Name == "returns" || e.Name == "exception"));
     }
 
     // Links are for navigation. BusinessRuleCoverageTests verifies compiled xUnit traits.

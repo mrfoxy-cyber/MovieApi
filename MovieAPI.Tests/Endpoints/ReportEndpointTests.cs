@@ -6,10 +6,11 @@ using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using MovieAPI.Contracts.Services;
-using MovieAPI.Core.DomainContracts;
-using MovieAPI.Core.DTOs;
-using MovieAPI.Core.DTOs.Reports;
-using MovieAPI.Core.Pagination;
+using MovieAPI.Contracts.Repositories;
+using MovieAPI.Contracts.DTOs;
+using MovieAPI.Contracts.DTOs.Reports;
+using MovieAPI.Contracts.Pagination;
+using MovieAPI.Presentation;
 using MovieAPI.Presentation.Controllers;
 using MovieAPI.Services;
 using MovieAPI.Tests.TestDoubles;
@@ -100,6 +101,7 @@ public class ReportEndpointTests
         builder.WebHost.UseTestServer();
         builder.Services.AddScoped<IServiceManager>(_ => ServiceManager.Create(work));
         builder.Services.AddControllers(options => options.Filters.Add(new ResponseContractFilter()))
+            .AddMovieJson()
             .AddApplicationPart(typeof(ReportsV2Controller).Assembly);
         builder.Services.AddApiVersioning(options =>
         {

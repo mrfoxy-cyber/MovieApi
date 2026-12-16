@@ -1,10 +1,10 @@
 using Microsoft.AspNetCore.Mvc;
 using MovieAPI.Contracts.Services;
-using MovieAPI.Core.DTOs;
-using MovieAPI.Core.Pagination;
+using MovieAPI.Contracts.DTOs;
+using MovieAPI.Contracts.Pagination;
 using MovieAPI.Presentation.Controllers;
 using Microsoft.AspNetCore.JsonPatch.SystemTextJson;
-using MovieAPI.Core.ServiceResults;
+using MovieAPI.Contracts.ServiceResults;
 using System.Text.Json;
 using Xunit;
 
@@ -58,8 +58,8 @@ public class MoviesV2ControllerTests
     [Fact]
     public async Task GetMovieDetailsReturnsNotFoundForMissingMovie()
     {
-        var service = ControllerTestServices.Returns<IMovieService, MovieDetailDTO?>(
-            nameof(IMovieService.GetMovieDetailsAsync), null, 7);
+        var service = ControllerTestServices.Returns<IMovieService, MovieDTO?>(
+            nameof(IMovieService.GetMovieByIdAsync), null, 7);
         var controller = new MoviesV2Controller(new ControllerTestServices { Movies = service });
 
         var response = await controller.GetMovieDetails(7);
@@ -104,7 +104,7 @@ public class MoviesV2ControllerTests
         var patch = new JsonPatchDocument<MovieDTO>();
         var saved = new MovieDTO { Id = 7, Title = "Example" };
         var service = ControllerTestServices.Returns<IMovieService, ServiceResult<MovieDTO>>(
-            nameof(IMovieService.PatchMovieAsync), ServiceResult<MovieDTO>.Success(saved), 7, patch);
+            nameof(IMovieService.PatchMovieAsync), ServiceResult<MovieDTO>.Success(saved), 7, new MoviePatch());
         var controller = new MoviesV2Controller(new ControllerTestServices { Movies = service });
 
         var response = await controller.PatchMovie(7, patch);

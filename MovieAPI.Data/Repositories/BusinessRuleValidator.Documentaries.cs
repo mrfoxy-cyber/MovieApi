@@ -1,7 +1,5 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
-using MovieAPI.Core.DTOs;
-using MovieAPI.Core.Errors;
 using MovieAPI.Core.Models;
 
 namespace MovieAPI.Data.Repositories;
@@ -11,6 +9,11 @@ internal sealed partial class BusinessRuleValidator
     private sealed record MovieState(int GenreId, int? BudgetId, int CastSize);
     private sealed record BudgetState(decimal Amount, int CurrencyId);
 
+    /// <summary>Combine stored cast sizes and budgets with pending changes before applying the documentary limits.</summary>
+    /// <remarks>
+    /// Renaming a genre can make every movie using it a documentary. The query includes affected films
+    /// even if the caller never loaded them. A change to the limits can require a catalog-wide check.
+    /// </remarks>
     private async Task ValidateDocumentariesAsync(PendingChanges changes, BusinessRuleSettings settings)
     {
         var settingsChanged = changes.DocumentaryLimitsChanged;
@@ -53,7 +56,7 @@ internal sealed partial class BusinessRuleValidator
                 continue;
             var added = castChanges.GetValueOrDefault(id);
             var changedRuleOrGenre = settingsChanged || genreIds.Contains(movie.GenreId);
-            ValidateCast(movie, genre, added, changedRuleOrGenre, settings);
+            settings.ValidateCast(genre, movie.CastSize, added, changedRuleOrGenre);
             if (movie.BudgetId.HasValue) documentaries.Add(movie);
         }
         if (documentaries.Count == 0) return;
@@ -69,25 +72,10 @@ internal sealed partial class BusinessRuleValidator
         foreach (var movie in documentaries)
         {
             if (!amounts.TryGetValue(movie.BudgetId!.Value, out var budget)) continue;
-            if (settings.GetBudgetLimit(names[movie.GenreId]) is not decimal limit || budget.Amount <= limit)
-                continue;
-            var message = ErrorMessages.DocumentaryBudgetLimitExceeded(codes[budget.CurrencyId], limit);
-            if (settingsChanged || genreIds.Contains(movie.GenreId) || currencyIds.Contains(budget.CurrencyId))
-                throw new BusinessRuleConflictException(message);
-            throw new BusinessRuleValidationException(message, nameof(MovieDTO.BudgetAmount));
+            settings.ValidateGenreBudget(names[movie.GenreId], budget.Amount, codes[budget.CurrencyId],
+                settingsChanged || genreIds.Contains(movie.GenreId) || currencyIds.Contains(budget.CurrencyId));
         }
         // BR-006 finish
-    }
-
-    private static void ValidateCast(MovieState movie, string genre, int added, bool changedRuleOrGenre,
-        BusinessRuleSettings settings)
-    {
-        // BR-005 start
-        if (settings.GetCastLimit(genre) is not int limit || movie.CastSize + added <= limit) return;
-        if (added > 0) throw new BusinessRuleConflictException(ErrorMessages.GenreActorLimitReached(genre, limit));
-        if (changedRuleOrGenre) throw new BusinessRuleConflictException(ErrorMessages.DocumentaryActorLimitReached(limit));
-        throw new BusinessRuleValidationException(ErrorMessages.DocumentaryActorLimitReached(limit), nameof(MovieDTO.GenreId));
-        // BR-005 finish
     }
 
     private static void ApplyMovieChanges(Dictionary<int, MovieState> movies, List<EntityEntry> metadata, List<EntityEntry> details)

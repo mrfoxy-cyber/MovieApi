@@ -1,13 +1,21 @@
 using System.ComponentModel.DataAnnotations;
-using MovieAPI.Core.DTOs;
-using MovieAPI.Core.ServiceResults;
+using MovieAPI.Contracts.DTOs;
+using MovieAPI.Contracts.ServiceResults;
 
 using MovieAPI.Core.Errors;
 
 namespace MovieAPI.Services;
 
+/// <summary>Checks input annotations and verifies that a supplied genre ID and name identify the same genre.</summary>
+/// <remarks>
+/// These checks use the proposed values and any genre the caller has already resolved. They can run
+/// before a repository changes tracked entities. Rules that depend on other pending edits or concurrent
+/// writers still run at save time, including for writes that bypass these service methods.
+/// </remarks>
 internal static class ValidationService
 {
+    /// <summary>Apply DTO annotations for direct service calls and for values assembled after a JSON Patch.</summary>
+    /// <remarks>Each failed service result carries one message and field, so the first annotation failure is returned to the caller.</remarks>
     internal static ServiceResult<T>? ValidateInput<T>(object request)
     {
         var errors = new List<ValidationResult>();
@@ -18,6 +26,8 @@ internal static class ValidationService
     }
 
     // BR-011 start
+    /// <summary>Report an unknown ID or name separately from a mismatched pair.</summary>
+    /// <remarks>When both are supplied, the ID selects the row and a case-insensitive comparison checks the name. This catches stale combinations while accepting changes in capitalization.</remarks>
     internal static ServiceResult<MovieDTO>? ValidateGenre(MovieDTO request, GenreDTO? genre)
     {
         switch (genre)
@@ -41,6 +51,7 @@ internal static class ValidationService
     }
     // BR-011 finish
 
+    /// <summary>Keep the offending field alongside the message so the controller can associate a validation error with the input.</summary>
     internal static ServiceResult<MovieDTO> InvalidMovie(string message, string? field = null) =>
         ServiceResult<MovieDTO>.Failure(ServiceError.Validation, message, field);
 }

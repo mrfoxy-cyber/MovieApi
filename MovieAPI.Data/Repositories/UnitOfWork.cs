@@ -3,12 +3,18 @@ using System.Data;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 
-using MovieAPI.Core.DomainContracts;
+using MovieAPI.Contracts.Repositories;
 using MovieAPI.Core.Models;
 using MovieAPI.Core.Errors;
 
 namespace MovieAPI.Data.Repositories
 {
+    /// <summary>Shares one MovieContext across the repositories and coordinates validation, persistence and review refresh.</summary>
+    /// <remarks>
+    /// A single decision can involve rows from several repositories. Serializable isolation keeps checked
+    /// rows and key ranges stable until commit. Competing writers may wait or deadlock, so only operations
+    /// that can repeat their reads and reconstruct their edits are eligible for a retry.
+    /// </remarks>
     public class UnitOfWork : IUnitOfwork
     {
         private readonly MovieContext _context;
@@ -39,10 +45,15 @@ namespace MovieAPI.Data.Repositories
 
         public Task<BusinessRuleSettings> GetBusinessRuleSettingsAsync() => ReadSettingsAsync();
 
+        /// <summary>Read the settings on first use and cache them under the current transaction ID.</summary>
+        /// <remarks>
+        /// Nested operations reuse that row. Saving settings invalidates it so a partial edit gets a complete
+        /// reread. Commit, rollback and retry discard the cache. Standalone reads always query the database.
+        /// Raw SQL inside the same transaction bypasses cache invalidation.
+        /// </remarks>
         // BR-003 start
         private async Task<BusinessRuleSettings> ReadSettingsAsync(CancellationToken cancellationToken = default)
         {
-            // Nested service calls and saves share the current transaction. Standalone reads stay fresh.
             var transaction = _context.Database.CurrentTransaction;
             if (transaction is not null && _transactionSettings is { } cached &&
                 cached.TransactionId == transaction.TransactionId)
@@ -56,6 +67,7 @@ namespace MovieAPI.Data.Repositories
         }
         // BR-003 finish
 
+        /// <summary>Check the change tracker separately from service success. Repeating an allowed assignment can succeed without producing a write.</summary>
         public bool HasPendingChanges() => _context.ChangeTracker.HasChanges();
 
         public Task<int> SaveChangesAsync() =>
@@ -63,6 +75,8 @@ namespace MovieAPI.Data.Repositories
             // operation can replay them safely after a deadlock.
             RunInTransactionAsync(SavePendingChangesAsync, maxDeadlockRetries: 0);
 
+        /// <summary>BeforeSaveAsync sends all added, modified and deleted entries to BusinessRuleValidator. It checks fields, references, duplicates and deletions, then validates the final cast and budget against the proposed genre.</summary>
+        /// <remarks>EF Core writes the rows and SQL Server checks keys, constraints and the budget minimum. AfterSaveAsync uses the save plan to refresh affected reviews. An exception rolls back both the edits and the refresh.</remarks>
         private async Task<int> SavePendingChangesAsync()
         {
             var plan = await BeforeSaveAsync();
@@ -80,7 +94,8 @@ namespace MovieAPI.Data.Repositories
         }
 
         // BR-003 start
-        // Generated IDs and final years are available here. The transaction is still open.
+        /// <summary>Refresh visibility after SQL has assigned keys and stored any year corrections, while the transaction is still open.</summary>
+        /// <remarks>A settings change can alter the limit used by this very save. Clear the cached row before calculating the new limits.</remarks>
         private async Task AfterSaveAsync(SavePlan plan)
         {
             // A partial settings edit requires the complete saved row on the next read.
@@ -97,6 +112,7 @@ namespace MovieAPI.Data.Repositories
         public Task<TimeSpan> RunScheduledReviewRefreshAsync(CancellationToken cancellationToken = default) =>
             RefreshAllReviewsAsync(scheduled: true, cancellationToken);
 
+        /// <summary>Use one settings read for the schedule and all movie limits. A manual refresh can still run when automatic refresh is paused.</summary>
         private Task<TimeSpan> RefreshAllReviewsAsync(bool scheduled, CancellationToken cancellationToken) =>
             ExecuteInTransactionAsync(async () =>
             {
@@ -112,6 +128,8 @@ namespace MovieAPI.Data.Repositories
         public Task<T> ExecuteInTransactionAsync<T>(Func<Task<T>> action) =>
             RunInTransactionAsync(action, maxDeadlockRetries: 2);
 
+        /// <summary>Nested writes join the existing transaction. A standalone save starts its own serializable transaction.</summary>
+        /// <remarks>On SQL Server error 1205 the unit of work can replay the full service operation up to twice. It clears tracked changes and reads settings again. A standalone save cannot reconstruct the caller’s earlier work, so it does not retry. Keep external side effects outside a retried operation.</remarks>
         private async Task<T> RunInTransactionAsync<T>(Func<Task<T>> action, int maxDeadlockRetries)
         {
             if (_context.Database.CurrentTransaction is not null)
