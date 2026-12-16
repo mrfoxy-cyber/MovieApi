@@ -18,6 +18,10 @@ public sealed class TestUnitOfWork : IUnitOfwork
     });
 
     public int SaveCalls { get; private set; }
+    public Task RefreshActiveReviewsAsync(CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException("This test double does not run manual refreshes.");
+    public Task<TimeSpan> RunScheduledReviewRefreshAsync(CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException("This test double does not run scheduled refreshes.");
     public bool PendingChanges { get; set; }
     public bool HasPendingChanges() => PendingChanges;
     public Func<Task<int>> Save { get; set; } = () => Task.FromResult(1);

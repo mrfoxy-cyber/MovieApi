@@ -57,8 +57,9 @@ public class ReviewsV2Controller(IServiceManager services) : ServiceControllerBa
     }
 
     /// <summary>Adds a review to a movie.</summary>
-    /// <remarks>The default limit is 10 active reviews, or 5 for movies older than 20 years by release year.
-    /// A new review archives the oldest reviews as needed. Archived ratings still count in reports.</remarks>
+    /// <remarks>Defaults are 10 active reviews, or 5 for movies older than 20 years by release year.
+    /// The limits and age threshold are configurable. New reviews archive the oldest reviews as needed.
+    /// Archived ratings still count in reports.</remarks>
     /// <param name="movieId">The movie ID.</param>
     /// <param name="request">An existing person’s ID as reviewerId, a rating from 1 to 5 and an optional comment.</param>
     /// <response code="201">The created review with its assigned ID. The Location header links to the new review.</response>
@@ -79,6 +80,7 @@ public class ReviewsV2Controller(IServiceManager services) : ServiceControllerBa
     }
 
     /// <summary>Permanently deletes an active or archived review and removes its rating from reports.</summary>
+    /// <remarks>Deleting an active review makes the newest eligible archived review visible again, if one exists.</remarks>
     /// <param name="id">The review ID.</param>
     /// <response code="204">The review was deleted. No response body.</response>
     /// <response code="404">No review has this ID.</response>

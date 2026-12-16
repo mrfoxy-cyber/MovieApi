@@ -142,19 +142,19 @@ An omitted status means no decision has been recorded.
 /// <include file="../Documentation/BusinessRules.xml" path="/businessRules/businessRule[@id='BR-003']" />
 ```
 
-3. Use that ID around each implementation block, as in `BusinessRuleValidator.LockReviewedMoviesAsync`.
+3. Use that ID around each implementation block, as in `BusinessRuleValidator.PrepareReviewRefreshAsync`.
 
 ```csharp
 // BR-003 start
-// Lock each destination before inserting reviews.
-await LockReviewedMoviesAsync(changes.Reviews);
+// Collect the movies to refresh before EF accepts the changes.
+var refresh = await PrepareReviewRefreshAsync(changes);
 // BR-003 finish
 ```
 
 Use one marker per line. Notes are optional and can repeat inside a block.
 Use separate blocks for separate checks, even when they share an ID. Do not nest blocks.
 For SQL files use `-- BR-003 start`, `-- BR-003 notes: ...` and `-- BR-003 finish`.
-The guide reads source files, not stored procedures on a running database.
+The guide reads current source files and excludes historical migrations and rollback scripts.
 
 4. Link the tests with the traits below. The build reads the test source and
    [page template](../tools/BusinessRules.xslt) automatically.
@@ -387,40 +387,116 @@ The API reads the settings in the transaction that checks the relevant rule. Cha
 
 | Rule | Column | Default | Enforcement |
 |---|---|---:|---|
-| BR-003 | MaxReviewsPerMovie | 10 | SQL Server archive and validation triggers |
-| BR-003 | MaxReviewsPerOlderMovie | 5 | SQL Server archive and validation triggers |
+| BR-003 | MaxReviewsPerMovie | 10 | Unit of work and `dbo.RefreshActiveReviews` |
+| BR-003 | MaxReviewsPerOlderMovie | 5 | Unit of work and `dbo.RefreshActiveReviews` |
+| BR-003 | OlderMovieAgeThreshold | 20 years | Unit of work and API notices |
+| BR-003 | ReviewRefreshIntervalMinutes | 10 minutes | Hosted review refresh service |
+| BR-003 | AutomaticReviewRefreshEnabled | 1 (on) | Hosted review refresh service |
 | BR-005 | MaxActorsPerDocumentary | 10 | Unit of work |
 | BR-006 | MaxDocumentaryBudget | 1,000,000 | Unit of work |
 | BR-008 | MinMovieBudget | 0 | Unit of work and SQL Server (51008) |
 
-The `LimitReviewsForOlderMovies` migration adds the second review limit.
-A movie is older than 20 when the current UTC year minus its release year is
-greater than 20. At exactly 20, the general limit still applies. Older movies
-use the lower of the two limits.
+Movie age is the current UTC year minus the release year. At exactly
+`OlderMovieAgeThreshold` the general limit still applies. Above that age
+the older movie limit applies independently. For example, 10 and 20 allow
+10 active reviews on recent movies and 20 on older movies. The threshold must be nonnegative and
+the refresh interval must be a positive number of minutes.
+
+#### Scheduled review refresh
+
+The [background service](../MovieAPI/BackgroundServices/ReviewRefreshService.cs)
+calls `IUnitOfwork.RunScheduledReviewRefreshAsync()` at startup and every 10 minutes by
+default while the API runs. This catches movies crossing the age threshold
+at the start of a new UTC year. A stopped API catches up on the next start.
+Each API instance runs its own schedule. Repeating the same refresh preserves
+archive times for reviews that stay archived.
+
+The unit of work reads settings once inside the transaction. It uses that row
+to check whether to refresh, calculate movie limits and return the next interval.
+The worker waits the full `ReviewRefreshIntervalMinutes`, even when
+`AutomaticReviewRefreshEnabled` is 0. Changes to the interval or enable switch
+take effect on the next wake-up or API restart. For example, shortening a 30-day
+interval does not interrupt a wait already in progress.
+
+If a run fails, the service retries after the last interval returned by the unit of work.
+If the first run fails, it retries after 10 minutes. Unit of work saves
+still apply review limits immediately while the schedule is paused.
+
+For a fixed 30-day interval, use 43,200 minutes. Set it back to 10 for the
+exercise.
+
+```sql
+UPDATE dbo.BusinessRuleSettings
+SET ReviewRefreshIntervalMinutes = 43200
+WHERE Id = 1;
+```
 
 #### Active reviews and archived ratings
 
-`ArchiveOldestReviews` adds a nullable `ArchivedAtUtc` to `dbo.Review`.
-Existing rows stay active when the migration runs. On each review insert
-or release-year change, SQL Server ranks active reviews separately for each
-affected movie. It keeps the newest reviews up to the configured limit,
-using the higher ID for ties. It stamps the rest with the UTC archive time
-in the same transaction. A rollback undoes both changes.
+The [review procedure](../MovieAPI.Data/Sql/Procedures/RefreshActiveReviews.sql)
+keeps the newest reviews active up to the configured limit. It ranks every
+retained review for each movie by `CreatedAtUtc`, using the higher ID for
+ties and placing undated rows last. It sets `ArchivedAtUtc` when a review
+leaves the active list and clears the timestamp when it returns. Reviews
+that stay archived keep their original archive time.
+
+The [unit of work](../MovieAPI.Data/Repositories/UnitOfWork.cs) runs the following steps in one transaction.
+
+1. `BeforeSaveAsync` validates the pending changes and collects affected movie IDs.
+   Review inserts, deletes, transfers and release-year edits affect individual movies.
+   Changing either review limit or the age threshold requests a full refresh.
+2. EF saves the changes and assigns IDs to new movies and reviews.
+3. If reviews need refreshing, `AfterSaveAsync` reuses the settings read during
+   validation. If validation skipped the read or the save edited settings, it
+   reads the saved row once. Each save starts with a fresh plan.
+   [ReviewRefresh](../MovieAPI.Data/Repositories/ReviewRefresh.cs) calls
+   [GetReviewLimit](../MovieAPI.Core/Models/BusinessRuleSettings.cs) for each
+   saved movie year and passes the limits to SQL in one batch.
+4. The unit of work rejects transfers and manual reactivations that would displace
+   active reviews. A failure rolls back the edit and the archive changes together.
+   Otherwise the transaction commits.
+
+The scheduled job uses the same calculation and procedure for all movies with reviews.
 
 For example, correcting a release year can lower the limit from 10 to 5.
 With 8 active reviews the correction archives 3. The next POST returns 201,
 archives 1 more and leaves 5 active. PUT reports the change in
 `X-Review-Limit-Notice`. PATCH returns `reviewLimitNotice` and the updated
-active reviews. If a movie ages past 20 without a write, GET can show an
-over-limit notice until the next insert or year correction. No background
-job runs. Raising a limit leaves previously archived reviews in the archive.
+active reviews. Deleting the new review brings back the newest archived one.
+Correcting the year back or raising the limit can restore several reviews.
+Deleting an archived review removes its rating without opening an active slot.
+
+Direct SQL and direct `DbContext.SaveChangesAsync()` calls bypass the review policy.
+A movie can also cross the age threshold without a write. GET can show an over-limit
+notice until the next refresh. To reconcile immediately from the application, call
+`await unitOfWork.RefreshActiveReviewsAsync();` in a fresh scope. If scheduling is off,
+a direct edit can persist until an explicit refresh or a relevant unit of work save.
+
+The procedure accepts explicit limits as a JSON batch. It never reads settings or movie years.
+For example, the following SQL applies the supplied limits directly.
+
+```sql
+EXEC dbo.RefreshActiveReviews @Limits = N'[{"MovieId":12,"ActiveLimit":10},{"MovieId":42,"ActiveLimit":5}]';
+```
+
+EF migrations load the SQL files as embedded resources from `MovieAPI.Data`.
+The `MoveReviewPolicyToUnitOfWork` migration upgrades directly from `ArchiveOldestReviews`.
+It refreshes existing movies once. Rollback restores the previous trigger definitions.
 
 Review lists, pagination totals, lookups and nested movie reviews show
 only active rows. Reports use **all retained ratings** for averages, counts
 and rankings. A movie can therefore report 11 ratings and show 10 reviews.
 An explicit DELETE by ID permanently removes an active or archived review
-and its rating. SQL Server rejects transfers or reactivations that would
-exceed the active limit (51003).
+and its rating.
+
+#### Database checks for settings and budgets
+
+The [settings trigger](../MovieAPI.Data/Sql/Triggers/TR_BusinessRuleSettings.sql)
+checks that the settings row still exists. When the minimum budget is set,
+it calls [ValidateBudgetLimits](../MovieAPI.Data/Sql/Procedures/ValidateBudgetLimits.sql)
+to check existing budgets. The [budget trigger](../MovieAPI.Data/Sql/Triggers/TR_Budget_BusinessLimits.sql)
+uses the same procedure to check the smallest amount in a batch of budget writes.
+Neither trigger changes reviews.
 
 For example, to raise the review limit and the minimum budget together, run
 
@@ -436,10 +512,9 @@ The minimum covers every budget. The documentary maximum applies in every
 currency, including newly added currencies. The comparison uses the recorded
 amount without currency conversion. Movies can have no budget.
 
-SQL Server rejects lowering either review limit below existing active counts for the
-affected movies. It also rejects raising the minimum budget above existing amounts.
-Triggers check these two rules on direct writes as well. Keep the single
-settings row and use UPDATE to change it.
+A direct change to a review limit takes effect at the next refresh. SQL Server still rejects
+raising the minimum budget above existing amounts, including on direct SQL
+writes. Keep the single settings row and use UPDATE to change it.
 
 #### Checking which limits applied
 
@@ -453,6 +528,7 @@ To see the active limits followed by earlier versions, run
 
 ```sql
 SELECT ValidFromUtc, ValidToUtc, MaxReviewsPerMovie, MaxReviewsPerOlderMovie,
+       OlderMovieAgeThreshold, ReviewRefreshIntervalMinutes, AutomaticReviewRefreshEnabled,
        MaxActorsPerDocumentary, MinMovieBudget, MaxDocumentaryBudget
 FROM dbo.BusinessRuleSettings FOR SYSTEM_TIME ALL
 ORDER BY ValidFromUtc DESC;
@@ -470,20 +546,20 @@ For example, this query looks up the limits at the latest dated review.
 DECLARE @atUtc datetime2 = (
     SELECT MAX(CreatedAtUtc) FROM dbo.Review WHERE CreatedAtUtc IS NOT NULL
 );
-SELECT MaxReviewsPerMovie, MaxReviewsPerOlderMovie
+SELECT MaxReviewsPerMovie, MaxReviewsPerOlderMovie, OlderMovieAgeThreshold
 FROM dbo.BusinessRuleSettings FOR SYSTEM_TIME AS OF @atUtc
 WHERE Id = 1;
 ```
 
 The query returns no row until a dated review falls inside the tracked period.
-History only records settings. A movie can also move to the lower review
+History only records settings. A movie can also move to the older movie review
 limit because it aged or someone corrected its release year.
 
 Application writes and development seeding use [UnitOfWork.SaveChangesAsync](../MovieAPI.Data/Repositories/UnitOfWork.cs).
 It calls `BeforeSaveAsync` inside the transaction. The [validator](../MovieAPI.Data/Repositories/BusinessRuleValidator.cs)
 groups entries by entity type in one switch. It checks pending changes together
-and locks each destination movie before saving incoming reviews. SQL Server
-applies the same archive triggers to direct SQL writes and EF saves.
+and locks affected movies before review inserts and deletes. The unit of work
+then runs `AfterSaveAsync` before commit.
 The [field checks](../MovieAPI.Data/Repositories/BusinessRuleValidator.Fields.cs)
 validate inserted and modified fields even when a caller skips the HTTP DTOs.
 New movies allow years 1 through 3000. Updates allow years 1 through 9999.

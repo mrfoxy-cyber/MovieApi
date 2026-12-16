@@ -112,6 +112,11 @@ namespace MovieAPI.Data.Migrations
                     b.Property<int>("Id")
                         .HasColumnType("int");
 
+                    b.Property<bool>("AutomaticReviewRefreshEnabled")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(true);
+
                     b.Property<DateTimeOffset?>("CreatedAtUtc")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("datetimeoffset")
@@ -134,6 +139,16 @@ namespace MovieAPI.Data.Migrations
                     b.Property<decimal>("MinMovieBudget")
                         .HasColumnType("decimal(18,4)");
 
+                    b.Property<int>("OlderMovieAgeThreshold")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(20);
+
+                    b.Property<int>("ReviewRefreshIntervalMinutes")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(10);
+
                     b.Property<DateTime>("ValidFromUtc")
                         .ValueGeneratedOnAddOrUpdate()
                         .HasColumnType("datetime2")
@@ -151,6 +166,8 @@ namespace MovieAPI.Data.Migrations
                             t.HasCheckConstraint("CK_BusinessRuleSettings_Budgets", "[MinMovieBudget] >= 0 AND [MaxDocumentaryBudget] >= [MinMovieBudget]");
 
                             t.HasCheckConstraint("CK_BusinessRuleSettings_Counts", "[MaxReviewsPerMovie] > 0 AND [MaxReviewsPerOlderMovie] > 0 AND [MaxActorsPerDocumentary] > 0");
+
+                            t.HasCheckConstraint("CK_BusinessRuleSettings_ReviewRefresh", "[OlderMovieAgeThreshold] >= 0 AND [ReviewRefreshIntervalMinutes] > 0");
 
                             t.HasCheckConstraint("CK_BusinessRuleSettings_SingleRow", "[Id] = 1");
                         });
@@ -324,8 +341,6 @@ namespace MovieAPI.Data.Migrations
                         {
                             t.HasCheckConstraint("CK_MovieMetadata_Title_Trimmed", "DATALENGTH([Title]) = DATALENGTH(TRIM(NCHAR(9)+NCHAR(10)+NCHAR(11)+NCHAR(12)+NCHAR(13)+NCHAR(32)+NCHAR(133)+NCHAR(160)+NCHAR(5760)+NCHAR(8192)+NCHAR(8193)+NCHAR(8194)+NCHAR(8195)+NCHAR(8196)+NCHAR(8197)+NCHAR(8198)+NCHAR(8199)+NCHAR(8200)+NCHAR(8201)+NCHAR(8202)+NCHAR(8232)+NCHAR(8233)+NCHAR(8239)+NCHAR(8287)+NCHAR(12288) FROM [Title]))");
                         });
-
-                    b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
                 });
 
             modelBuilder.Entity("MovieAPI.Core.Models.Person", b =>
@@ -395,8 +410,6 @@ namespace MovieAPI.Data.Migrations
                     b.HasIndex("MovieId", "ArchivedAtUtc", "CreatedAtUtc", "Id");
 
                     b.ToTable("Review");
-
-                    b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
                 });
 
             modelBuilder.Entity("MovieAPI.Data.MovieDetailsViewRow", b =>

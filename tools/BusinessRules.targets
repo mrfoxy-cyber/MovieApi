@@ -16,7 +16,7 @@
   <Target Name="BuildBusinessRuleDocs" AfterTargets="Build" Condition="'$(DesignTimeBuild)' != 'true'">
     <ItemGroup>
       <RuleSource Include="../MovieAPI*/**/*.cs;../**/*.sql"
-                  Exclude="../**/bin/**;../**/obj/**;../MovieAPI.Tests/**;../tmp/**" />
+                  Exclude="../**/bin/**;../**/obj/**;../MovieAPI.Tests/**;../MovieAPI.Data/Migrations/**;../tmp/**" />
     </ItemGroup>
     <GenerateBusinessRules Definitions="$(TargetDir)MovieAPI.Core.xml"
                            TestSources="@(RuleTestSource)"

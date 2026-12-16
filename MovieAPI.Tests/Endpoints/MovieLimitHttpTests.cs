@@ -76,6 +76,23 @@ public class MovieLimitHttpTests : DatabaseFixture
         using var hidden = await client.GetAsync($"/api/v2/reviews/{ids[3]}");
         Assert.Equal(HttpStatusCode.NotFound, hidden.StatusCode);
         Assert.Equal(9, await Db.Review.CountAsync());
+
+        using var deleted = await client.DeleteAsync($"/api/v2/reviews/{added.Id}");
+        Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);
+        var afterDelete = await client.GetFromJsonAsync<MovieDetailDTO>(url + "/details");
+        Assert.Equal(ids.Skip(3), afterDelete!.Reviews.Select(r => r.Id));
+        Assert.Equal(8, await Db.Review.CountAsync());
+
+        // Moving back across the age boundary restores the remaining archived reviews.
+        using var correction = new StringContent($$"""
+            [{"op":"replace","path":"/movie/year","value":{{year + 1}}}]
+            """, Encoding.UTF8, "application/json-patch+json");
+        using var restored = await client.PatchAsync(url, correction);
+        Assert.Equal(HttpStatusCode.OK, restored.StatusCode);
+        var result = await restored.Content.ReadFromJsonAsync<MovieDetailDTO>();
+        Assert.Contains("Restored 3", result!.ReviewLimitNotice);
+        Assert.Equal(ids, result.Reviews.Select(r => r.Id));
+        Assert.False(await Db.Review.AnyAsync(r => r.ArchivedAtUtc != null));
     }
 
     [Fact]

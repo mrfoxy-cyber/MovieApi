@@ -21,6 +21,10 @@ public class MovieContext(DbContextOptions<MovieContext> options) : DbContext(op
         {
             settings.Property(s => s.Id).ValueGeneratedNever();
             settings.Property(s => s.MaxReviewsPerOlderMovie).HasDefaultValue(5);
+            settings.Property(s => s.OlderMovieAgeThreshold).HasDefaultValue(20);
+            settings.Property(s => s.ReviewRefreshIntervalMinutes)
+                .HasDefaultValue(BusinessRuleSettings.DefaultReviewRefreshIntervalMinutes);
+            settings.Property(s => s.AutomaticReviewRefreshEnabled).HasDefaultValue(true);
             settings.Property(s => s.MinMovieBudget).HasColumnType("decimal(18,4)");
             settings.Property(s => s.MaxDocumentaryBudget).HasColumnType("decimal(18,4)");
             settings.ToTable("BusinessRuleSettings", table =>
@@ -34,6 +38,8 @@ public class MovieContext(DbContextOptions<MovieContext> options) : DbContext(op
                 });
                 table.UseSqlOutputClause(false);
                 table.HasCheckConstraint("CK_BusinessRuleSettings_SingleRow", "[Id] = 1");
+                table.HasCheckConstraint("CK_BusinessRuleSettings_ReviewRefresh",
+                    "[OlderMovieAgeThreshold] >= 0 AND [ReviewRefreshIntervalMinutes] > 0");
                 table.HasCheckConstraint("CK_BusinessRuleSettings_Counts",
                     "[MaxReviewsPerMovie] > 0 AND [MaxReviewsPerOlderMovie] > 0 AND [MaxActorsPerDocumentary] > 0");
                 table.HasCheckConstraint("CK_BusinessRuleSettings_Budgets",
@@ -121,8 +127,6 @@ public class MovieContext(DbContextOptions<MovieContext> options) : DbContext(op
 
         // SQL Server disallows a bare OUTPUT clause on tables with enabled triggers.
         modelBuilder.Entity<Budget>().ToTable(table => table.UseSqlOutputClause(false));
-        modelBuilder.Entity<Review>().ToTable(table => table.UseSqlOutputClause(false));
-        modelBuilder.Entity<MovieMetadata>().ToTable(table => table.UseSqlOutputClause(false));
         modelBuilder.Entity<Review>()
             .HasOne(review => review.Reviewer)
             .WithMany()

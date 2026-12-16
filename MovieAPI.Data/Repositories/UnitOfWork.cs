@@ -13,6 +13,7 @@ namespace MovieAPI.Data.Repositories
     {
         private readonly MovieContext _context;
         private readonly BusinessRuleValidator _validator;
+        private readonly ReviewRefresh _reviewRefresh;
 
         public IMovieRepository Movies { get; }
         public IActorRepository Actors { get; }
@@ -21,10 +22,11 @@ namespace MovieAPI.Data.Repositories
         public IPersonRepository Persons { get; }
         public IReportRepository Reports { get; }
 
-        public UnitOfWork(MovieContext context)
+        public UnitOfWork(MovieContext context, TimeProvider? clock = null)
         {
             _context = context;
             _validator = new BusinessRuleValidator(context);
+            _reviewRefresh = new ReviewRefresh(context, clock ?? TimeProvider.System);
 
             Movies = new MovieRepository(context);
             Actors = new ActorRepository(context);
@@ -45,17 +47,47 @@ namespace MovieAPI.Data.Repositories
 
         private async Task<int> SavePendingChangesAsync()
         {
-            await BeforeSaveAsync();
-            return await _context.SaveChangesAsync();
+            var plan = await BeforeSaveAsync();
+            var saved = await _context.SaveChangesAsync();
+            await AfterSaveAsync(plan);
+            return saved;
         }
 
-        private Task BeforeSaveAsync()
+        private Task<SavePlan> BeforeSaveAsync()
         {
             var entries = _context.ChangeTracker.Entries()
                 .Where(e => e.State is EntityState.Added or EntityState.Modified or EntityState.Deleted)
                 .ToArray();
             return _validator.ValidateAsync(entries);
         }
+
+        // BR-003 start
+        // Generated IDs and final years are available here. The transaction is still open.
+        private async Task AfterSaveAsync(SavePlan plan)
+        {
+            if (!plan.Reviews.RequiresRefresh) return;
+
+            var settings = plan.StoredSettings ?? await GetBusinessRuleSettingsAsync();
+            await _reviewRefresh.ApplyAsync(plan.Reviews, settings);
+        }
+
+        public Task RefreshActiveReviewsAsync(CancellationToken cancellationToken = default) =>
+            RefreshAllReviewsAsync(scheduled: false, cancellationToken);
+
+        public Task<TimeSpan> RunScheduledReviewRefreshAsync(CancellationToken cancellationToken = default) =>
+            RefreshAllReviewsAsync(scheduled: true, cancellationToken);
+
+        private Task<TimeSpan> RefreshAllReviewsAsync(bool scheduled, CancellationToken cancellationToken) =>
+            ExecuteInTransactionAsync(async () =>
+            {
+                // One settings row drives the schedule and every movie limit in this transaction.
+                var settings = await _validator.GetSettingsAsync(cancellationToken);
+                if (!scheduled || settings.AutomaticReviewRefreshEnabled)
+                    await _reviewRefresh.ApplyAsync(new ReviewRefreshPlan { AllMovies = true }, settings, cancellationToken);
+
+                return TimeSpan.FromMinutes(settings.ReviewRefreshIntervalMinutes);
+            });
+        // BR-003 finish
 
         public Task<T> ExecuteInTransactionAsync<T>(Func<Task<T>> action) =>
             RunInTransactionAsync(action, maxDeadlockRetries: 2);
@@ -89,14 +121,10 @@ namespace MovieAPI.Data.Repositories
                     _context.ChangeTracker.Clear();
                     throw new BusinessRuleConflictException(ErrorMessages.MovieTitleInUse, ex, nameof(MovieMetadata.Title));
                 }
-                catch (Exception ex) when (ex.GetBaseException() is SqlException { Number: 51003 or 51008 } sql)
+                catch (Exception ex) when (ex.GetBaseException() is SqlException { Number: 51008 })
                 {
                     _context.ChangeTracker.Clear();
-                    throw new BusinessRuleConflictException(sql.Number switch
-                    {
-                        51003 => "The movie has reached its review limit.",
-                        _ => "The budget would fall below the minimum."
-                    }, ex);
+                    throw new BusinessRuleConflictException("The budget would fall below the minimum.", ex);
                 }
                 catch
                 {

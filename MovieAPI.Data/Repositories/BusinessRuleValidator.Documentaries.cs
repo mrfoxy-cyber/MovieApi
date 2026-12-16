@@ -13,7 +13,7 @@ internal sealed partial class BusinessRuleValidator
 
     private async Task ValidateDocumentariesAsync(PendingChanges changes, BusinessRuleSettings settings)
     {
-        var settingsChanged = changes.Settings is not null;
+        var settingsChanged = changes.DocumentaryLimitsChanged;
         var metadata = changes.Movies;
         var details = changes.Details;
         var credits = changes.Credits;

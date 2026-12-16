@@ -5,6 +5,7 @@ using MovieAPI.Core.DTOs;
 using MovieAPI.Core.Errors;
 using MovieAPI.Core.Models;
 using MovieAPI.Core.ServiceResults;
+using MovieAPI.Data;
 using MovieAPI.Data.Repositories;
 using MovieAPI.Services;
 using MovieAPI.Tests.Fixtures;
@@ -17,6 +18,46 @@ namespace MovieAPI.Tests.BusinessRules;
 [Trait("Category", "Integration")]
 public class ConfiguredLimitIntegrationTests : DatabaseFixture
 {
+    [Fact]
+    [Trait("TestType", "Unit of work")]
+    [Trait("BusinessRule", "BR-003")]
+    [Trait("TestCase", "BR-003-T21")]
+    public async Task CombinedSettingsChangeUsesOneLimitPerMovie()
+    {
+        await Db.Database.ExecuteSqlRawAsync("""
+            UPDATE dbo.BusinessRuleSettings
+            SET MaxReviewsPerMovie = 11, MaxReviewsPerOlderMovie = 6, OlderMovieAgeThreshold = 50;
+            """);
+        var older = await CreateMovieAsync(reviewCount: 10);
+        var recent = await CreateMovieAsync(reviewCount: 10);
+        older.Year = DateTime.UtcNow.Year - 21;
+        recent.Year = DateTime.UtcNow.Year - 20;
+        await Db.SaveChangesAsync();
+
+        // Record every write, including intermediate ones, in this disposable database.
+        await Db.Database.ExecuteSqlRawAsync("CREATE TABLE dbo.ReviewWrites (ReviewId int NOT NULL);");
+        await Db.Database.ExecuteSqlRawAsync("""
+            CREATE TRIGGER dbo.RecordReviewWrites ON dbo.Review AFTER UPDATE AS
+            BEGIN
+                SET NOCOUNT ON;
+                INSERT dbo.ReviewWrites SELECT Id FROM inserted;
+            END;
+            """);
+
+        var settings = Db.Entry(await Db.Set<BusinessRuleSettings>().SingleAsync());
+        settings.Property(s => s.MaxReviewsPerMovie).CurrentValue = 10;
+        settings.Property(s => s.MaxReviewsPerOlderMovie).CurrentValue = 5;
+        settings.Property(s => s.OlderMovieAgeThreshold).CurrentValue = 20;
+        settings.Property(s => s.MinMovieBudget).CurrentValue = 1;
+        await new UnitOfWork(Db).SaveChangesAsync();
+
+        var written = await Db.Database.SqlQueryRaw<int>("SELECT ReviewId AS [Value] FROM dbo.ReviewWrites")
+            .OrderBy(id => id).ToListAsync();
+        Assert.Equal(older.Reviews.Select(r => r.Id).Order().Take(5), written);
+        Assert.Equal(5, await Db.CountReviewsAsync(older.Id));
+        Assert.Equal(10, await Db.CountReviewsAsync(recent.Id));
+    }
+
     [Fact]
     [Trait("TestType", "Concurrency")]
     [Trait("BusinessRule", "BR-003")]
@@ -44,7 +85,8 @@ public class ConfiguredLimitIntegrationTests : DatabaseFixture
         Assert.Equal(movie.Reviews.Min(r => r.Id),
             await Db.Review.Where(r => r.ArchivedAtUtc != null).Select(r => r.Id).SingleAsync());
 
-        await Db.Database.ExecuteSqlRawAsync("UPDATE dbo.BusinessRuleSettings SET MaxReviewsPerMovie = 4");
+        await SetGeneralLimitAsync(Db, 4);
+        Assert.Equal(4, await Db.CountReviewsAsync(movie.Id));
         var added = await reviews.CreateReviewAsync(movie.Id, new ReviewCreateDTO { ReviewerId = b.ReviewerId, Rating = 4 });
         Assert.True(added.IsSuccess, added.Message);
         Assert.Equal(4, await Db.CountReviewsAsync(movie.Id));
@@ -55,7 +97,7 @@ public class ConfiguredLimitIntegrationTests : DatabaseFixture
     [Trait("TestType", "Concurrency")]
     [Trait("BusinessRule", "BR-003")]
     [Trait("TestCase", "BR-003-T08")]
-    public async Task UncommittedReviewPreventsAnIncompatibleSettingsChange()
+    public async Task LimitChangeWaitsForUncommittedReviewThenArchivesOldest()
     {
         var movie = await CreateMovieAsync(reviewCount: 2);
         var review = await PrepareReviewAsync("r03");
@@ -63,13 +105,18 @@ public class ConfiguredLimitIntegrationTests : DatabaseFixture
         await other.Database.OpenConnectionAsync();
         await using var transaction = await Db.Database.BeginTransactionAsync();
         await Db.InsertReviewAsync(movie.Id, review);
-        const string lower = "UPDATE dbo.BusinessRuleSettings SET MaxReviewsPerMovie = 2";
+        // The unit of work refreshes the changed limit in the same transaction.
         await other.Database.ExecuteSqlRawAsync("SET LOCK_TIMEOUT 500");
-        await RejectAsync(1222, () => other.Database.ExecuteSqlRawAsync(lower));
-        await transaction.CommitAsync();
-        await RejectAsync(51003, () => other.Database.ExecuteSqlRawAsync(lower));
+        // EF wraps the SQL lock timeout raised while reading reviews after the settings write.
+        var blocked = await Record.ExceptionAsync(() => SetGeneralLimitAsync(other, 2));
+        Assert.Equal(1222, Assert.IsType<SqlException>(blocked?.GetBaseException()).Number);
         Assert.Equal(10, (await new UnitOfWork(other).GetBusinessRuleSettingsAsync()).MaxReviewsPerMovie);
-        Assert.Equal(3, await Db.CountReviewsAsync(movie.Id));
+        await transaction.CommitAsync();
+        await SetGeneralLimitAsync(other, 2);
+        Assert.Equal(2, (await new UnitOfWork(other).GetBusinessRuleSettingsAsync()).MaxReviewsPerMovie);
+        Assert.Equal(2, await Db.CountReviewsAsync(movie.Id));
+        Assert.Equal(movie.Reviews.Min(r => r.Id),
+            await Db.Review.Where(r => r.ArchivedAtUtc != null).Select(r => r.Id).SingleAsync());
     }
 
     [Fact]
@@ -219,6 +266,31 @@ public class ConfiguredLimitIntegrationTests : DatabaseFixture
     }
 
     [Fact]
+    public async Task SingleUpgradeFromArchiveOldestReviewsPreservesReviewsAndRemovesReviewTriggers()
+    {
+        const string baseline = "20261216111403_ArchiveOldestReviews";
+        const string upgrade = "20261216131431_MoveReviewPolicyToUnitOfWork";
+        var movie = await CreateMovieAsync(reviewCount: 6);
+        await Db.Database.MigrateAsync(baseline);
+        Assert.Equal(upgrade, (await Db.Database.GetPendingMigrationsAsync()).First());
+        await Db.Database.ExecuteSqlInterpolatedAsync(
+            $"UPDATE dbo.MovieMetadata SET [Year] = {DateTime.UtcNow.Year - 21} WHERE Id = {movie.Id}");
+        Assert.Equal(5, await Db.CountReviewsAsync(movie.Id));
+        var archived = await Db.Review.AsNoTracking().SingleAsync(r => r.ArchivedAtUtc != null);
+
+        await Db.Database.MigrateAsync(upgrade);
+        var triggers = await Db.Database.SqlQueryRaw<string>(
+            "SELECT name AS [Value] FROM sys.triggers WHERE is_ms_shipped = 0").ToArrayAsync();
+        Assert.Equal(new[] { "TR_Budget_BusinessLimits", "TR_BusinessRuleSettings" }, triggers.Order());
+        Assert.Equal(6, await Db.Review.CountAsync());
+        Assert.Equal(archived.ArchivedAtUtc,
+            (await Db.Review.AsNoTracking().SingleAsync(r => r.Id == archived.Id)).ArchivedAtUtc);
+        var settings = await new UnitOfWork(Db).GetBusinessRuleSettingsAsync();
+        Assert.Equal((20, 10, true), (settings.OlderMovieAgeThreshold, settings.ReviewRefreshIntervalMinutes,
+            settings.AutomaticReviewRefreshEnabled));
+    }
+
+    [Fact]
     public async Task MigrationCanRollBackAndReapplyWithoutLosingReviews()
     {
         var movie = await CreateMovieAsync(reviewCount: 10);
@@ -265,6 +337,27 @@ public class ConfiguredLimitIntegrationTests : DatabaseFixture
     }
 
     [Fact]
+    [Trait("TestType", "Concurrency")]
+    [Trait("BusinessRule", "BR-008")]
+    [Trait("TestCase", "BR-008-T06")]
+    public async Task ReviewLimitChangeDoesNotReadTheLockedBudgetTable()
+    {
+        var movie = await CreateMovieAsync(movieKey: "m01", reviewCount: 2);
+        await using var other = CreateContext();
+        await other.Database.OpenConnectionAsync();
+        await other.Database.ExecuteSqlRawAsync("SET LOCK_TIMEOUT 1000");
+
+        await using var transaction = await Db.Database.BeginTransactionAsync();
+        await Db.Database.ExecuteSqlRawAsync("SELECT Id FROM dbo.Budget WITH (TABLOCKX, HOLDLOCK)");
+        await SetGeneralLimitAsync(other, 1);
+        Assert.Equal(1, await other.CountReviewsAsync(movie.Id));
+        await transaction.RollbackAsync();
+    }
+
+    [Fact]
+    [Trait("TestType", "Direct SQL")]
+    [Trait("BusinessRule", "BR-008")]
+    [Trait("TestCase", "BR-008-T07")]
     public async Task InvalidOrIncompatibleSettingsRollBackTheEntireChange()
     {
         await CreateMovieAsync(movieKey: "m02", reviewCount: 2);
@@ -273,12 +366,42 @@ public class ConfiguredLimitIntegrationTests : DatabaseFixture
         await RejectAsync(547, () => Db.Database.ExecuteSqlRawAsync("UPDATE dbo.BusinessRuleSettings SET MaxReviewsPerMovie = 0"));
         await RejectAsync(547, () => Db.Database.ExecuteSqlRawAsync("UPDATE dbo.BusinessRuleSettings SET MinMovieBudget = -1"));
         await RejectAsync(547, () => Db.Database.ExecuteSqlRawAsync("UPDATE dbo.BusinessRuleSettings SET MinMovieBudget = 1000001"));
-        await RejectAsync(51003, () => Db.Database.ExecuteSqlRawAsync("UPDATE dbo.BusinessRuleSettings SET MaxReviewsPerMovie = 1"));
-        await RejectAsync(51008, () => Db.Database.ExecuteSqlRawAsync("UPDATE dbo.BusinessRuleSettings SET MinMovieBudget = 450001, MaxReviewsPerMovie = 5"));
+        // If a review changes before budget validation, this statement will fail with 51009 instead.
+        await Db.Database.ExecuteSqlRawAsync("""
+            CREATE TRIGGER dbo.FailUnexpectedRefresh ON dbo.Review AFTER UPDATE AS
+            BEGIN
+                THROW 51009, 'Review refresh ran before budget validation.', 1;
+            END;
+            """);
+        await RejectAsync(51008, () => Db.Database.ExecuteSqlRawAsync("UPDATE dbo.BusinessRuleSettings SET MinMovieBudget = 450001, MaxReviewsPerMovie = 1"));
+        Assert.False(await Db.Review.AnyAsync(r => r.ArchivedAtUtc != null));
         var saved = await new UnitOfWork(Db).GetBusinessRuleSettingsAsync();
         Assert.Equal((10, 10, 1000000m, 0m), (saved.MaxReviewsPerMovie, saved.MaxActorsPerDocumentary,
             saved.MaxDocumentaryBudget, saved.MinMovieBudget));
         Assert.Single(await Db.Set<BusinessRuleSettings>().TemporalAll().ToListAsync());
+    }
+
+    [Fact]
+    [Trait("TestType", "Direct SQL")]
+    [Trait("BusinessRule", "BR-008")]
+    [Trait("TestCase", "BR-008-T08")]
+    public async Task OneLowAmountRejectsTheEntireBudgetBatch()
+    {
+        var first = await CreateMovieAsync(movieKey: "m01");
+        await CreateMovieAsync(movieKey: "m02");
+        var id = first.Details!.BudgetId;
+        var before = await Db.Set<Budget>().OrderBy(b => b.Id).Select(b => b.Amount).ToListAsync();
+        await Db.Database.ExecuteSqlRawAsync("UPDATE dbo.BusinessRuleSettings SET MinMovieBudget = 100");
+        await RejectAsync(51008, () => Db.Database.ExecuteSqlInterpolatedAsync(
+            $"UPDATE dbo.Budget SET Amount = CASE WHEN Id = {id} THEN 99.9999 ELSE 100 END"));
+        Assert.Equal(before, await Db.Set<Budget>().OrderBy(b => b.Id).Select(b => b.Amount).ToListAsync());
+    }
+
+    private static async Task SetGeneralLimitAsync(MovieContext context, int limit)
+    {
+        var settings = await context.Set<BusinessRuleSettings>().SingleAsync();
+        context.Entry(settings).Property(s => s.MaxReviewsPerMovie).CurrentValue = limit;
+        await new UnitOfWork(context).SaveChangesAsync();
     }
 
     private static async Task RejectAsync(int number, Func<Task> write)

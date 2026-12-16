@@ -120,19 +120,24 @@ internal sealed class MovieService(IUnitOfwork unitOfWork) : IMovieService
         var error = await PrepareMovieAsync(proposed, current, detailsRequested);
         if (error is not null) return error;
         await unitOfWork.Movies.StageUpdateAsync(proposed, updateDetails: detailsRequested);
-        await SetReviewLimitNoticeAsync(proposed);
-        if (proposed.Year != current.Year && proposed.ReviewLimitNotice is not null)
+        if (proposed.Year != current.Year && current.Reviews.Count > 0)
         {
-            // Return the reviews kept by the database trigger, in the same transaction.
+            // A year change can archive or restore reviews. Read the resulting active list.
             return ServiceResult<MovieDTO>.SuccessAfterSave(async _ =>
             {
                 var saved = await unitOfWork.Movies.GetDetailsAsync(proposed.Id)
                     ?? throw new InvalidOperationException(ErrorMessages.MovieDisappearedDuringTransaction);
-                saved.ReviewLimitNotice = ErrorMessages.ReviewsArchived(
-                    proposed.Reviews.Count - saved.Reviews.Count, saved.Reviews.Count);
+                var change = saved.Reviews.Count - current.Reviews.Count;
+                saved.ReviewLimitNotice = change switch
+                {
+                    < 0 => ErrorMessages.ReviewsArchived(-change, saved.Reviews.Count),
+                    > 0 => ErrorMessages.ReviewsRestored(change, saved.Reviews.Count),
+                    _ => null
+                };
                 return saved;
             });
         }
+        await SetReviewLimitNoticeAsync(proposed);
         return ServiceResult<MovieDTO>.Success(proposed);
     }
 

@@ -13,6 +13,10 @@ namespace MovieAPI.Core.DomainContracts
         IPersonRepository Persons { get; }
         IReportRepository Reports { get; }
         Task<BusinessRuleSettings> GetBusinessRuleSettingsAsync();
+        /// <summary>Reapply the current limits to all movies, including changes made outside the API.</summary>
+        Task RefreshActiveReviewsAsync(CancellationToken cancellationToken = default);
+        /// <summary>Refresh if enabled and return the interval until the next scheduled run.</summary>
+        Task<TimeSpan> RunScheduledReviewRefreshAsync(CancellationToken cancellationToken = default);
         bool HasPendingChanges();
         /// <summary>Validate the pending changes and save them in the same transaction.</summary>
         Task<int> SaveChangesAsync();

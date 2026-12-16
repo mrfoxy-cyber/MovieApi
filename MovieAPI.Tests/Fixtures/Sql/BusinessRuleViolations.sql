@@ -15,11 +15,18 @@ GROUP BY MovieId, ActorId
 HAVING COUNT_BIG(*) > 1
 
 UNION ALL
-SELECT CONCAT('BR-003 movie ', MovieId, ' has ', COUNT_BIG(*), ' reviews')
-FROM dbo.Review
-WHERE ArchivedAtUtc IS NULL
-GROUP BY MovieId
-HAVING COUNT_BIG(*) > (SELECT MaxReviewsPerMovie FROM dbo.BusinessRuleSettings)
+SELECT CONCAT('BR-003 movie ', MovieId, ' has incorrect visibility for review ', Id)
+FROM (
+    SELECT r.MovieId, r.Id, r.ArchivedAtUtc,
+        ROW_NUMBER() OVER (PARTITION BY r.MovieId ORDER BY r.CreatedAtUtc DESC, r.Id DESC) AS Position,
+        CASE WHEN m.[Year] < YEAR(SYSUTCDATETIME()) - s.OlderMovieAgeThreshold
+             THEN s.MaxReviewsPerOlderMovie ELSE s.MaxReviewsPerMovie END AS ActiveLimit
+    FROM dbo.Review r
+    JOIN dbo.MovieMetadata m ON m.Id = r.MovieId
+    CROSS JOIN dbo.BusinessRuleSettings s
+) ranked
+WHERE (Position <= ActiveLimit AND ArchivedAtUtc IS NOT NULL)
+   OR (Position > ActiveLimit AND ArchivedAtUtc IS NULL)
 
 UNION ALL
 SELECT CONCAT('BR-004 multiple details records for movie ', MovieId)

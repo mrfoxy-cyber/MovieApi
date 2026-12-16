@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using MovieAPI.BackgroundServices;
 
 using MovieAPI.Data;
 using MovieAPI.Data.Extensions;
@@ -23,6 +24,8 @@ namespace MovieAPI
             var connectionString = builder.Configuration.GetConnectionString("MovieContext") ?? throw new InvalidOperationException(ErrorMessages.MovieConnectionStringMissing);
 
             builder.Services.AddDbContext<MovieContext>(options => options.UseSqlServer(connectionString));
+            builder.Services.AddSingleton(TimeProvider.System);
+            builder.Services.AddHostedService<ReviewRefreshService>();
             builder.Services.AddScoped<IUnitOfwork, UnitOfWork>();
             builder.Services.AddScoped<IPersonService>(sp => sp.GetRequiredService<IServiceManager>().Persons);
             builder.Services.AddScoped<IActorService>(sp => sp.GetRequiredService<IServiceManager>().Actors);

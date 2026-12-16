@@ -62,40 +62,46 @@
     </requiredTests>
   </businessRule>
 
-  <businessRule id="BR-003" title="Active review limit" enforcedBy="unit of work, database" source="BusinessRuleValidator.LockReviewedMoviesAsync, dbo.TR_Review_ArchiveOldest, dbo.TR_MovieMetadata_ArchiveOldest, dbo.TR_Review_LimitPerMovie">
+  <businessRule id="BR-003" title="Active review limit" enforcedBy="unit of work, database, background service" source="UnitOfWork.AfterSaveAsync, ReviewRefresh.ApplyAsync, BusinessRuleSettings.GetReviewLimit, dbo.RefreshActiveReviews, ReviewRefreshService">
     <summary>Keep the newest 10 reviews active by default, or 5 when the movie is older than 20 years. Archived ratings still count.</summary>
     <original reference="Exercise 5, p. 8, part 6, items 1 and 4">En film får max ha 10 recensioner. En film får max ha 5 recensioner om den är äldre än 20år.</original>
-    <interpretation>Use the UTC calendar year minus the release year. At exactly 20 the general limit applies. Above 20 use the lower configured limit. On review insertion or a release-year change, archive excess reviews by CreatedAtUtc and then Id, with unknown dates first. A movie aging into the lower limit can temporarily exceed it until the next insert or year change. No scheduled cleanup runs. Review lists show active rows. Reports include all retained ratings. Explicit deletion removes the rating.</interpretation>
-    <enforcementRationale>The unit of work locks the movie before inserting. SQL Server ranks active reviews per movie and stamps ArchivedAtUtc in the same transaction. Transfers and reactivations cannot displace active reviews.</enforcementRationale>
-    <enforcementScope>API instances and direct SQL writers share the same triggers and settings. Only active reviews count toward the limits.</enforcementScope>
+    <interpretation>Use the UTC calendar year minus the release year. At the configured age threshold (default 20) the general limit applies. Above it use the independent older movie limit, even if it is higher. Keep the newest eligible reviews active, ranked by CreatedAtUtc then Id, newest first, with undated reviews last. Reports include all retained ratings. Explicit deletion removes the rating.</interpretation>
+    <enforcementRationale>The unit of work collects affected movie IDs and locks existing movies. After EF saves, C# calculates a limit per movie using the final years and settings. The SQL procedure ranks reviews and applies archive changes before commit. Transfers and manual reactivations cannot displace active reviews. The hosted service uses the same unit of work at startup and every 10 minutes by default.</enforcementRationale>
+    <enforcementScope>Changes through the unit of work take effect in the same transaction. Direct SQL and direct DbContext saves bypass this policy until a refresh. Pausing the worker pauses automatic reconciliation of these writes and calendar changes.</enforcementScope>
     <strategy>Boundary value analysis and concurrency testing</strategy>
     <requiredTests type="Service integration">
       <test id="BR-003-T01">The eleventh review replaces the oldest active review. Reports count all eleven ratings until explicit deletion.</test>
-    </requiredTests>
-    <requiredTests type="EF write">
-      <test id="BR-003-T02">Creating a movie with eleven reviews keeps ten active and retains all eleven.</test>
+      <test id="BR-003-T20">Each scheduled run reads settings once in its transaction. The worker waits the returned interval even when disabled and picks up changes on the next wake-up.</test>
     </requiredTests>
     <requiredTests type="Unit of work">
+      <test id="BR-003-T02">Creating a movie with eleven reviews keeps ten active and retains all eleven.</test>
+      <test id="BR-003-T03">The eleventh review archives the oldest by time. Reactivation at capacity fails.</test>
+      <test id="BR-003-T05">Moving a review to a full movie fails. Both movies keep their original reviews.</test>
+      <test id="BR-003-T11">At 20 years a sixth review stays active. At 21 an insert archives one and a transfer to the full movie fails.</test>
+      <test id="BR-003-T18">A bulk delete restores the newest eligible reviews. Rolling back restores the previous active list.</test>
+      <test id="BR-003-T19">Changing the threshold through the unit of work refreshes visibility even with scheduling off. History records the schedule and SQL rejects invalid values.</test>
+      <test id="BR-003-T21">A combined settings update archives only the five oldest reviews of the older movie, once each.</test>
+      <test id="BR-003-T22">Raising the older limit above the general limit restores older reviews. A later direct settings edit waits for reconciliation.</test>
+      <test id="BR-003-T23">A procedure failure after EF saves rolls the new review back and leaves all ten existing reviews active.</test>
+      <test id="BR-003-T24">Validation and review refresh share one settings read per save. A later save sees updated limits, a partial edit uses the saved settings, and a reviewer name change needs no settings read.</test>
       <test id="BR-003-T09">Two pending reviews with one place left archive one. Rolling back restores the original active set.</test>
       <test id="BR-003-T12">A release-year correction and review insert in one save use the final age.</test>
       <test id="BR-003-T15">A new older movie with six reviews keeps five active.</test>
     </requiredTests>
     <requiredTests type="HTTP">
-      <test id="BR-003-T10">PUT and PATCH archive three of eight reviews after a year correction. A new review archives one more and returns 201.</test>
+      <test id="BR-003-T10">PUT and PATCH archive three of eight reviews. A new review archives one more. Deleting it restores one, and correcting the year back restores the remaining three.</test>
     </requiredTests>
     <requiredTests type="Direct SQL">
-      <test id="BR-003-T03">The eleventh review archives the oldest by time. Reactivation at capacity fails.</test>
-      <test id="BR-003-T04">Inserting two reviews at nine active keeps ten active and retains all eleven.</test>
-      <test id="BR-003-T05">Moving a review to a full movie fails. Both movies keep their original reviews.</test>
-      <test id="BR-003-T11">At 20 years a sixth review stays active. At 21 an insert archives one and a transfer to the full movie fails.</test>
-      <test id="BR-003-T14">Migration preserves undated reviews. The next insert archives excess reviews in ID order.</test>
+      <test id="BR-003-T04">After two direct inserts at nine active, reconciliation keeps ten active and retains all eleven.</test>
+      <test id="BR-003-T14">Migration preserves undated reviews and archives excess reviews in ID order.</test>
       <test id="BR-003-T16">One statement applies separate limits to two movies and breaks equal timestamps by review ID.</test>
+      <test id="BR-003-T17">SQL accepts explicit limits for one movie or a batch. A full unit of work refresh preserves unchanged archive times.</test>
     </requiredTests>
     <requiredTests type="Concurrency">
-      <test id="BR-003-T06">Two competing SQL inserts leave ten active and eleven retained after both commit.</test>
+      <test id="BR-003-T06">After two competing SQL inserts commit, reconciliation leaves ten active and eleven retained.</test>
       <test id="BR-003-T07">Two services submit reviews with one slot left. Both succeed and the oldest is archived.</test>
-      <test id="BR-003-T08">A settings update waits for an uncommitted review and cannot lower the limit below the committed active count.</test>
-      <test id="BR-003-T13">Two concurrent submissions for an older movie archive one review at the configured limit.</test>
+      <test id="BR-003-T08">A settings update waits for an uncommitted review. Lowering the limit after commit archives the oldest review.</test>
+      <test id="BR-003-T13">Two concurrent submissions for an older movie archive one review. Changing the older movie limit restores or archives the matching number.</test>
     </requiredTests>
   </businessRule>
 
@@ -197,7 +203,7 @@
     </requiredTests>
   </businessRule>
 
-  <businessRule id="BR-008" title="Minimum budget" enforcedBy="service, unit of work, model, database" source="MovieFieldRules.BudgetAmountError, BusinessRuleValidator.ValidateMinimumBudgets, Budget.Amount, CK_Budget_Amount_NonNegative, TR_Budget_BusinessLimits">
+  <businessRule id="BR-008" title="Minimum budget" enforcedBy="service, unit of work, model, database" source="MovieFieldRules.BudgetAmountError, BusinessRuleValidator.ValidateMinimumBudgets, Budget.Amount, CK_Budget_Amount_NonNegative, dbo.ValidateBudgetLimits, dbo.ValidateSettingsExistence">
     <summary>A budget must meet MinMovieBudget, which defaults to zero and cannot be negative.</summary>
     <original reference="Exercise 5, p. 8, part 6, item 3">Budget får inte vara negativt</original>
     <assumption>Budget.Amount represents allocated production funding. Expenses and additional funding would be tracked separately. Overspending could make the remaining balance negative while the original allocation stays unchanged.</assumption>
@@ -217,6 +223,11 @@
     </requiredTests>
     <requiredTests type="Direct SQL">
       <test id="BR-008-T04">SQL Server accepts zero, rejects −0.0001 with CK_Budget_Amount_NonNegative and leaves the stored amount at zero.</test>
+      <test id="BR-008-T07">An invalid minimum rejects a combined settings update before any review writes. Settings history stays unchanged.</test>
+      <test id="BR-008-T08">A single amount below the configured minimum rejects the entire budget update.</test>
+    </requiredTests>
+    <requiredTests type="Concurrency">
+      <test id="BR-008-T06">Changing only the review limit succeeds while another transaction holds an exclusive lock on the budget table.</test>
     </requiredTests>
   </businessRule>
 
