@@ -17,6 +17,70 @@ namespace MovieAPI.Tests.Endpoints;
 [Trait("TestType", "HTTP")]
 public class MovieLimitHttpTests : DatabaseFixture
 {
+    [Theory]
+    [Trait("BusinessRule", "BR-003")]
+    [Trait("TestCase", "BR-003-T10")]
+    [InlineData("PUT")]
+    [InlineData("PATCH")]
+    public async Task YearCorrectionKeepsReviewsAndWarnsUntilWithinLimit(string method)
+    {
+        var movie = await CreateMovieAsync(reviewCount: 6);
+        var ids = movie.Reviews.Select(r => r.Id).Order().ToArray();
+        var reviewer = await PrepareReviewAsync("r07");
+        var url = $"/api/v2/movies/{movie.Id}";
+        var year = DateTime.UtcNow.Year - 21;
+        await using var request = CreateContext();
+        await using var app = await V2ControllerTests.StartApp(new UnitOfWork(request));
+        using var client = app.GetTestClient();
+        string? notice;
+        if (method == "PUT")
+        {
+            using var response = await client.PutAsJsonAsync(url, new MovieUpdateDTO
+            {
+                Title = movie.Title, Duration = movie.Duration, GenreId = movie.GenreId, Year = year
+            });
+            Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+            notice = Assert.Single(response.Headers.GetValues("X-Review-Limit-Notice"));
+        }
+        else
+        {
+            using var body = new StringContent($$"""
+                [{"op":"replace","path":"/movie/year","value":{{year}}}]
+                """, Encoding.UTF8, "application/json-patch+json");
+            using var response = await client.PatchAsync(url, body);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            var json = await response.Content.ReadFromJsonAsync<JsonElement>();
+            notice = json.GetProperty("reviewLimitNotice").GetString();
+        }
+
+        Assert.Contains("6 reviews", notice);
+        Assert.Contains("limit of 5", notice);
+        Assert.Contains("Older reviews may be deleted in the future", notice);
+        var saved = await client.GetFromJsonAsync<MovieDetailDTO>(url + "/details");
+        Assert.Equal(year, saved!.Movie.Year);
+        Assert.Equal(ids, saved.Reviews.Select(r => r.Id).Order());
+        Assert.Equal(notice, saved.ReviewLimitNotice);
+
+        var review = new ReviewCreateDTO { ReviewerId = reviewer.ReviewerId, Rating = 4 };
+        using var denied = await client.PostAsJsonAsync(url + "/reviews", review);
+        Assert.Equal(HttpStatusCode.Conflict, denied.StatusCode);
+        var problem = await denied.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(notice, problem.GetProperty("detail").GetString());
+        Assert.Equal(ids, (await Db.GetReviewsAsync(movie.Id)).Select(r => r.Id).Order());
+
+        using var deleted = await client.DeleteAsync($"/api/v2/reviews/{ids[0]}");
+        Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);
+        var atLimit = await client.GetFromJsonAsync<JsonElement>(url);
+        Assert.False(atLimit.TryGetProperty("reviewLimitNotice", out _));
+        using var full = await client.PostAsJsonAsync(url + "/reviews", review);
+        Assert.Equal(HttpStatusCode.Conflict, full.StatusCode);
+        using var removed = await client.DeleteAsync($"/api/v2/reviews/{ids[1]}");
+        Assert.Equal(HttpStatusCode.NoContent, removed.StatusCode);
+        using var fifth = await client.PostAsJsonAsync(url + "/reviews", review);
+        Assert.Equal(HttpStatusCode.Created, fifth.StatusCode);
+        Assert.Equal(5, await Db.CountReviewsAsync(movie.Id));
+    }
+
     [Fact]
     [Trait("BusinessRule", "BR-010")]
     [Trait("TestCase", "BR-010-T02")]

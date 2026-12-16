@@ -57,6 +57,11 @@ namespace MovieAPI.Data.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
 
+                    b.Property<DateTimeOffset?>("CreatedAtUtc")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetimeoffset")
+                        .HasDefaultValueSql("TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00')");
+
                     b.Property<int>("PersonId")
                         .HasColumnType("int");
 
@@ -82,6 +87,11 @@ namespace MovieAPI.Data.Migrations
                     b.Property<decimal>("Amount")
                         .HasColumnType("decimal(18,4)");
 
+                    b.Property<DateTimeOffset?>("CreatedAtUtc")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetimeoffset")
+                        .HasDefaultValueSql("TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00')");
+
                     b.Property<int>("CurrencyId")
                         .HasColumnType("int");
 
@@ -102,6 +112,11 @@ namespace MovieAPI.Data.Migrations
                     b.Property<int>("Id")
                         .HasColumnType("int");
 
+                    b.Property<DateTimeOffset?>("CreatedAtUtc")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetimeoffset")
+                        .HasDefaultValueSql("TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00')");
+
                     b.Property<int>("MaxActorsPerDocumentary")
                         .HasColumnType("int");
 
@@ -111,8 +126,23 @@ namespace MovieAPI.Data.Migrations
                     b.Property<int>("MaxReviewsPerMovie")
                         .HasColumnType("int");
 
+                    b.Property<int>("MaxReviewsPerOlderMovie")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(5);
+
                     b.Property<decimal>("MinMovieBudget")
                         .HasColumnType("decimal(18,4)");
+
+                    b.Property<DateTime>("ValidFromUtc")
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("datetime2")
+                        .HasColumnName("ValidFromUtc");
+
+                    b.Property<DateTime>("ValidToUtc")
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("datetime2")
+                        .HasColumnName("ValidToUtc");
 
                     b.HasKey("Id");
 
@@ -120,12 +150,23 @@ namespace MovieAPI.Data.Migrations
                         {
                             t.HasCheckConstraint("CK_BusinessRuleSettings_Budgets", "[MinMovieBudget] >= 0 AND [MaxDocumentaryBudget] >= [MinMovieBudget]");
 
-                            t.HasCheckConstraint("CK_BusinessRuleSettings_Counts", "[MaxReviewsPerMovie] > 0 AND [MaxActorsPerDocumentary] > 0");
+                            t.HasCheckConstraint("CK_BusinessRuleSettings_Counts", "[MaxReviewsPerMovie] > 0 AND [MaxReviewsPerOlderMovie] > 0 AND [MaxActorsPerDocumentary] > 0");
 
                             t.HasCheckConstraint("CK_BusinessRuleSettings_SingleRow", "[Id] = 1");
                         });
 
-                    b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
+                    b
+                        .ToTable(tb => tb.IsTemporal(ttb =>
+                            {
+                                ttb.UseHistoryTable("BusinessRuleSettingsHistory");
+                                ttb
+                                    .HasPeriodStart("ValidFromUtc")
+                                    .HasColumnName("ValidFromUtc");
+                                ttb
+                                    .HasPeriodEnd("ValidToUtc")
+                                    .HasColumnName("ValidToUtc");
+                            }))
+                        .HasAnnotation("SqlServer:UseSqlOutputClause", false);
                 });
 
             modelBuilder.Entity("MovieAPI.Core.Models.Currencies", b =>
@@ -135,6 +176,11 @@ namespace MovieAPI.Data.Migrations
                         .HasColumnType("int");
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTimeOffset?>("CreatedAtUtc")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetimeoffset")
+                        .HasDefaultValueSql("TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00')");
 
                     b.Property<string>("Name")
                         .IsRequired()
@@ -154,6 +200,11 @@ namespace MovieAPI.Data.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
 
+                    b.Property<DateTimeOffset?>("CreatedAtUtc")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetimeoffset")
+                        .HasDefaultValueSql("TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00')");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(100)
@@ -171,6 +222,11 @@ namespace MovieAPI.Data.Migrations
                         .HasColumnType("int");
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTimeOffset?>("CreatedAtUtc")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetimeoffset")
+                        .HasDefaultValueSql("TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00')");
 
                     b.Property<string>("Name")
                         .IsRequired()
@@ -192,6 +248,11 @@ namespace MovieAPI.Data.Migrations
 
                     b.Property<int>("BudgetId")
                         .HasColumnType("int");
+
+                    b.Property<DateTimeOffset?>("CreatedAtUtc")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetimeoffset")
+                        .HasDefaultValueSql("TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00')");
 
                     b.Property<int>("LanguageId")
                         .HasColumnType("int");
@@ -232,6 +293,11 @@ namespace MovieAPI.Data.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("nvarchar(100)");
 
+                    b.Property<DateTimeOffset?>("CreatedAtUtc")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetimeoffset")
+                        .HasDefaultValueSql("TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00')");
+
                     b.Property<int>("Duration")
                         .HasColumnType("int");
 
@@ -271,6 +337,11 @@ namespace MovieAPI.Data.Migrations
                     b.Property<DateTime>("BirthDate")
                         .HasColumnType("datetime2");
 
+                    b.Property<DateTimeOffset?>("CreatedAtUtc")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetimeoffset")
+                        .HasDefaultValueSql("TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00')");
+
                     b.Property<string>("LastName")
                         .IsRequired()
                         .HasMaxLength(100)
@@ -297,6 +368,11 @@ namespace MovieAPI.Data.Migrations
                     b.Property<string>("Comment")
                         .HasMaxLength(2000)
                         .HasColumnType("nvarchar(2000)");
+
+                    b.Property<DateTimeOffset?>("CreatedAtUtc")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetimeoffset")
+                        .HasDefaultValueSql("TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00')");
 
                     b.Property<int>("MovieId")
                         .HasColumnType("int");
@@ -379,6 +455,11 @@ namespace MovieAPI.Data.Migrations
 
                     b.Property<int>("ActorId")
                         .HasColumnType("int");
+
+                    b.Property<DateTimeOffset?>("CreatedAtUtc")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetimeoffset")
+                        .HasDefaultValueSql("TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00')");
 
                     b.HasKey("MovieId", "ActorId");
 

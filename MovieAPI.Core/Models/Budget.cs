@@ -2,7 +2,7 @@ using MovieAPI.Core.Errors;
 
 namespace MovieAPI.Core.Models
 {
-    public class Budget
+    public class Budget : TimestampedEntity
     {
         private decimal _amount;
         public int Id { get; set; }

@@ -68,7 +68,10 @@ public static class ErrorMessages
         $"Genre ID {id} belongs to '{actualName}', but you sent '{requestedName}'.";
 
     public static string MovieReviewLimitReached(int limit) =>
-        $"This movie already has the maximum of {limit} reviews.";
+        $"This movie can have at most {limit} reviews.";
+
+    public static string ReviewLimitExceeded(long count, int limit) =>
+        $"This movie has {count} reviews, exceeding the limit of {limit}. Older reviews may be deleted in the future.";
 
     public static string GenreActorLimitReached(string? genre, int limit) =>
         $"A movie in the '{genre}' genre can have at most {limit} actors.";

@@ -20,6 +20,121 @@ public class ReviewLimitIntegrationTests : DatabaseFixture
     private const int ReviewLimitError = 51003;
 
     [Fact]
+    [Trait("TestType", "Direct SQL")]
+    [Trait("BusinessRule", "BR-003")]
+    [Trait("TestCase", "BR-003-T14")]
+    public async Task MigrationPreservesExcessReviewsAndBlocksFurtherInserts()
+    {
+        var movie = await CreateMovieAsync(reviewCount: 6);
+        movie.Year = DateTime.UtcNow.Year - 21;
+        await Db.SaveChangesAsync();
+        var seventh = await PrepareReviewAsync("r07");
+        var ids = movie.Reviews.Select(r => r.Id).Order().ToArray();
+
+        // Finish EF setup before rolling back to a schema without creation timestamps.
+        await Db.Database.MigrateAsync("20261215205255_LimitTextFieldLengths");
+        await Db.Database.MigrateAsync();
+        var work = new UnitOfWork(Db);
+        Assert.Equal(5, (await work.GetBusinessRuleSettingsAsync()).MaxReviewsPerOlderMovie);
+        var failed = await Assert.ThrowsAsync<SqlException>(() => Db.InsertReviewAsync(movie.Id, seventh));
+        Assert.Equal(ReviewLimitError, failed.Number);
+        Assert.Equal(ids, (await Db.GetReviewsAsync(movie.Id)).Select(r => r.Id).Order());
+    }
+
+    [Fact]
+    [Trait("TestType", "Unit of work")]
+    [Trait("BusinessRule", "BR-003")]
+    [Trait("TestCase", "BR-003-T15")]
+    public async Task NewOlderMovieCannotBringSixPendingReviews()
+    {
+        var movie = new MovieFixtures().CreateMovie(reviewCount: 6);
+        movie.Year = DateTime.UtcNow.Year - 21;
+        Db.Add(movie);
+        var failed = await Assert.ThrowsAsync<BusinessRuleConflictException>(new UnitOfWork(Db).SaveChangesAsync);
+        Assert.Null(failed.InnerException);
+        Assert.Equal(ErrorMessages.MovieReviewLimitReached(5), failed.Message);
+        Assert.False(await Db.MovieMetadata.AnyAsync());
+        Assert.False(await Db.Review.AnyAsync());
+    }
+
+    [Fact]
+    [Trait("TestType", "Direct SQL")]
+    [Trait("BusinessRule", "BR-003")]
+    [Trait("TestCase", "BR-003-T11")]
+    public async Task ExactlyTwentyAllowsSixButOlderMoviesRejectInsertsAndTransfers()
+    {
+        var twenty = await CreateMovieAsync(reviewCount: 5);
+        var older = await CreateMovieAsync(reviewCount: 5);
+        twenty.Year = DateTime.UtcNow.Year - 20;
+        older.Year = twenty.Year - 1;
+        await Db.SaveChangesAsync();
+        var sixth = await PrepareReviewAsync("r06");
+        await Db.InsertReviewAsync(twenty.Id, sixth);
+        var insert = await Assert.ThrowsAsync<SqlException>(() => Db.InsertReviewAsync(older.Id, sixth));
+        Assert.Equal(ReviewLimitError, insert.Number);
+        var id = twenty.Reviews.First().Id;
+        var move = await Assert.ThrowsAsync<SqlException>(() => Db.MoveReviewAsync(id, older.Id));
+        Assert.Equal(ReviewLimitError, move.Number);
+        Assert.Equal(6, await Db.CountReviewsAsync(twenty.Id));
+        Assert.Equal(5, await Db.CountReviewsAsync(older.Id));
+    }
+
+    [Fact]
+    [Trait("TestType", "Unit of work")]
+    [Trait("BusinessRule", "BR-003")]
+    [Trait("TestCase", "BR-003-T12")]
+    public async Task BeforeSaveChecksTheProposedYearAndAllPendingReviews()
+    {
+        var movie = await CreateMovieAsync(reviewCount: 5);
+        var sixth = await PrepareReviewAsync("r06");
+        await using var request = CreateContext();
+        var work = new UnitOfWork(request);
+        var tracked = await request.MovieMetadata.SingleAsync();
+        tracked.Year = DateTime.UtcNow.Year - 21;
+        var input = new ReviewCreateDTO { ReviewerId = sixth.ReviewerId, Rating = 4 };
+        await work.Reviews.StageInsertAsync(movie.Id, input);
+        var failed = await Assert.ThrowsAsync<BusinessRuleConflictException>(work.SaveChangesAsync);
+        Assert.Null(failed.InnerException);
+        Assert.Equal(ErrorMessages.MovieReviewLimitReached(5), failed.Message);
+        Assert.Equal(movie.Year, await Db.MovieMetadata.Select(m => m.Year).SingleAsync());
+        Assert.Equal(5, await Db.CountReviewsAsync(movie.Id));
+        tracked = await request.MovieMetadata.SingleAsync();
+        tracked.Year = DateTime.UtcNow.Year - 20;
+        await work.Reviews.StageInsertAsync(movie.Id, input);
+        await work.SaveChangesAsync();
+        Assert.Equal(6, await Db.CountReviewsAsync(movie.Id));
+    }
+
+    [Fact]
+    [Trait("TestType", "Concurrency")]
+    [Trait("BusinessRule", "BR-003")]
+    [Trait("TestCase", "BR-003-T13")]
+    public async Task OnlyOneServiceCanClaimTheLastConfiguredOlderMovieSlot()
+    {
+        var movie = await CreateMovieAsync(reviewCount: 3);
+        movie.Year = DateTime.UtcNow.Year - 21;
+        await Db.SaveChangesAsync();
+        await Db.Database.ExecuteSqlRawAsync("UPDATE dbo.BusinessRuleSettings SET MaxReviewsPerOlderMovie = 4");
+        var a = await PrepareReviewAsync("r04");
+        var b = await PrepareReviewAsync("r05");
+        await using var first = CreateContext();
+        await using var second = CreateContext();
+        var results = await Task.WhenAll(AddAsync(first, a), AddAsync(second, b));
+        Assert.Single(results, r => r.IsSuccess);
+        Assert.Equal(ErrorMessages.MovieReviewLimitReached(4), Assert.Single(results, r => !r.IsSuccess).Message);
+        Assert.Equal(4, await Db.CountReviewsAsync(movie.Id));
+        var insert = await Assert.ThrowsAsync<SqlException>(() => Db.InsertReviewAsync(movie.Id, b));
+        Assert.Equal(ReviewLimitError, insert.Number);
+        var lower = await Assert.ThrowsAsync<SqlException>(() => Db.Database.ExecuteSqlRawAsync(
+            "UPDATE dbo.BusinessRuleSettings SET MaxReviewsPerOlderMovie = 3"));
+        Assert.Equal(ReviewLimitError, lower.Number);
+
+        Task<ServiceResult<ReviewDTO>> AddAsync(MovieContext context, Review review) =>
+            ServiceManager.Create(new UnitOfWork(context)).Reviews.CreateReviewAsync(movie.Id,
+                new ReviewCreateDTO { ReviewerId = review.ReviewerId, Rating = 5 });
+    }
+
+    [Fact]
     [Trait("TestType", "Service integration")]
     [Trait("BusinessRule", "BR-003")]
     [Trait("TestCase", "BR-003-T01")]

@@ -85,7 +85,7 @@ internal sealed partial class BusinessRuleValidator(MovieContext context)
 
         if (!changes.AffectLimits) return;
         var limits = changes.Settings ?? await GetSettingsAsync();
-        await ValidateReviewsAsync(changes.Reviews, limits);
+        await ValidateReviewsAsync(changes, limits);
         ValidateMinimumBudgets(changes.Budgets, limits);
         await ValidateDocumentariesAsync(changes, limits);
     }
@@ -121,12 +121,12 @@ internal sealed partial class BusinessRuleValidator(MovieContext context)
         // BR-008 finish
     }
 
-    private async Task ValidateReviewsAsync(List<EntityEntry> reviews, BusinessRuleSettings settings)
+    private async Task ValidateReviewsAsync(PendingChanges changes, BusinessRuleSettings settings)
     {
         // BR-003 start
         // Account for both sides of transfers, as well as inserts and deletes in the same save.
         var deltas = new Dictionary<int, int>();
-        foreach (var entry in reviews)
+        foreach (var entry in changes.Reviews)
         {
             var movie = entry.Property(nameof(Review.MovieId));
             if (entry.State != EntityState.Added)
@@ -135,16 +135,28 @@ internal sealed partial class BusinessRuleValidator(MovieContext context)
                 AddDelta((int)movie.CurrentValue!, 1);
         }
 
-        foreach (var (movieId, added) in deltas.OrderBy(pair => pair.Key))
+        // A year correction can leave extra reviews. Only increasing the count is forbidden.
+        var destinations = deltas.Where(pair => pair.Value > 0).Select(pair => pair.Key).Order().ToArray();
+        if (destinations.Length == 0) return;
+        var currentYear = DateTime.UtcNow.Year;
+        var years = await context.MovieMetadata.Where(m => destinations.Contains(m.Id))
+            .ToDictionaryAsync(m => m.Id, m => m.Year);
+        // Include new movies with temporary keys and year corrections in this save.
+        foreach (var entry in changes.Movies.Where(e => Writes(e, nameof(MovieMetadata.Year))))
+            years[Id(entry)] = ((MovieMetadata)entry.Entity).Year;
+
+        foreach (var movieId in destinations)
         {
-            if (added <= 0) continue;
+            var limit = settings.GetReviewLimit(years[movieId], currentYear);
             // Competing writers take the same update lock before claiming the last place.
             var stored = await context.Database.SqlQuery<long>($"""
                 SELECT COUNT_BIG(*) AS [Value] FROM dbo.Review WITH (UPDLOCK, HOLDLOCK)
                 WHERE MovieId = {movieId}
                 """).SingleAsync();
-            if (stored + added > settings.MaxReviewsPerMovie)
-                throw new BusinessRuleConflictException(ErrorMessages.MovieReviewLimitReached(settings.MaxReviewsPerMovie));
+            if (stored > limit)
+                throw new BusinessRuleConflictException(ErrorMessages.ReviewLimitExceeded(stored, limit));
+            if (stored + deltas[movieId] > limit)
+                throw new BusinessRuleConflictException(ErrorMessages.MovieReviewLimitReached(limit));
         }
         // BR-003 finish
 

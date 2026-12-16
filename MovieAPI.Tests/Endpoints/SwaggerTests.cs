@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
@@ -49,12 +50,16 @@ public class SwaggerTests : DatabaseFixture
             Assert.False(string.IsNullOrWhiteSpace(lookup.GetProperty("summary").GetString()));
             var responses = lookup.GetProperty("responses");
             Assert.True(responses.GetProperty("200").GetProperty("content").TryGetProperty("application/json", out _));
-            Assert.True(responses.GetProperty("406").GetProperty("content").TryGetProperty("application/problem+json", out _));
+            var problem = responses.GetProperty("406").GetProperty("content").GetProperty("application/problem+json");
+            Assert.Equal("#/components/schemas/ProblemDetails", problem.GetProperty("schema").GetProperty("$ref").GetString());
+            Assert.True(document.GetProperty("components").GetProperty("schemas").TryGetProperty("ProblemDetails", out _));
             return paths;
         }
 
-        var v2 = await GetPathsAsync(2);
-        var v3 = await GetPathsAsync(3);
+        // Request both versions before either document has been initialized.
+        var documents = await Task.WhenAll(GetPathsAsync(2), GetPathsAsync(3));
+        var v2 = documents[0];
+        var v3 = documents[1];
         Assert.True(v2.TryGetProperty("/api/reports/movies/top5pergenre", out _));
         Assert.DoesNotContain(v2.EnumerateObject(), path => path.Name.StartsWith("/api/v3/"));
         Assert.All(v3.EnumerateObject(), path => Assert.StartsWith("/api/v3/", path.Name));
@@ -70,5 +75,11 @@ public class SwaggerTests : DatabaseFixture
         result.EnsureSuccessStatusCode();
         var movie = await client.GetFromJsonAsync<JsonElement>($"/api/v3/movies/{movieId}");
         Assert.Equal(year, movie.GetProperty("releaseYear").GetInt32());
+
+        using var request = new HttpRequestMessage(HttpMethod.Get, $"/api/v2/movies/{movieId}");
+        request.Headers.Accept.ParseAdd("text/plain");
+        using var unsupported = await client.SendAsync(request);
+        Assert.Equal(HttpStatusCode.NotAcceptable, unsupported.StatusCode);
+        Assert.Equal("application/problem+json", unsupported.Content.Headers.ContentType?.MediaType);
     }
 }

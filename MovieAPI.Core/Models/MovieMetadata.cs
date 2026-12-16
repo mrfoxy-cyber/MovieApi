@@ -1,6 +1,6 @@
 ﻿namespace MovieAPI.Core.Models
 {
-    public class MovieMetadata
+    public class MovieMetadata : TimestampedEntity
     {
         public const int MaxTitleLength = 450;
         public const int MaxCountryLength = 100;

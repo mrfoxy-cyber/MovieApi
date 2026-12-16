@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
 using MovieAPI.Data;
@@ -33,7 +34,11 @@ namespace MovieAPI
 
             // Add services to the container.
 
-            builder.Services.AddControllers(options => options.ReturnHttpNotAcceptable = true);
+            builder.Services.AddControllers(options =>
+            {
+                options.ReturnHttpNotAcceptable = true;
+                options.Filters.Add(new ProducesResponseTypeAttribute(typeof(ProblemDetails), StatusCodes.Status406NotAcceptable));
+            });
             var versioning = builder.Services.AddApiVersioning(options =>
             {
                 options.DefaultApiVersion = new ApiVersion(2, 0);
@@ -56,7 +61,6 @@ namespace MovieAPI
             // Configure the HTTP request pipeline.
             if (app.Environment.IsDevelopment())
             {
-                app.MapOpenApi().WithDocumentPerVersion();
                 app.MapMovieDocumentation();
                 await app.Services.SeedDataAsync();
             }

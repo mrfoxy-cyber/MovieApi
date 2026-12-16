@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata;
 using MovieAPI.Core.Models;
 
 namespace MovieAPI.Data;
@@ -18,14 +19,22 @@ public class MovieContext(DbContextOptions<MovieContext> options) : DbContext(op
         modelBuilder.Entity<BusinessRuleSettings>(settings =>
         {
             settings.Property(s => s.Id).ValueGeneratedNever();
+            settings.Property(s => s.MaxReviewsPerOlderMovie).HasDefaultValue(5);
             settings.Property(s => s.MinMovieBudget).HasColumnType("decimal(18,4)");
             settings.Property(s => s.MaxDocumentaryBudget).HasColumnType("decimal(18,4)");
             settings.ToTable("BusinessRuleSettings", table =>
             {
+                // Keep one current row for the validator and triggers. SQL Server archives prior versions.
+                table.IsTemporal(history =>
+                {
+                    history.HasPeriodStart("ValidFromUtc");
+                    history.HasPeriodEnd("ValidToUtc");
+                    history.UseHistoryTable("BusinessRuleSettingsHistory");
+                });
                 table.UseSqlOutputClause(false);
                 table.HasCheckConstraint("CK_BusinessRuleSettings_SingleRow", "[Id] = 1");
                 table.HasCheckConstraint("CK_BusinessRuleSettings_Counts",
-                    "[MaxReviewsPerMovie] > 0 AND [MaxActorsPerDocumentary] > 0");
+                    "[MaxReviewsPerMovie] > 0 AND [MaxReviewsPerOlderMovie] > 0 AND [MaxActorsPerDocumentary] > 0");
                 table.HasCheckConstraint("CK_BusinessRuleSettings_Budgets",
                     "[MinMovieBudget] >= 0 AND [MaxDocumentaryBudget] >= [MinMovieBudget]");
             });
@@ -147,9 +156,17 @@ public class MovieContext(DbContextOptions<MovieContext> options) : DbContext(op
                     // BR-002 notes: PK_MovieActor makes the movie and actor IDs unique as a pair.
                     j.HasKey("MovieId", "ActorId");
                     // BR-002 finish
+                    j.IndexerProperty<DateTimeOffset?>(nameof(TimestampedEntity.CreatedAtUtc));
                 });
 
-
+        // Include the MovieActor join table and skip the keyless read-only views.
+        foreach (var entity in modelBuilder.Model.GetEntityTypes().Where(e => e.FindPrimaryKey() is not null))
+        {
+            var created = entity.GetProperty(nameof(TimestampedEntity.CreatedAtUtc));
+            created.SetDefaultValueSql("TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00')");
+            created.SetBeforeSaveBehavior(PropertySaveBehavior.Ignore);
+            created.SetAfterSaveBehavior(PropertySaveBehavior.Ignore);
+        }
     }
 }
 

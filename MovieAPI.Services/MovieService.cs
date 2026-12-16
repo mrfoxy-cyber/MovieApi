@@ -15,7 +15,23 @@ internal sealed class MovieService(IUnitOfwork unitOfWork) : IMovieService
         string? actor = null, string? title = null, PagingParameters? paging = null) =>
         unitOfWork.Movies.GetFilteredAsync(genre, year, actor, title, paging ?? new PagingParameters());
 
-    public Task<MovieDTO?> GetMovieByIdAsync(int id) => unitOfWork.Movies.GetDetailsAsync(id);
+    public async Task<MovieDTO?> GetMovieByIdAsync(int id)
+    {
+        var movie = await unitOfWork.Movies.GetDetailsAsync(id);
+        if (movie is not null) await SetReviewLimitNoticeAsync(movie);
+        return movie;
+    }
+
+    private async Task SetReviewLimitNoticeAsync(MovieDTO movie)
+    {
+        if (movie.Reviews.Count == 0) return;
+        var settings = await unitOfWork.GetBusinessRuleSettingsAsync();
+        var limit = settings.GetReviewLimit(movie.Year, DateTime.UtcNow.Year);
+        movie.ReviewLimitNotice = movie.Reviews.Count > limit
+            ? ErrorMessages.ReviewLimitExceeded(movie.Reviews.Count, limit)
+            : null;
+    }
+
     public Task<MovieDTO?> GetMovieWithActorsAsync(int id) => GetMovieByIdAsync(id);
 
     public async Task<MovieDetailDTO?> GetMovieDetailsAsync(int id)
@@ -70,7 +86,7 @@ internal sealed class MovieService(IUnitOfwork unitOfWork) : IMovieService
     [UnitOfWork]
     public async Task<ServiceResult<MovieDTO>> UpdateMovieAsync(int id, MovieUpdateDTO request)
     {
-        var current = await GetMovieByIdAsync(id);
+        var current = await unitOfWork.Movies.GetDetailsAsync(id);
         if (current is null) return MissingMovie();
         // A metadata replacement keeps the current details, cast and reviews.
         var proposed = current.Copy();
@@ -86,7 +102,7 @@ internal sealed class MovieService(IUnitOfwork unitOfWork) : IMovieService
     [UnitOfWork]
     public async Task<ServiceResult<MovieDTO>> PatchMovieAsync(int id, JsonPatchDocument<MovieDTO> patchDocument)
     {
-        var current = await GetMovieByIdAsync(id);
+        var current = await unitOfWork.Movies.GetDetailsAsync(id);
         if (current is null) return MissingMovie();
         var proposed = current.Copy();
         var patchError = ApplyPatch(patchDocument, proposed, out var detailsRequested);
@@ -104,6 +120,7 @@ internal sealed class MovieService(IUnitOfwork unitOfWork) : IMovieService
         var error = await PrepareMovieAsync(proposed, current, detailsRequested);
         if (error is not null) return error;
         await unitOfWork.Movies.StageUpdateAsync(proposed, updateDetails: detailsRequested);
+        await SetReviewLimitNoticeAsync(proposed);
         return ServiceResult<MovieDTO>.Success(proposed);
     }
 

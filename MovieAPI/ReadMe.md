@@ -30,6 +30,18 @@ The API returns HTTP 201 with the generated actor ID in the response and a
 
 Relationship IDs such as `genreId` and `reviewerId` identify existing records.
 
+### Internal creation times
+
+SQL Server sets `CreatedAtUtc` in UTC when EF inserts a row or a SQL insert
+omits the column. This includes actor assignments and business rule settings.
+EF preserves the original value on edits. Both API versions keep this field
+out of requests and responses.
+
+Rows that predate the migration have `NULL` because their creation times
+were never recorded. For reviews with known timestamps, use `CreatedAtUtc`
+and then `Id` to break ties. An ID alone cannot establish the exact order
+of historical reviews. No automatic cleanup runs.
+
 ### Movie details in v2
 
 | Request | Behaviour |
@@ -134,8 +146,9 @@ An omitted status means no decision has been recorded.
 
 ```csharp
 // BR-003 start
-if (stored + added > settings.MaxReviewsPerMovie)
-    throw new BusinessRuleConflictException(ErrorMessages.MovieReviewLimitReached(settings.MaxReviewsPerMovie));
+var limit = settings.GetReviewLimit(years[movieId], currentYear);
+if (stored + deltas[movieId] > limit)
+    throw new BusinessRuleConflictException(ErrorMessages.MovieReviewLimitReached(limit));
 // BR-003 finish
 ```
 
@@ -376,9 +389,23 @@ The API reads the settings in the transaction that checks the relevant rule. Cha
 | Rule | Column | Default | Enforcement |
 |---|---|---:|---|
 | BR-003 | MaxReviewsPerMovie | 10 | Unit of work and SQL Server (51003) |
+| BR-003 | MaxReviewsPerOlderMovie | 5 | Unit of work and SQL Server (51003) |
 | BR-005 | MaxActorsPerDocumentary | 10 | Unit of work |
 | BR-006 | MaxDocumentaryBudget | 1,000,000 | Unit of work |
 | BR-008 | MinMovieBudget | 0 | Unit of work and SQL Server (51008) |
+
+The `LimitReviewsForOlderMovies` migration adds the second review limit.
+A movie is older than 20 when the current UTC year minus its release year is
+greater than 20. At exactly 20, the general limit still applies. Older movies
+use the lower of the two limits.
+
+Existing reviews survive a migration, a year correction and the passage of time.
+If the count exceeds the limit, V2 movie GET, GET on the details route and PATCH
+return `reviewLimitNotice` with the count, the limit and a warning that older
+reviews may be deleted in the future. Movie PUT sends the same notice in the
+`X-Review-Limit-Notice` response header with status 204. No cleanup job runs.
+At or above the limit, adding another review returns 409. At the limit the
+warning disappears, and below it new reviews are accepted again.
 
 For example, to raise the review limit and the minimum budget together, run
 
@@ -394,10 +421,48 @@ The minimum covers every budget. The documentary maximum applies in every
 currency, including newly added currencies. The comparison uses the recorded
 amount without currency conversion. Movies can have no budget.
 
-SQL Server rejects the entire settings update if existing review counts or
-budget amounts would violate the new review limit or minimum budget.
+SQL Server rejects lowering either review limit below existing counts for the
+affected movies. It also rejects raising the minimum budget above existing amounts.
 Triggers check these two rules on direct writes as well. Keep the single
 settings row and use UPDATE to change it.
+
+#### Checking which limits applied
+
+The `TrackBusinessRuleSettingsHistory` migration enables SQL Server system
+versioning. The API and triggers read the one active row in
+`dbo.BusinessRuleSettings`. When an update succeeds, SQL Server saves the
+previous row in `dbo.BusinessRuleSettingsHistory`. This also covers direct SQL
+updates. Rolling back an update rolls back its history entry too.
+
+To see the active limits followed by earlier versions, run
+
+```sql
+SELECT ValidFromUtc, ValidToUtc, MaxReviewsPerMovie, MaxReviewsPerOlderMovie,
+       MaxActorsPerDocumentary, MinMovieBudget, MaxDocumentaryBudget
+FROM dbo.BusinessRuleSettings FOR SYSTEM_TIME ALL
+ORDER BY ValidFromUtc DESC;
+```
+
+Each version applies from `ValidFromUtc` up to, but excluding, `ValidToUtc`.
+The active version ends in year 9999. The first interval starts when history
+tracking was enabled. Earlier edits are unknown. `CreatedAtUtc` still refers
+to the original settings row.
+
+To check the limits at a particular UTC time, set `@atUtc` to that time.
+For example, this query looks up the limits at the latest dated review.
+
+```sql
+DECLARE @atUtc datetime2 = (
+    SELECT MAX(CreatedAtUtc) FROM dbo.Review WHERE CreatedAtUtc IS NOT NULL
+);
+SELECT MaxReviewsPerMovie, MaxReviewsPerOlderMovie
+FROM dbo.BusinessRuleSettings FOR SYSTEM_TIME AS OF @atUtc
+WHERE Id = 1;
+```
+
+The query returns no row until a dated review falls inside the tracked period.
+History only records settings. A movie can also move to the lower review
+limit because it aged or someone corrected its release year.
 
 Application writes and development seeding use [UnitOfWork.SaveChangesAsync](../MovieAPI.Data/Repositories/UnitOfWork.cs).
 It calls `BeforeSaveAsync` inside the transaction. The [validator](../MovieAPI.Data/Repositories/BusinessRuleValidator.cs)

@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <businessRules>
-  <!-- Exercise 3 = Övning 3: Movie API med EF Core. Exercise 5 = Övning 5: MovieAPI – Clean Architecture.
-       The optional age-based review limit in Exercise 5, part 6, item 4 is outside this catalogue. -->
+  <!-- Exercise 3 = Övning 3: Movie API med EF Core. Exercise 5 = Övning 5: MovieAPI – Clean Architecture. -->
 
   <businessRule id="BR-001" title="Movie titles" enforcedBy="unit of work, database" source="BusinessRuleValidator.ValidateTitlesAsync, IX_MovieMetadata_Title, CK_MovieMetadata_Title_Trimmed">
     <summary>Creating or renaming a movie must not reuse another movie's title.</summary>
@@ -64,9 +63,9 @@
   </businessRule>
 
   <businessRule id="BR-003" title="Review limit" enforcedBy="unit of work, database" source="BusinessRuleValidator.ValidateReviewsAsync, dbo.TR_Review_LimitPerMovie">
-    <summary>A movie can have up to MaxReviewsPerMovie reviews. The default is 10.</summary>
-    <original reference="Exercise 5, p. 8, part 6, item 1">En film får max ha 10 recensioner</original>
-    <interpretation>Count all reviews for one movie across all pages. With the default limit, review 10 is allowed. Review 11 is rejected even if a writer bypasses the service or moves a review from another movie.</interpretation>
+    <summary>New reviews are limited to 10 per movie by default, or 5 when the movie is older than 20 years.</summary>
+    <original reference="Exercise 5, p. 8, part 6, items 1 and 4">En film får max ha 10 recensioner. En film får max ha 5 recensioner om den är äldre än 20år.</original>
+    <interpretation>Use the UTC calendar year minus the release year. At exactly 20 the general limit applies. Above 20 use the lower of MaxReviewsPerMovie and MaxReviewsPerOlderMovie. Count all reviews across all pages. A year correction or the passage of time may leave a movie over its limit. Keep all reviews, warn the user and reject new reviews until the count drops below the limit. No automatic cleanup runs.</interpretation>
     <enforcementRationale>Before saving, the unit of work combines each stored count with pending additions, deletions and transfers. An update lock protects the last available place until the transaction ends. The database trigger also checks direct writes and protects against incompatible settings changes.</enforcementRationale>
     <enforcementScope>API instances and direct SQL writers share the limit in their database. Independent databases enforce their own counts and settings.</enforcementScope>
     <strategy>Boundary value analysis and concurrency testing</strategy>
@@ -78,16 +77,24 @@
     </requiredTests>
     <requiredTests type="Unit of work">
       <test id="BR-003-T09">Two pending reviews cannot claim one place. A later save can use the remaining place.</test>
+      <test id="BR-003-T12">A pending release year and review insert use the final age. A rejected save changes neither.</test>
+      <test id="BR-003-T15">A new movie older than 20 cannot be saved with six reviews in one operation.</test>
+    </requiredTests>
+    <requiredTests type="HTTP">
+      <test id="BR-003-T10">PUT and PATCH keep all six reviews after a year correction, warn the user and reject new reviews until fewer than five remain.</test>
     </requiredTests>
     <requiredTests type="Direct SQL">
       <test id="BR-003-T03">The trigger accepts review 10 and rejects review 11 with SQL error 51003. The final count is 10.</test>
       <test id="BR-003-T04">Adding two reviews to a movie with nine reviews fails as a single batch. The original nine remain.</test>
       <test id="BR-003-T05">Moving a review to a full movie fails. The review stays with its original movie and the destination keeps its ten reviews.</test>
+      <test id="BR-003-T11">At 20 years a sixth review succeeds. At 21 both an insert and a transfer fail.</test>
+      <test id="BR-003-T14">Migration preserves existing excess reviews and blocks further inserts.</test>
     </requiredTests>
     <requiredTests type="Concurrency">
       <test id="BR-003-T06">Exactly one of two competing inserts succeeds. The final count is 10.</test>
       <test id="BR-003-T07">Two services compete for review 3. One succeeds and one reports a conflict. Raising the limit allows review 4.</test>
       <test id="BR-003-T08">A settings update waits for an uncommitted review and cannot lower the limit below the committed count.</test>
+      <test id="BR-003-T13">Two concurrent requests for an older movie compete for the last configured place. Exactly one succeeds.</test>
     </requiredTests>
   </businessRule>
 

@@ -2,7 +2,6 @@ using System.Text.Json.Nodes;
 using Asp.Versioning.OpenApi;
 using Asp.Versioning.OpenApi.Transformers;
 using Microsoft.AspNetCore.JsonPatch.SystemTextJson;
-using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Controllers;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.AspNetCore.OpenApi;
@@ -46,14 +45,14 @@ internal static class MovieDocumentation
         }
     }
 
-    private static async Task DescribeOperationAsync(OpenApiOperation operation,
+    private static Task DescribeOperationAsync(OpenApiOperation operation,
         OpenApiOperationTransformerContext context, CancellationToken cancellationToken)
     {
         if (context.Description.ParameterDescriptions.Any(p => p.Type == typeof(JsonPatchDocument<MovieDTO>)) &&
             operation.RequestBody?.Content?.TryGetValue("application/json-patch+json", out var patch) == true)
             DescribeMoviePatch(patch);
 
-        if (operation.Responses is not { } responses) return;
+        if (operation.Responses is not { } responses) return Task.CompletedTask;
 
         // Swagger UI uses the first advertised format for Accept. DTOs cannot be written as text/plain.
         foreach (var (status, response) in responses)
@@ -65,17 +64,9 @@ internal static class MovieDocumentation
             content[status.StartsWith('2') ? "application/json" : "application/problem+json"] = json;
         }
 
-        responses.TryAdd("406", new OpenApiResponse
-        {
-            Description = ErrorMessages.ResponseFormatNotSupported,
-            Content = new Dictionary<string, OpenApiMediaType>
-            {
-                ["application/problem+json"] = new()
-                {
-                    Schema = await context.GetOrCreateSchemaAsync(typeof(ProblemDetails), cancellationToken: cancellationToken)
-                }
-            }
-        });
+        if (responses.TryGetValue("406", out var response406) && response406 is OpenApiResponse error)
+            error.Description = ErrorMessages.ResponseFormatNotSupported;
+        return Task.CompletedTask;
     }
 
     private static void DescribeMoviePatch(OpenApiMediaType patch)
@@ -105,6 +96,16 @@ internal static class MovieDocumentation
 
     public static void MapMovieDocumentation(this WebApplication app)
     {
+        // The versioning package shares initialization state across document names.
+        // Serialize only OpenAPI generation so simultaneous first requests cannot mix V2 and V3.
+        var generation = new SemaphoreSlim(1, 1);
+        app.MapOpenApi().WithDocumentPerVersion().AddEndpointFilter(async (context, next) =>
+        {
+            await generation.WaitAsync(context.HttpContext.RequestAborted);
+            try { return await next(context); }
+            finally { generation.Release(); }
+        });
+
         app.MapGet(RulesPath, () => Results.File(
             Path.Combine(AppContext.BaseDirectory, "BusinessRules.html"), "text/html; charset=utf-8"))
             .ExcludeFromDescription();

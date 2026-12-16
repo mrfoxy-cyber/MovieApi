@@ -3,6 +3,7 @@ using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using MovieAPI.Core.DTOs;
 using MovieAPI.Core.Errors;
+using MovieAPI.Core.Models;
 using MovieAPI.Core.ServiceResults;
 using MovieAPI.Data.Repositories;
 using MovieAPI.Services;
@@ -229,6 +230,39 @@ public class ConfiguredLimitIntegrationTests : DatabaseFixture
     }
 
     [Fact]
+    [Trait("TestType", "EF write")]
+    public async Task SettingsHistoryKeepsPreviousLimitsWhileValidationReadsOnlyTheCurrentVersion()
+    {
+        var settings = Db.Set<BusinessRuleSettings>();
+        var work = new UnitOfWork(Db);
+        await Db.Database.ExecuteSqlRawAsync(
+            "UPDATE dbo.BusinessRuleSettings SET MaxReviewsPerOlderMovie = 6 WHERE Id = 1");
+        var current = await settings.SingleAsync();
+        Assert.Equal(6, current.MaxReviewsPerOlderMovie);
+        Db.Entry(current).Property(s => s.MaxReviewsPerMovie).CurrentValue = 12;
+        await work.SaveChangesAsync();
+
+        var active = await work.GetBusinessRuleSettingsAsync();
+        Assert.Equal((12, 6), (active.MaxReviewsPerMovie, active.MaxReviewsPerOlderMovie));
+        var versions = await settings.TemporalAll()
+            .OrderBy(s => EF.Property<DateTime>(s, "ValidFromUtc"))
+            .Select(s => new
+            {
+                s.MaxReviewsPerMovie,
+                s.MaxReviewsPerOlderMovie,
+                Start = EF.Property<DateTime>(s, "ValidFromUtc"),
+                End = EF.Property<DateTime>(s, "ValidToUtc")
+            }).ToListAsync();
+
+        Assert.Equal(new[] { (10, 5), (10, 6), (12, 6) },
+            versions.Select(v => (v.MaxReviewsPerMovie, v.MaxReviewsPerOlderMovie)));
+        Assert.True(versions[0].Start > DateTime.MinValue);
+        Assert.Equal(versions[0].End, versions[1].Start);
+        Assert.Equal(versions[1].End, versions[2].Start);
+        Assert.Equal(DateTime.MaxValue, versions[2].End);
+    }
+
+    [Fact]
     public async Task InvalidOrIncompatibleSettingsRollBackTheEntireChange()
     {
         await CreateMovieAsync(movieKey: "m02", reviewCount: 2);
@@ -242,6 +276,7 @@ public class ConfiguredLimitIntegrationTests : DatabaseFixture
         var saved = await new UnitOfWork(Db).GetBusinessRuleSettingsAsync();
         Assert.Equal((10, 10, 1000000m, 0m), (saved.MaxReviewsPerMovie, saved.MaxActorsPerDocumentary,
             saved.MaxDocumentaryBudget, saved.MinMovieBudget));
+        Assert.Single(await Db.Set<BusinessRuleSettings>().TemporalAll().ToListAsync());
     }
 
     private static async Task RejectAsync(int number, Func<Task> write)

@@ -156,7 +156,7 @@ public class MoviesV2Controller(IServiceManager services) : ServiceControllerBas
     /// <remarks>Use PUT or DELETE on the details route to replace or remove details. A genre change must respect the existing budget and cast.</remarks>
     /// <param name="id">The movie ID.</param>
     /// <param name="request">The title, year, duration, genre and optional country.</param>
-    /// <response code="204">The movie was updated. No response body.</response>
+    /// <response code="204">The movie was updated. If it has excess reviews, X-Review-Limit-Notice explains the limit. No reviews are deleted.</response>
     /// <response code="400">The movie fields or documentary limits are invalid.</response>
     /// <response code="404">No movie has this ID.</response>
     /// <response code="409">Another movie already has this title.</response>
@@ -171,7 +171,10 @@ public class MoviesV2Controller(IServiceManager services) : ServiceControllerBas
     public async Task<IActionResult> UpdateMovie(int id, MovieUpdateDTO request)
     {
         var result = await services.Movies.UpdateMovieAsync(id, request);
-        return result.IsSuccess ? NoContent() : ToErrorResult(result);
+        if (!result.IsSuccess) return ToErrorResult(result);
+        if (result.Value?.ReviewLimitNotice is { } notice)
+            Response.Headers["X-Review-Limit-Notice"] = notice;
+        return NoContent();
     }
 
     /// <summary>Replaces selected movie fields using JSON Patch.</summary>
@@ -182,7 +185,7 @@ public class MoviesV2Controller(IServiceManager services) : ServiceControllerBas
     /// Any attempt to patch missing details rejects the entire request.</remarks>
     /// <param name="id">The movie ID.</param>
     /// <param name="patchDocument">An array of replace operations. The year example works with or without details.</param>
-    /// <response code="200">A confirmation, the distinct paths supplied and the resulting movie.</response>
+    /// <response code="200">A confirmation, the paths supplied and the resulting movie. Excess reviews are kept and reported in reviewLimitNotice.</response>
     /// <response code="400">An operation, path or resulting movie is invalid, or the requested details do not exist.</response>
     /// <response code="404">No movie has this ID.</response>
     /// <response code="409">Another movie already has this title.</response>

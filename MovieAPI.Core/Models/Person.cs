@@ -1,6 +1,6 @@
 ﻿namespace MovieAPI.Core.Models
 {
-    public class Person
+    public class Person : TimestampedEntity
     {
         public int Id { get; set; }
 

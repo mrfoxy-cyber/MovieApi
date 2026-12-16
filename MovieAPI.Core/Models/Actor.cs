@@ -5,7 +5,7 @@
     using System.Security.Cryptography.X509Certificates;
 
 
-    public class Actor
+    public class Actor : TimestampedEntity
     {
         public int Id { get; set; }
 
