@@ -446,9 +446,8 @@ The [unit of work](../MovieAPI.Data/Repositories/UnitOfWork.cs) runs the followi
    Review inserts, deletes, transfers and release-year edits affect individual movies.
    Changing either review limit or the age threshold requests a full refresh.
 2. EF saves the changes and assigns IDs to new movies and reviews.
-3. If reviews need refreshing, `AfterSaveAsync` reuses the settings read during
-   validation. If validation skipped the read or the save edited settings, it
-   reads the saved row once. Each save starts with a fresh plan.
+3. If reviews need refreshing, `AfterSaveAsync` uses the transaction's settings.
+   When the save changes settings, the next lookup reads the complete saved row.
    [ReviewRefresh](../MovieAPI.Data/Repositories/ReviewRefresh.cs) calls
    [GetReviewLimit](../MovieAPI.Core/Models/BusinessRuleSettings.cs) for each
    saved movie year and passes the limits to SQL in one batch.
@@ -581,6 +580,14 @@ name, the old ID is cleared so the new name can be resolved. When it supplies
 both fields, they must match. PUT and PATCH share `PrepareAndStageUpdateAsync`.
 
 The service interceptor starts a serializable transaction before the first read.
+The first request for business settings loads the row. Movie notices, validation
+and review refreshes reuse it across nested calls and saves in that transaction.
+Saving a settings edit invalidates the row, including when only one field changed.
+Commit, rollback and deadlock retries discard it. Reads outside a transaction
+always query the current settings. A raw SQL update made inside the same
+transaction bypasses this invalidation, so use the unit of work for settings edits
+that later operations in that transaction must see.
+
 Standalone saves start their own transaction. Only the full service operation
 can retry a deadlock because it can repeat the reads and stage the changes again.
 Use the unit of work for application writes. Direct SQL and raw `MovieContext.SaveChanges`

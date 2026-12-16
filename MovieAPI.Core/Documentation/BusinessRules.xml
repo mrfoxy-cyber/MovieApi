@@ -72,6 +72,7 @@
     <requiredTests type="Service integration">
       <test id="BR-003-T01">The eleventh review replaces the oldest active review. Reports count all eleven ratings until explicit deletion.</test>
       <test id="BR-003-T20">Each scheduled run reads settings once in its transaction. The worker waits the returned interval even when disabled and picks up changes on the next wake-up.</test>
+      <test id="BR-003-T25">Movie notices, validation and review refresh share one settings query across nested saves. A later transaction picks up a changed limit.</test>
     </requiredTests>
     <requiredTests type="Unit of work">
       <test id="BR-003-T02">Creating a movie with eleven reviews keeps ten active and retains all eleven.</test>
@@ -83,7 +84,8 @@
       <test id="BR-003-T21">A combined settings update archives only the five oldest reviews of the older movie, once each.</test>
       <test id="BR-003-T22">Raising the older limit above the general limit restores older reviews. A later direct settings edit waits for reconciliation.</test>
       <test id="BR-003-T23">A procedure failure after EF saves rolls the new review back and leaves all ten existing reviews active.</test>
-      <test id="BR-003-T24">Validation and review refresh share one settings read per save. A later save sees updated limits, a partial edit uses the saved settings, and a reviewer name change needs no settings read.</test>
+      <test id="BR-003-T24">Validation and review refresh share one settings read per standalone save. A later save sees updated limits, a partial edit uses the saved settings, and a reviewer name change needs no settings read.</test>
+      <test id="BR-003-T26">Saving a settings edit invalidates the previous limits. A rollback discards the edited values and standalone reads stay fresh.</test>
       <test id="BR-003-T09">Two pending reviews with one place left archive one. Rolling back restores the original active set.</test>
       <test id="BR-003-T12">A release-year correction and review insert in one save use the final age.</test>
       <test id="BR-003-T15">A new older movie with six reviews keeps five active.</test>
@@ -102,6 +104,7 @@
       <test id="BR-003-T07">Two services submit reviews with one slot left. Both succeed and the oldest is archived.</test>
       <test id="BR-003-T08">A settings update waits for an uncommitted review. Lowering the limit after commit archives the oldest review.</test>
       <test id="BR-003-T13">Two concurrent submissions for an older movie archive one review. Changing the older movie limit restores or archives the matching number.</test>
+      <test id="BR-003-T27">After a SQL Server deadlock the retry reads the limit committed by the other transaction.</test>
     </requiredTests>
   </businessRule>
 

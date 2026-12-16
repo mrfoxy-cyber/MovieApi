@@ -6,14 +6,11 @@ using MovieAPI.Core.Models;
 
 namespace MovieAPI.Data.Repositories;
 
-internal sealed record SavePlan(ReviewRefreshPlan Reviews, BusinessRuleSettings? StoredSettings);
+internal sealed record SavePlan(ReviewRefreshPlan Reviews, bool SettingsChanged);
 
 /// <summary>Checks the combined effect of one save while the transaction holds the reads stable.</summary>
-internal sealed partial class BusinessRuleValidator(MovieContext context)
+internal sealed partial class BusinessRuleValidator(MovieContext context, Func<Task<BusinessRuleSettings>> readSettingsAsync)
 {
-    public Task<BusinessRuleSettings> GetSettingsAsync(CancellationToken cancellationToken = default) =>
-        context.Set<BusinessRuleSettings>().AsNoTracking().SingleAsync(s => s.Id == 1, cancellationToken);
-
     public async Task<SavePlan> ValidateAsync(EntityEntry[] entries)
     {
         var changes = new PendingChanges();
@@ -91,17 +88,13 @@ internal sealed partial class BusinessRuleValidator(MovieContext context)
         await ValidateDeletionsAsync(changes);
 
         var refresh = await PrepareReviewRefreshAsync(changes);
-        BusinessRuleSettings? storedSettings = null;
         if (changes.AffectLimits)
         {
-            var limits = changes.Settings ?? await GetSettingsAsync();
+            var limits = changes.Settings ?? await readSettingsAsync();
             ValidateMinimumBudgets(changes.Budgets, limits);
             await ValidateDocumentariesAsync(changes, limits);
-
-            // A pending settings edit can be partial. Only reuse a row read from the database.
-            if (changes.Settings is null) storedSettings = limits;
         }
-        return new SavePlan(refresh, storedSettings);
+        return new SavePlan(refresh, changes.Settings is not null);
     }
 
     private sealed class PendingChanges

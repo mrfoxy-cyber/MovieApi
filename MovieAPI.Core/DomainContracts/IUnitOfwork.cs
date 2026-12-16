@@ -12,6 +12,7 @@ namespace MovieAPI.Core.DomainContracts
         IGenreRepository Genres { get; }
         IPersonRepository Persons { get; }
         IReportRepository Reports { get; }
+        /// <summary>Reuse the settings within a transaction until a save changes them.</summary>
         Task<BusinessRuleSettings> GetBusinessRuleSettingsAsync();
         /// <summary>Reapply the current limits to all movies, including changes made outside the API.</summary>
         Task RefreshActiveReviewsAsync(CancellationToken cancellationToken = default);

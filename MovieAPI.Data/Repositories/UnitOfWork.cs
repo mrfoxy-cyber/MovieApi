@@ -14,6 +14,7 @@ namespace MovieAPI.Data.Repositories
         private readonly MovieContext _context;
         private readonly BusinessRuleValidator _validator;
         private readonly ReviewRefresh _reviewRefresh;
+        private (Guid TransactionId, BusinessRuleSettings Settings)? _transactionSettings;
 
         public IMovieRepository Movies { get; }
         public IActorRepository Actors { get; }
@@ -25,7 +26,7 @@ namespace MovieAPI.Data.Repositories
         public UnitOfWork(MovieContext context, TimeProvider? clock = null)
         {
             _context = context;
-            _validator = new BusinessRuleValidator(context);
+            _validator = new BusinessRuleValidator(context, GetBusinessRuleSettingsAsync);
             _reviewRefresh = new ReviewRefresh(context, clock ?? TimeProvider.System);
 
             Movies = new MovieRepository(context);
@@ -36,7 +37,22 @@ namespace MovieAPI.Data.Repositories
             Reports = new ReportRepository(context);
         }
 
-        public Task<BusinessRuleSettings> GetBusinessRuleSettingsAsync() => _validator.GetSettingsAsync();
+        public Task<BusinessRuleSettings> GetBusinessRuleSettingsAsync() => ReadSettingsAsync();
+
+        private async Task<BusinessRuleSettings> ReadSettingsAsync(CancellationToken cancellationToken = default)
+        {
+            // Nested service calls and saves share the current transaction. Standalone reads stay fresh.
+            var transaction = _context.Database.CurrentTransaction;
+            if (transaction is not null && _transactionSettings is { } cached &&
+                cached.TransactionId == transaction.TransactionId)
+                return cached.Settings;
+
+            var settings = await _context.Set<BusinessRuleSettings>().AsNoTracking()
+                .SingleAsync(s => s.Id == 1, cancellationToken);
+            if (transaction is not null)
+                _transactionSettings = (transaction.TransactionId, settings);
+            return settings;
+        }
 
         public bool HasPendingChanges() => _context.ChangeTracker.HasChanges();
 
@@ -65,9 +81,11 @@ namespace MovieAPI.Data.Repositories
         // Generated IDs and final years are available here. The transaction is still open.
         private async Task AfterSaveAsync(SavePlan plan)
         {
+            // A partial settings edit requires the complete saved row on the next read.
+            if (plan.SettingsChanged) _transactionSettings = null;
             if (!plan.Reviews.RequiresRefresh) return;
 
-            var settings = plan.StoredSettings ?? await GetBusinessRuleSettingsAsync();
+            var settings = await GetBusinessRuleSettingsAsync();
             await _reviewRefresh.ApplyAsync(plan.Reviews, settings);
         }
 
@@ -81,7 +99,7 @@ namespace MovieAPI.Data.Repositories
             ExecuteInTransactionAsync(async () =>
             {
                 // One settings row drives the schedule and every movie limit in this transaction.
-                var settings = await _validator.GetSettingsAsync(cancellationToken);
+                var settings = await ReadSettingsAsync(cancellationToken);
                 if (!scheduled || settings.AutomaticReviewRefreshEnabled)
                     await _reviewRefresh.ApplyAsync(new ReviewRefreshPlan { AllMovies = true }, settings, cancellationToken);
 
@@ -130,6 +148,11 @@ namespace MovieAPI.Data.Repositories
                 {
                     _context.ChangeTracker.Clear();
                     throw;
+                }
+                finally
+                {
+                    // This attempt has committed or rolled back, including before a deadlock retry.
+                    _transactionSettings = null;
                 }
             }
         }

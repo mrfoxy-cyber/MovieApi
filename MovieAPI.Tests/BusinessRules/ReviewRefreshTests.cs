@@ -1,5 +1,6 @@
 using System.Data.Common;
 using System.Threading.Channels;
+using Microsoft.AspNetCore.JsonPatch.SystemTextJson;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -7,9 +8,12 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using MovieAPI.BackgroundServices;
 using MovieAPI.Core.DomainContracts;
+using MovieAPI.Core.DTOs;
+using MovieAPI.Core.Errors;
 using MovieAPI.Core.Models;
 using MovieAPI.Data;
 using MovieAPI.Data.Repositories;
+using MovieAPI.Services;
 using MovieAPI.Tests.Fixtures;
 using Xunit;
 
@@ -20,16 +24,135 @@ namespace MovieAPI.Tests.BusinessRules;
 [Trait("Category", "Integration")]
 public class ReviewRefreshTests : DatabaseFixture
 {
+    private MovieContext CreateMeasuredContext(RefreshCommands commands) =>
+        new(new DbContextOptionsBuilder<MovieContext>()
+            .UseSqlServer(Db.Database.GetConnectionString()).AddInterceptors(commands).Options);
+
+    [Fact]
+    [Trait("BusinessRule", "BR-003")]
+    [Trait("TestType", "Service integration")]
+    [Trait("TestCase", "BR-003-T25")]
+    public async Task MovieNoticeAndValidationShareOneSettingsQueryAcrossNestedSaves()
+    {
+        var movie = await CreateMovieAsync(reviewCount: 6);
+        await Db.Database.ExecuteSqlRawAsync("UPDATE dbo.BusinessRuleSettings SET MaxReviewsPerMovie = 4");
+        var commands = new RefreshCommands();
+        await using var request = CreateMeasuredContext(commands);
+        var work = new UnitOfWork(request);
+        var movies = ServiceManager.Create(work).Movies;
+
+        var title = new JsonPatchDocument<MovieDTO>();
+        title.Replace(m => m.Title, "Changed title");
+        var result = await movies.PatchMovieAsync(movie.Id, title);
+        Assert.True(result.IsSuccess, result.Message);
+        Assert.Equal(ErrorMessages.ReviewLimitExceeded(6, 4), result.Value!.ReviewLimitNotice);
+        commands.AssertRun(enabled: false);
+
+        // A new transaction sees the changed limit. Both service writes share that read.
+        await Db.Database.ExecuteSqlRawAsync("UPDATE dbo.BusinessRuleSettings SET MaxReviewsPerMovie = 7");
+        await work.ExecuteInTransactionAsync(async () =>
+        {
+            var rename = new JsonPatchDocument<MovieDTO>();
+            rename.Replace(m => m.Title, "Final title");
+            var renamed = await movies.PatchMovieAsync(movie.Id, rename);
+            Assert.True(renamed.IsSuccess, renamed.Message);
+            Assert.Null(renamed.Value!.ReviewLimitNotice);
+
+            var year = new JsonPatchDocument<MovieDTO>();
+            year.Replace(m => m.Year, DateTime.UtcNow.Year - 21);
+            var corrected = await movies.PatchMovieAsync(movie.Id, year);
+            Assert.True(corrected.IsSuccess, corrected.Message);
+            Assert.Equal(ErrorMessages.ReviewsArchived(1, 5), corrected.Value!.ReviewLimitNotice);
+            return true;
+        });
+        commands.AssertRun(enabled: true);
+        Assert.Equal(5, await Db.CountReviewsAsync(movie.Id));
+    }
+
+    [Fact]
+    [Trait("BusinessRule", "BR-003")]
+    [Trait("TestType", "Unit of work")]
+    [Trait("TestCase", "BR-003-T26")]
+    public async Task SettingsEditInvalidatesTheReadAndRollbackDiscardsTheReplacement()
+    {
+        var movie = await CreateMovieAsync(reviewCount: 3);
+        var commands = new RefreshCommands();
+        await using var request = CreateMeasuredContext(commands);
+        var work = new UnitOfWork(request);
+        await Assert.ThrowsAsync<OperationCanceledException>(() => work.ExecuteInTransactionAsync<bool>(async () =>
+        {
+            Assert.Equal(10, (await work.GetBusinessRuleSettingsAsync()).MaxReviewsPerMovie);
+            commands.AssertRun(enabled: false);
+            var edit = request.Attach(new BusinessRuleSettings { Id = 1 });
+            edit.Property(s => s.MaxReviewsPerMovie).CurrentValue = 2;
+            await work.SaveChangesAsync();
+            Assert.Equal(2, (await work.GetBusinessRuleSettingsAsync()).MaxReviewsPerMovie);
+            Assert.Equal(2, await request.CountReviewsAsync(movie.Id));
+            commands.AssertRun(enabled: true);
+            throw new OperationCanceledException();
+        }));
+
+        Assert.Equal(3, await Db.CountReviewsAsync(movie.Id));
+        var restored = await work.ExecuteInTransactionAsync(work.GetBusinessRuleSettingsAsync);
+        Assert.Equal(10, restored.MaxReviewsPerMovie);
+        commands.AssertRun(enabled: false);
+
+        // Standalone reads are never cached on the scoped unit of work.
+        Assert.Equal(10, (await work.GetBusinessRuleSettingsAsync()).MaxReviewsPerMovie);
+        await Db.Database.ExecuteSqlRawAsync("UPDATE dbo.BusinessRuleSettings SET MaxReviewsPerMovie = 9");
+        Assert.Equal(9, (await work.GetBusinessRuleSettingsAsync()).MaxReviewsPerMovie);
+    }
+
+    [Fact]
+    [Trait("BusinessRule", "BR-003")]
+    [Trait("TestType", "Concurrency")]
+    [Trait("TestCase", "BR-003-T27")]
+    public async Task DeadlockRetryReadsTheLimitCommittedByTheOtherTransaction()
+    {
+        await CreateMovieAsync();
+        await using var other = await Db.Database.BeginTransactionAsync();
+        await Db.Database.ExecuteSqlRawAsync("SELECT Id FROM dbo.MovieMetadata WITH (TABLOCKX, HOLDLOCK)");
+        var commands = new RefreshCommands();
+        await using var request = CreateMeasuredContext(commands);
+        var work = new UnitOfWork(request);
+        Task? update = null;
+        var attempts = 0;
+
+        var limit = await work.ExecuteInTransactionAsync(async () =>
+        {
+            attempts++;
+            if (update is not null) await update;
+            var settings = await work.GetBusinessRuleSettingsAsync();
+            commands.AssertRun(enabled: false);
+            if (attempts == 1)
+            {
+                Assert.Equal(10, settings.MaxReviewsPerMovie);
+                // This transaction holds settings and needs movies. The other holds movies and needs settings.
+                await request.Database.ExecuteSqlRawAsync("SET DEADLOCK_PRIORITY LOW");
+                update = ChangeLimitAsync();
+                await request.Database.ExecuteSqlRawAsync("SELECT Id FROM dbo.MovieMetadata WITH (HOLDLOCK)");
+            }
+            return settings.MaxReviewsPerMovie;
+        });
+
+        Assert.Equal(2, attempts);
+        Assert.Equal(8, limit);
+
+        async Task ChangeLimitAsync()
+        {
+            await Db.Database.ExecuteSqlRawAsync("UPDATE dbo.BusinessRuleSettings SET MaxReviewsPerMovie = 8");
+            await other.CommitAsync();
+        }
+    }
+
     [Fact]
     [Trait("BusinessRule", "BR-003")]
     [Trait("TestType", "Unit of work")]
     [Trait("TestCase", "BR-003-T24")]
-    public async Task SettingsAreReadOnceWhenNeededAndNeverReusedAcrossSaves()
+    public async Task SettingsAreReadOnceWhenNeededAndNeverReusedAcrossStandaloneSaves()
     {
         var commands = new RefreshCommands();
-        var options = new DbContextOptionsBuilder<MovieContext>()
-            .UseSqlServer(Db.Database.GetConnectionString()).AddInterceptors(commands).Options;
-        await using var request = new MovieContext(options);
+        await using var request = CreateMeasuredContext(commands);
         var work = new UnitOfWork(request);
         var year = DateTime.UtcNow.Year;
         var movie = new MovieFixtures().CreateMovie(reviewCount: 6);
@@ -150,10 +273,8 @@ public class ReviewRefreshTests : DatabaseFixture
         await SimulateAgingAsync();
         var clock = new TestClock();
         var commands = new RefreshCommands();
-        var options = new DbContextOptionsBuilder<MovieContext>()
-            .UseSqlServer(Db.Database.GetConnectionString()).AddInterceptors(commands).Options;
         await using var services = new ServiceCollection()
-            .AddScoped(_ => new MovieContext(options))
+            .AddScoped(_ => CreateMeasuredContext(commands))
             .AddScoped<IUnitOfwork, UnitOfWork>().BuildServiceProvider();
         using var worker = new ReviewRefreshService(services.GetRequiredService<IServiceScopeFactory>(),
             clock, NullLogger<ReviewRefreshService>.Instance);
@@ -193,7 +314,7 @@ public class ReviewRefreshTests : DatabaseFixture
             """);
     }
 
-    // Intercept only the context under test. Check one save or scheduled run at a time.
+    // Intercept only the context under test. Check one settings read and any refresh it drives.
     private sealed class RefreshCommands : DbCommandInterceptor
     {
         private readonly List<DbTransaction?> settingsReads = [];
