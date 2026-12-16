@@ -1,6 +1,7 @@
 using MovieAPI.Contracts.BusinessRules;
 using MovieAPI.Contracts.Repositories;
 using MovieAPI.Contracts.Services;
+using MovieAPI.Contracts.ServiceResults;
 using MovieAPI.Contracts.Validation;
 using MovieAPI.Core.Models;
 using MovieAPI.Data;
@@ -16,6 +17,29 @@ namespace MovieAPI.Tests.MetaTests;
 [Trait("Priority", "Critical")]
 public class ArchitectureTests
 {
+    [Fact]
+    public void EveryServiceWriteIsTaggedAndReturnsATypedResult()
+    {
+        var implementations = typeof(ServiceManager).Assembly.GetTypes();
+        foreach (var service in typeof(IServiceManager).GetProperties())
+        {
+            var contract = service.PropertyType;
+            var implementation = Assert.Single(implementations, t => t.IsClass && contract.IsAssignableFrom(t));
+            foreach (var method in implementation.GetInterfaceMap(contract).TargetMethods)
+            {
+                var write = !method.Name.StartsWith("Get", StringComparison.Ordinal);
+                Assert.True(write == method.IsDefined(typeof(UnitOfWorkAttribute), false),
+                    $"Check [UnitOfWork] on {implementation.Name}.{method.Name}");
+                if (!write) continue;
+
+                Assert.Equal(typeof(Task<>), method.ReturnType.GetGenericTypeDefinition());
+                var result = Assert.Single(method.ReturnType.GenericTypeArguments);
+                Assert.True(result.IsGenericType && result.GetGenericTypeDefinition() == typeof(ServiceResult<>),
+                    $"{method.Name} must return Task<ServiceResult<T>>");
+            }
+        }
+    }
+
     [Fact]
     public void CompiledDependenciesPointInward()
     {

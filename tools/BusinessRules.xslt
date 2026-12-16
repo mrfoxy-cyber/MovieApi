@@ -2,6 +2,7 @@
 <xsl:stylesheet version="1.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
   <xsl:output method="html" encoding="utf-8" doctype-system="about:legacy-compat" />
   <xsl:key name="by-edit" match="businessRule/input" use="@path" />
+  <xsl:key name="by-target" match="businessRule/input" use="@target" />
   <xsl:template match="/businessRules">
     <html lang="en">
       <head>
@@ -113,7 +114,7 @@
   <xsl:template name="frontier">
     <article id="frontier">
       <h2>Rules by frontier property</h2>
-      <p>Follow a pending edit to the rules that read it. An edit can trigger a check, narrow it or affect the error returned.</p>
+      <p>The rule catalogue links pending edits to validation plan fields. An edit can trigger a check, narrow it or affect the error returned.</p>
       <table id="frontier-index">
         <thead><tr><th>Frontier property</th><th>Rules using this property</th></tr></thead>
         <tbody>
@@ -258,20 +259,19 @@
       </dl>
       <xsl:if test="input">
         <h3>Frontier dependencies</h3>
-        <p class="source">These expressions read pending edits for this save. A shared expression runs once and supplies all the listed rules.</p>
+        <p class="source">The catalogue lists the pending edits that supply each field in the validation plan.</p>
         <table id="{@id}-inputs">
-          <thead><tr><th>Frontier property</th><th>Planning expression</th><th>Plan field</th><th>Expression shared with</th></tr></thead>
+          <thead><tr><th>Frontier property</th><th>Plan field</th><th>Field shared with</th></tr></thead>
           <tbody>
             <xsl:for-each select="input">
               <xsl:sort select="@path" />
               <tr>
                 <th scope="row"><code><xsl:value-of select="@path" /></code></th>
-                <td><code><xsl:value-of select="@name" /></code></td>
                 <td><code><xsl:value-of select="@target" /></code></td>
                 <td>
-                  <xsl:for-each select="shared">
+                  <xsl:for-each select="key('by-target', @target)/parent::businessRule[@id != current()/../@id]">
                     <xsl:if test="position() &gt; 1">, </xsl:if>
-                    <a href="#{.}"><xsl:value-of select="." /></a>
+                    <a href="#{@id}"><xsl:value-of select="@id" /></a>
                   </xsl:for-each>
                 </td>
               </tr>

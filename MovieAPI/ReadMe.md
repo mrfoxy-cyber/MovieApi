@@ -35,6 +35,26 @@ converts the submitted operations to typed replacements. [MovieService](../Movie
 applies them to a copy and resolves references. The repository receives only the fields
 available through [IMovieWrite](../MovieAPI.Contracts/Repositories/WriteModels.cs).
 
+### Tagged service writes
+
+Mark a service implementation method with `[UnitOfWork]` and return
+`Task<ServiceResult<T>>`. [ServiceManager](../MovieAPI.Services/ServiceManager.cs)
+wraps each write-capable service. Call it through its interface so the
+[interceptor](../MovieAPI.Services/ServiceInterceptor.cs) runs. It checks signatures
+and binds handlers once per implementation. The cache holds no request data.
+Unmarked reads go directly to the service.
+
+The transaction includes the initial reads, staging, validation, save and deferred
+result completion. A rejected result skips saving. A successful result still
+completes when there are no edits. A deadlock can replay the operation, so keep
+external side effects outside the tagged method.
+
+For a batch of related repository edits, stage them together and call
+`SaveChangesAsync` directly. If a tagged service finds unsaved caller edits,
+it uses a separate tracker and joins any existing SQL transaction. It sees
+persisted rows, including earlier saves in that transaction. The caller retains
+its own pending edits for a later explicit save.
+
 ## Standard validation
 
 Keep `[Required]` and the other request annotations on DTOs. Put checks for
@@ -114,10 +134,10 @@ timestamps together.
 |---|---|---|
 | `ValidationError` for a field | `BusinessRuleValidationException` | 400 with the field and message |
 | `ConflictError` | `BusinessRuleConflictException` | 409 with the conflict details |
-| `ActorInUseError` | `ActorHasMoviesException` | `DeleteActorResult.HasMovies` and 409 |
+| `ActorInUseError` | `ActorHasMoviesException` | 409 with the actor-specific message |
 
 After rollback, [ServiceInterceptor](../MovieAPI.Services/ServiceInterceptor.cs)
-maps these exceptions for operations with a service result or actor deletion result.
+maps these exceptions to a failed `ServiceResult<T>`, preserving all field errors.
 Unsupported field descriptors and missing settings required for a save are internal
 errors and still raise exceptions. DTO annotations, entity setters and SQL constraints
 retain their existing behavior.
@@ -177,9 +197,9 @@ combines the decisions from the actor, budget, genre and review rules. The
 identifies which checks to run and records which movies and lookups each rule covers.
 
 The [index by frontier property](https://localhost:7262/docs/business-rules#frontier)
-links each edit to every rule that reads it. Each rule's **Frontier dependencies** table comes from the
-[RuleInput expressions](../MovieAPI.Services/BusinessRules/RuleInput.cs) used by
-the planner. Each expression compiles once and runs once per save attempt.
+and each rule's **Frontier dependencies** table use the mappings in
+[BusinessRules.xml](../MovieAPI.Core/Documentation/BusinessRules.xml).
+The guide links rules that share a validation plan field.
 For example, the title, actor deletion and genre deletion checks share the IDs of
 deleted movies. The database reader and the validator both use the same
 `RelationshipPlan` to decide which links survive the save.
@@ -447,19 +467,25 @@ ambiguous references fail the build. The compiler includes the shared `<design>`
 topics through `BusinessRuleSettings` and the rules through Core models. Building the API
 combines these with marked code and tagged tests in one HTML page beside the assembly.
 
-To change the scope of a rule, update the relevant static readonly `RuleInput<T>`
-and its consuming rule IDs. Select the specific edits, typed keys or settings in
-the expression and pass only those values to helpers. Bind a new input once with
-`.Evaluate(changes)` in `BusinessRuleValidator.Plan`, including its nested
-`Relationships` and `Limits` initializers. Use the resulting plan fields for lookups
-and validation. When several rules share one calculation, list their IDs on that
-input and reuse its result.
+To change the scope of a rule, update
+[PlanValidation](../MovieAPI.Services/BusinessRules/BusinessRuleValidator.cs)
+and its rule helpers. Read simple values directly from the frontier. Keep the
+two documentary predicates as expressions so EF can translate them into SQL.
 
-The [build tool](../tools/RuleInputs/Program.cs) reads these expressions directly.
-The guide build rejects missing or unknown rule IDs, unused inputs, duplicate
-bindings and helpers that receive the whole frontier. Keep the requirements in
-the XML and test each edit through the unit of work. The guide can only show
-dependencies the code actually reads.
+Document each frontier path and its plan field under the relevant `<businessRule>`
+in [BusinessRules.xml](../MovieAPI.Core/Documentation/BusinessRules.xml).
+For example, the cast limit uses both additions and removals to calculate net growth.
+
+```xml
+<input path="AddedCredits" target="IncreasedCasts" />
+<input path="RemovedCredits" target="IncreasedCasts" />
+```
+
+List shared mappings under each rule that uses the field. The build rejects missing,
+incomplete or duplicate mappings within a rule. The
+[guide tests](../MovieAPI.Tests/MetaTests/Coverage/BusinessRuleCoverageTests.cs)
+check path names, plan field coverage and links. These mappings are maintained by
+hand. Update the planning and SQL tests to verify what each edit actually does.
 
 The [PATCH sequence](Documentation/write-path.mmd) and
 [review refresh flowchart](Documentation/review-refresh.mmd) use pre-rendered SVGs
@@ -498,7 +524,7 @@ An omitted status means no decision has been recorded.
    Use `<enforcementScope>` to describe which writes and databases the guarantee covers
    and where it ends. Keep assumptions
    about future requirements in `<assumption>`.
-   Associate the rule ID with its executable inputs as described above.
+   Add the frontier paths and plan fields as described above.
    Group scenarios under `<requiredTests type="…">`. Give each scenario a stable ID
    using the rule ID and a suffix such as `-T01`. Keep existing IDs when reordering.
 

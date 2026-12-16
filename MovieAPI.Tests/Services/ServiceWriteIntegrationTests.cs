@@ -1,0 +1,166 @@
+using System.Data.Common;
+using Microsoft.Data.SqlClient;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using MovieAPI.Contracts.DTOs;
+using MovieAPI.Contracts.ServiceResults;
+using MovieAPI.Core.Errors;
+using MovieAPI.Core.Models;
+using MovieAPI.Data;
+using MovieAPI.Services;
+using MovieAPI.Tests.Fixtures;
+using Xunit;
+
+namespace MovieAPI.Tests.Services;
+
+[CriticalAsserts]
+[Trait("Priority", "Critical")]
+[Trait("Category", "Integration")]
+public class ServiceWriteIntegrationTests : DatabaseFixture
+{
+    [Fact]
+    public async Task RejectionBeforeSavingPreservesEarlierWritesEvenWithoutSavepoints()
+    {
+        var connection = new SqlConnectionStringBuilder(Db.Database.GetConnectionString())
+        {
+            MultipleActiveResultSets = true
+        };
+        await using var request = new MovieContext(new DbContextOptionsBuilder<MovieContext>()
+            .UseSqlServer(connection.ConnectionString).Options);
+        await using var outer = await request.Database.BeginTransactionAsync();
+        var genres = ServiceManager.Create(TestPersistence.Work(request)).Genres;
+        var earlier = await genres.CreateGenreAsync(new() { Name = "Earlier" });
+        Assert.True(earlier.IsSuccess);
+        var missing = await genres.DeleteGenreAsync(int.MaxValue);
+        Assert.Equal(ServiceError.NotFound, missing.Error);
+        await outer.CommitAsync();
+        Assert.Equal("Earlier", await Db.Genre.Select(g => g.Name).SingleAsync());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RejectedChangesCannotLeakIntoTheNextServiceWrite(bool nested)
+    {
+        await using var request = CreateContext();
+        await using var outer = nested ? await request.Database.BeginTransactionAsync() : null;
+        var work = TestPersistence.Work(request);
+        var rejected = await work.ExecuteWriteAsync<bool>(scope =>
+        {
+            scope.Genres.StageInsert("Rejected");
+            return Task.FromResult(ServiceResult<bool>.Failure(ServiceError.Validation, "Invalid"));
+        });
+
+        Assert.False(rejected.IsSuccess);
+        Assert.False(work.HasPendingChanges());
+        var saved = await ServiceManager.Create(work).Genres.CreateGenreAsync(new() { Name = "Accepted" });
+        Assert.True(saved.Value!.Id > 0);
+        if (outer is not null) await outer.CommitAsync();
+        Assert.Equal("Accepted", await Db.Genre.Select(g => g.Name).SingleAsync());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TaggedWritesNeitherSaveNorDiscardTheCallersPendingEdits(bool nested)
+    {
+        await using var request = CreateContext();
+        await using var outer = nested ? await request.Database.BeginTransactionAsync() : null;
+        var work = TestPersistence.Work(request);
+        var earlier = work.Genres.StageInsert("Caller");
+        var genres = ServiceManager.Create(work).Genres;
+        var rejected = await genres.CreateGenreAsync(new() { Name = "  " });
+        Assert.Equal(ServiceError.Validation, rejected.Error);
+        var created = await genres.CreateGenreAsync(new() { Name = "Service" });
+
+        Assert.True(created.Value!.Id > 0);
+        Assert.True(work.HasPendingChanges());
+        Assert.Equal(0, earlier().Id);
+        Assert.Equal("Service", await request.Genre.AsNoTracking().Select(g => g.Name).SingleAsync());
+        await work.SaveChangesAsync();
+        Assert.True(earlier().Id > 0);
+        if (outer is not null) await outer.CommitAsync();
+        Assert.Equal(["Caller", "Service"], await Db.Genre.OrderBy(g => g.Name).Select(g => g.Name).ToArrayAsync());
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task FailureDuringActorVerificationRollsBackBothInserts(bool nested, bool mars)
+    {
+        var connection = new SqlConnectionStringBuilder(Db.Database.GetConnectionString())
+        {
+            MultipleActiveResultSets = mars
+        };
+        var verify = new RejectVerification();
+        await using var request = new MovieContext(new DbContextOptionsBuilder<MovieContext>()
+            .UseSqlServer(connection.ConnectionString).AddInterceptors(verify).Options);
+        var work = TestPersistence.Work(request);
+        await using var outer = nested ? await request.Database.BeginTransactionAsync() : null;
+        work.Genres.StageInsert("Earlier");
+        await work.SaveChangesAsync();
+        request.SavedChanges += (_, _) => verify.AfterSave = true;
+        var actors = ServiceManager.Create(work).Actors;
+        var result = await actors.CreateActorAsync(new ActorCreateDTO { Name = "Alex", LastName = "Rivera" });
+
+        Assert.True(verify.AfterSave);
+        Assert.Equal(ServiceError.Conflict, result.Error);
+        Assert.Equal("Verification failed", result.Message);
+        Assert.Empty(request.ChangeTracker.Entries());
+        if (nested && !mars) await outer!.CommitAsync();
+        else Assert.Null(request.Database.CurrentTransaction);
+        Assert.Equal(!mars, await Db.Genre.AnyAsync(g => g.Name == "Earlier"));
+        Assert.False(await Db.Actor.AnyAsync());
+        Assert.False(await Db.Set<Person>().AnyAsync());
+    }
+
+    [Fact]
+    public async Task DeadlockAfterSavingReplaysTheWholeTaggedOperationWithFreshGeneratedIds()
+    {
+        await CreateMovieAsync();
+        await using var other = await Db.Database.BeginTransactionAsync();
+        await Db.Database.ExecuteSqlRawAsync("SELECT Id FROM dbo.MovieMetadata WITH (TABLOCKX, HOLDLOCK)");
+        await using var request = CreateContext();
+        await request.Database.OpenConnectionAsync();
+        await request.Database.ExecuteSqlRawAsync("SET DEADLOCK_PRIORITY LOW");
+        var attempts = new List<int>();
+        Task? competingWrite = null;
+        request.SavedChanges += (_, _) =>
+        {
+            attempts.Add(request.ChangeTracker.Entries<Genre>().Single().Property(g => g.Id).CurrentValue);
+            if (attempts.Count != 1) return;
+            // We own the new genre row. The other transaction owns the movie table.
+            competingWrite = LockGenresAsync();
+            request.Database.ExecuteSqlRaw("SELECT Id FROM dbo.MovieMetadata WITH (HOLDLOCK)");
+        };
+
+        var genres = ServiceManager.Create(TestPersistence.Work(request)).Genres;
+        var result = await genres.CreateGenreAsync(new() { Name = "Retry" });
+        await competingWrite!;
+        Assert.Equal(2, attempts.Count);
+        Assert.NotEqual(attempts[0], attempts[1]);
+        Assert.Equal(attempts[1], result.Value!.Id);
+        Assert.Equal(result.Value.Id, await Db.Genre.Where(g => g.Name == "Retry").Select(g => g.Id).SingleAsync());
+
+        async Task LockGenresAsync()
+        {
+            await Db.Database.ExecuteSqlRawAsync("SELECT Id FROM dbo.Genre WITH (TABLOCKX, HOLDLOCK)");
+            await other.CommitAsync();
+        }
+    }
+
+    // Reject the untracked verification read after EF has successfully written the actor and person.
+    private sealed class RejectVerification : DbCommandInterceptor
+    {
+        public bool AfterSave { get; set; }
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result,
+            CancellationToken cancellationToken = default)
+        {
+            if (AfterSave && command.CommandText.Contains("FROM [Actor]"))
+                throw new BusinessRuleConflictException("Verification failed");
+            return ValueTask.FromResult(result);
+        }
+    }
+}

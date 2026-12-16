@@ -41,14 +41,14 @@ public class MovieRuleIntegrationTests : DatabaseFixture
     [Theory]
     [Trait("BusinessRule", "BR-009")]
     [Trait("TestCase", "BR-009-T01")]
-    [InlineData(DeleteActorResult.Deleted)]
-    [InlineData(DeleteActorResult.NotFound)]
-    [InlineData(DeleteActorResult.HasMovies)]
-    public async Task ActorDeletionSavesOnlyForDeletedOutcome(DeleteActorResult expected)
+    [InlineData(null)]
+    [InlineData(ServiceError.NotFound)]
+    [InlineData(ServiceError.Conflict)]
+    public async Task ActorDeletionSavesOnlyForDeletedOutcome(ServiceError? expected)
     {
         var movie = await CreateMovieAsync(movieKey: "m03");
         var actor = movie.Actors.Single();
-        if (expected == DeleteActorResult.Deleted)
+        if (expected is null)
         {
             movie.Actors.Clear();
             await Db.SaveChangesAsync();
@@ -56,12 +56,15 @@ public class MovieRuleIntegrationTests : DatabaseFixture
         await using var request = CreateContext();
         var work = TestPersistence.Work(request);
         var actors = ServiceManager.Create(work).Actors;
-        var id = expected == DeleteActorResult.NotFound ? int.MaxValue : actor.Id;
+        var id = expected == ServiceError.NotFound ? int.MaxValue : actor.Id;
 
-        Assert.Equal(expected, await actors.DeleteActorAsync(id));
+        var result = await actors.DeleteActorAsync(id);
+        Assert.Equal(expected, result.Error);
+        if (result.IsSuccess) Assert.True(result.Value);
+        if (expected == ServiceError.Conflict) Assert.Equal(ErrorMessages.ActorHasMovies(id), result.Message);
         Assert.False(work.HasPendingChanges());
-        Assert.Equal(expected != DeleteActorResult.Deleted, await Db.Actor.AnyAsync(a => a.Id == actor.Id));
-        if (expected == DeleteActorResult.HasMovies)
+        Assert.Equal(expected.HasValue, await Db.Actor.AnyAsync(a => a.Id == actor.Id));
+        if (expected == ServiceError.Conflict)
             Assert.True(await Db.Actor.AnyAsync(a => a.Id == actor.Id && a.Movies.Any(m => m.Id == movie.Id)));
     }
 

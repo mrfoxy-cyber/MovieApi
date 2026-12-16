@@ -11,26 +11,14 @@ namespace MovieAPI.Services.BusinessRules;
 /// <summary>Decide which movies need reconciliation and how many of their newest reviews remain active.</summary>
 public static class ReviewRules
 {
-    internal static readonly RuleInput<bool> RequiresFullRefresh =
-        new(["BR-003"], f => f.Settings.MaxReviewsPerMovie.HasValue || f.Settings.MaxReviewsPerOlderMovie.HasValue ||
-            f.Settings.OlderMovieAgeThreshold.HasValue);
+    internal static bool RequiresFullRefresh(SettingEdits settings) =>
+        settings.MaxReviewsPerMovie.HasValue || settings.MaxReviewsPerOlderMovie.HasValue ||
+        settings.OlderMovieAgeThreshold.HasValue;
 
-    internal static readonly RuleInput<ImmutableArray<int>> MoviesWithChangedYear =
-        new(["BR-003"], f => ChangedYears(f.ReleaseYears, f.Added.For<MovieMetadata>()));
-
-    internal static readonly RuleInput<ImmutableHashSet<int>> AddedReviews =
-        new(["BR-003"], f => f.Added.For<Review>());
-
-    internal static readonly RuleInput<ImmutableHashSet<int>> DeletedReviews =
-        new(["BR-003"], f => f.Deleted.For<Review>());
-
-    internal static readonly RuleInput<ImmutableArray<ReviewEdit>> ReviewsForRefresh =
-        new(["BR-003"], f => AffectedReviews(f.Reviews, f.Deleted.For<Review>()));
-
-    private static ImmutableArray<int> ChangedYears(ImmutableArray<YearEdit> years, ImmutableHashSet<int> added) =>
+    internal static ImmutableArray<int> ChangedYears(ImmutableArray<YearEdit> years, ImmutableHashSet<int> added) =>
         [.. years.Where(y => !added.Contains(y.MovieId)).Select(y => y.MovieId)];
 
-    private static ImmutableArray<ReviewEdit> AffectedReviews(ImmutableArray<ReviewEdit> reviews, ImmutableHashSet<int> deleted) =>
+    internal static ImmutableArray<ReviewEdit> AffectedReviews(ImmutableArray<ReviewEdit> reviews, ImmutableHashSet<int> deleted) =>
         [.. reviews.Where(r => deleted.Contains(r.ReviewId) || r.MovieId.HasValue ||
             r.Archived.HasValue || r.CreationTimeChanged)];
 

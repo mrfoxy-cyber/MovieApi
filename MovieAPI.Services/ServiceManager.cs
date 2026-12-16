@@ -18,13 +18,13 @@ namespace MovieAPI.Services
         /// <remarks>ReportService only reads. It uses the same repository scope directly and avoids proxy dispatch on every report request.</remarks>
         public static ServiceManager Create(IUnitOfwork work, TimeProvider? clock = null)
         {
-            var persons = ServiceInterceptor<IPersonService>.Wrap(new PersonService(work), work);
             return new ServiceManager(
-                ServiceInterceptor<IActorService>.Wrap(new ActorService(work), work),
-                ServiceInterceptor<IMovieService>.Wrap(new MovieService(work, clock ?? TimeProvider.System), work),
-                ServiceInterceptor<IReviewService>.Wrap(new ReviewService(work), work),
-                ServiceInterceptor<IGenreService>.Wrap(new GenreService(work), work),
-                persons, new ReportService(work));
+                ServiceInterceptor<IActorService>.Wrap(w => new ActorService(w), work),
+                ServiceInterceptor<IMovieService>.Wrap(w => new MovieService(w, clock ?? TimeProvider.System), work),
+                ServiceInterceptor<IReviewService>.Wrap(w => new ReviewService(w), work),
+                ServiceInterceptor<IGenreService>.Wrap(w => new GenreService(w), work),
+                ServiceInterceptor<IPersonService>.Wrap(w => new PersonService(w), work),
+                new ReportService(work));
         }
 
         public ServiceManager(IActorService actors, IMovieService movies,

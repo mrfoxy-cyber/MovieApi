@@ -10,15 +10,7 @@ public enum ServiceError
 }
 
 // Services describe an outcome; controllers choose the HTTP response.
-public interface IServiceResult
-{
-    bool IsSuccess { get; }
-    Task CompleteAfterSaveAsync(int savedEntries);
-    IServiceResult AsFailure(ServiceError error, string message, string? field,
-        IReadOnlyDictionary<string, string[]>? errors);
-}
-
-public sealed class ServiceResult<T> : IServiceResult
+public sealed class ServiceResult<T>
 {
     private Func<int, Task<T>>? createValueAfterSave;
     public T? Value
@@ -50,11 +42,7 @@ public sealed class ServiceResult<T> : IServiceResult
     public static ServiceResult<T> SuccessAfterSave(Func<int, Task<T>> createValue) =>
         new() { createValueAfterSave = createValue ?? throw new ArgumentNullException(nameof(createValue)) };
 
-    IServiceResult IServiceResult.AsFailure(ServiceError error, string message, string? field,
-        IReadOnlyDictionary<string, string[]>? errors) =>
-        new ServiceResult<T> { Error = error, Message = message, Field = field, Errors = errors };
-
-    async Task IServiceResult.CompleteAfterSaveAsync(int savedEntries)
+    public async Task CompleteAfterSaveAsync(int savedEntries)
     {
         if (createValueAfterSave is null) return;
         Value = await createValueAfterSave(savedEntries);
@@ -75,6 +63,9 @@ public sealed class ServiceResult<T> : IServiceResult
         };
     }
 
-    public static ServiceResult<T> Failure(ServiceError error, string message, string? field = null)
-        => new() { Error = error, Message = message, Field = field };
+    public static ServiceResult<T> NotFound(string message) => Failure(ServiceError.NotFound, message);
+
+    public static ServiceResult<T> Failure(ServiceError error, string message, string? field = null,
+        IReadOnlyDictionary<string, string[]>? errors = null)
+        => new() { Error = error, Message = message, Field = field, Errors = errors };
 }

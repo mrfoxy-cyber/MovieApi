@@ -1,8 +1,8 @@
 using System.Collections.Immutable;
 using System.Linq.Expressions;
-using MovieAPI.Core.Changes;
 using MovieAPI.Contracts.BusinessRules;
 using MovieAPI.Contracts.Validation;
+using MovieAPI.Core.Changes;
 using MovieAPI.Core.Errors;
 using MovieAPI.Core.Models;
 using MovieAPI.Core.Rules;
@@ -13,8 +13,8 @@ namespace MovieAPI.Services.BusinessRules;
 public static class ActorRules
 {
     // BR-002 start
-    internal static readonly RuleInput<ImmutableArray<Credit>> MembershipChecks =
-        new(["BR-002"], f => f.AddedCredits.Where(c => c.MovieId > 0 && c.ActorId > 0).ToImmutableArray());
+    internal static ImmutableArray<Credit> MembershipChecks(ImmutableArray<Credit> added) =>
+        [.. added.Where(c => c.MovieId > 0 && c.ActorId > 0)];
 
     // BR-002 notes: A repeated assignment can succeed without inserting another row.
     internal static ConflictError? CheckAssignment(bool alreadyAssigned) =>
@@ -22,15 +22,6 @@ public static class ActorRules
     // BR-002 finish
 
     // BR-009 start
-    internal static readonly RuleInput<ImmutableHashSet<int>> DeletedActors =
-        new(["BR-009"], f => f.Deleted.For<Actor>());
-
-    internal static readonly RuleInput<ImmutableArray<Credit>> AddedCredits =
-        new(["BR-009"], f => f.AddedCredits);
-
-    internal static readonly RuleInput<ImmutableArray<Credit>> RemovedCredits =
-        new(["BR-009"], f => f.RemovedCredits);
-
     internal static ConflictError? ValidateDeletion(int actorId, RelationshipPlan changes, RelationshipFacts stored)
     {
         if (changes.AddedCredits.Any(c => c.ActorId == actorId) || stored.ActorsWithMovies.Contains(actorId))
@@ -45,13 +36,7 @@ public static class ActorRules
 
     private static readonly Func<MovieLimitFacts, bool> CastLimitExceeded = ExceedsCastLimit.Compile();
 
-    internal static readonly RuleInput<bool> CastLimitChanged =
-        new(["BR-005"], f => f.Settings.MaxActorsPerDocumentary.HasValue);
-
-    internal static readonly RuleInput<ImmutableArray<int>> IncreasedCasts =
-        new(["BR-005"], f => FindIncreasedCasts(f.AddedCredits, f.RemovedCredits));
-
-    private static ImmutableArray<int> FindIncreasedCasts(ImmutableArray<Credit> added, ImmutableArray<Credit> removed)
+    internal static ImmutableArray<int> FindIncreasedCasts(ImmutableArray<Credit> added, ImmutableArray<Credit> removed)
     {
         if (added.IsEmpty) return [];
         var counts = new Dictionary<int, int>();

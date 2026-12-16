@@ -7,6 +7,7 @@ using Microsoft.EntityFrameworkCore.Storage;
 using MovieAPI.Contracts.BusinessRules;
 using MovieAPI.Contracts.Validation;
 using MovieAPI.Contracts.Repositories;
+using MovieAPI.Contracts.ServiceResults;
 using MovieAPI.Core.Models;
 using MovieAPI.Core.Errors;
 
@@ -24,6 +25,8 @@ namespace MovieAPI.Data.Repositories
         private readonly IValidationService _validation;
         private readonly IBusinessRuleValidator _rules;
         private readonly ReviewRefresh _reviewRefresh;
+        private readonly TimeProvider _clock;
+        private long _saveVersion;
         private (Guid TransactionId, BusinessRuleSettings Settings)? _transactionSettings;
 
         public IMovieRepository Movies { get; }
@@ -39,7 +42,8 @@ namespace MovieAPI.Data.Repositories
             _context = context;
             _validation = validation;
             _rules = rules;
-            _reviewRefresh = new ReviewRefresh(context, rules, clock ?? TimeProvider.System);
+            _clock = clock ?? TimeProvider.System;
+            _reviewRefresh = new ReviewRefresh(context, rules, _clock);
 
             var movies = new MovieRepository(context, validation);
             Movies = movies;
@@ -81,23 +85,63 @@ namespace MovieAPI.Data.Repositories
             // A standalone save has already staged its changes. Only the full service
             // operation can replay them safely after a deadlock.
             _context.Database.CurrentTransaction is { } transaction
-                ? SaveInExistingTransactionAsync(transaction)
+                ? WithSavepointAsync(transaction, SavePendingChangesAsync)
                 : RunInTransactionAsync(SavePendingChangesAsync, maxDeadlockRetries: 0);
 
-        /// <summary>Protect a caller's earlier work if validation rejects a successful SQL write.</summary>
-        /// <remarks>EF's automatic savepoint only covers SaveChanges itself. With MARS, SQL Server
-        /// cannot use EF savepoints, so a failure must abort the transaction.</remarks>
-        private async Task<int> SaveInExistingTransactionAsync(IDbContextTransaction transaction)
+        /// <summary>Protect the whole service operation, including verification after a save.</summary>
+        public async Task<ServiceResult<T>> ExecuteWriteAsync<T>(Func<IUnitOfwork, Task<ServiceResult<T>>> action)
         {
-            const string savepoint = "BeforeMovieApiSave";
+            if (!HasPendingChanges()) return await RunWriteAsync(action);
+
+            // Only a caller with unsaved edits needs a separate tracker. Share its SQL transaction.
+            await using var scope = _context.CreateWriteScope();
+            if (_context.Database.CurrentTransaction is { } transaction)
+            {
+                scope.Database.SetDbConnection(_context.Database.GetDbConnection());
+                await scope.Database.UseTransactionAsync(transaction.GetDbTransaction());
+            }
+            var isolated = new UnitOfWork(scope, _validation, _rules, _clock);
+            try { return await isolated.RunWriteAsync(action); }
+            finally { _transactionSettings = null; }
+        }
+
+        private Task<ServiceResult<T>> RunWriteAsync<T>(Func<IUnitOfwork, Task<ServiceResult<T>>> action) =>
+            _context.Database.CurrentTransaction is { } transaction
+                ? WithSavepointAsync(transaction, () => action(this), result => result.IsSuccess)
+                : RunInTransactionAsync(() => action(this), maxDeadlockRetries: 2, accept: result => result.IsSuccess);
+
+        /// <summary>Protect earlier saves when joined writes fail. Without savepoints SQL Server must roll back the transaction.</summary>
+        private async Task<T> WithSavepointAsync<T>(IDbContextTransaction transaction, Func<Task<T>> action,
+            Func<T, bool>? accept = null)
+        {
+            var before = _saveVersion;
+            var savepoint = Guid.NewGuid().ToString("N");
             if (transaction.SupportsSavepoints)
                 await transaction.CreateSavepointAsync(savepoint);
 
+            T result;
             try
             {
-                return await SavePendingChangesAsync();
+                result = await action();
             }
             catch
+            {
+                await RollbackAsync();
+                throw;
+            }
+
+            if (accept is not null && !accept(result))
+            {
+                // A normal rejection before saving has no SQL writes to undo. In particular,
+                // preserve the caller's earlier saves when MARS disables savepoints.
+                if (!transaction.SupportsSavepoints && _saveVersion == before)
+                    _context.ChangeTracker.Clear();
+                else
+                    await RollbackAsync();
+            }
+            return result;
+
+            async Task RollbackAsync()
             {
                 _context.ChangeTracker.Clear();
                 _transactionSettings = null;
@@ -109,7 +153,6 @@ namespace MovieAPI.Data.Repositories
                     else
                         await transaction.RollbackAsync();
                 }
-                throw;
             }
         }
 
@@ -124,6 +167,7 @@ namespace MovieAPI.Data.Repositories
             var plan = _rules.PlanValidation(frontier);
             var reviews = await BeforeSaveAsync(plan);
             var saved = await _context.SaveChangesAsync(acceptAllChangesOnSuccess: false);
+            _saveVersion++;
             if (changes.SettingsChanged) _transactionSettings = null;
             if (plan.Limits.CheckCast || plan.Limits.CheckBudget)
             {
@@ -201,7 +245,8 @@ namespace MovieAPI.Data.Repositories
 
         /// <summary>Nested writes join the existing transaction. A standalone save starts its own serializable transaction.</summary>
         /// <remarks>On SQL Server error 1205 the unit of work can replay the full service operation up to twice. It clears tracked changes and reads settings again. A standalone save cannot reconstruct the caller’s earlier work, so it does not retry. Keep external side effects outside a retried operation.</remarks>
-        private async Task<T> RunInTransactionAsync<T>(Func<Task<T>> action, int maxDeadlockRetries)
+        private async Task<T> RunInTransactionAsync<T>(Func<Task<T>> action, int maxDeadlockRetries,
+            Func<T, bool>? accept = null)
         {
             if (_context.Database.CurrentTransaction is not null)
                 return await action();
@@ -214,7 +259,13 @@ namespace MovieAPI.Data.Repositories
                     await using var transaction = await _context.Database.BeginTransactionAsync(IsolationLevel.Serializable);
                     var result = await action();
 
-                    await transaction.CommitAsync();
+                    if (accept is not null && !accept(result))
+                    {
+                        _context.ChangeTracker.Clear();
+                        await transaction.RollbackAsync();
+                    }
+                    else
+                        await transaction.CommitAsync();
                     return result;
                 }
                 catch (Exception ex) when (attempt < maxDeadlockRetries &&

@@ -251,7 +251,7 @@ public class ReviewLimitIntegrationTests : DatabaseFixture
         var genre = Assert.Single((await reports.GetAverageRatingsAsync(new PagingParameters())).Items);
         Assert.Equal(11, genre.ReviewCount);
         Assert.Equal(expected, genre.AverageRating);
-        Assert.True(await reviews.DeleteReviewAsync(oldestId));
+        Assert.True((await reviews.DeleteReviewAsync(oldestId)).Value);
         var remaining = await reports.GetMovieWithMostReviewsAsync();
         Assert.Equal(10, remaining!.ReviewCount);
         Assert.Equal(saved.Average(r => (double)r.Rating), remaining.AverageRating);

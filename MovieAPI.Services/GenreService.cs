@@ -38,14 +38,14 @@ internal sealed class GenreService(IUnitOfwork unitOfWork) : IGenreService
     public async Task<ServiceResult<GenreDTO>> UpdateGenreAsync(int id, GenreUpdateDTO request)
     {
         if (await unitOfWork.Genres.GetGenreAsync(id) is null)
-            return ServiceResult<GenreDTO>.Failure(ServiceError.NotFound, ErrorMessages.GenreNotFound);
+            return ServiceResult<GenreDTO>.NotFound(ErrorMessages.GenreNotFound);
 
         var error = ValidationService.ValidateGenreName(request.Name);
         if (error is not null) return ServiceResult<GenreDTO>.Failure(error);
 
         var updated = await unitOfWork.Genres.StageUpdateAsync(id, request.Name);
         return updated is null
-            ? ServiceResult<GenreDTO>.Failure(ServiceError.NotFound, ErrorMessages.GenreNotFound)
+            ? ServiceResult<GenreDTO>.NotFound(ErrorMessages.GenreNotFound)
             : ServiceResult<GenreDTO>.Success(updated);
     }
 
@@ -56,6 +56,6 @@ internal sealed class GenreService(IUnitOfwork unitOfWork) : IGenreService
     {
         return await unitOfWork.Genres.StageDeleteAsync(id)
             ? ServiceResult<bool>.Success(true)
-            : ServiceResult<bool>.Failure(ServiceError.NotFound, ErrorMessages.GenreNotFound);
+            : ServiceResult<bool>.NotFound(ErrorMessages.GenreNotFound);
     }
 }

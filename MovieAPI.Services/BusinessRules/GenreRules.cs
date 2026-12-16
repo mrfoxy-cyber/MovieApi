@@ -1,8 +1,8 @@
 using System.Collections.Immutable;
-using MovieAPI.Core.Changes;
 using MovieAPI.Contracts.BusinessRules;
 using MovieAPI.Contracts.DTOs;
 using MovieAPI.Contracts.Validation;
+using MovieAPI.Core.Changes;
 using MovieAPI.Core.Errors;
 using MovieAPI.Core.Models;
 
@@ -14,28 +14,13 @@ internal static class GenreRules
     internal static bool IsDocumentary(string? genre) =>
         string.Equals(genre, Genre.Documentary, StringComparison.OrdinalIgnoreCase);
 
-    internal static readonly RuleInput<ImmutableArray<int>> MoviesChangingGenre =
-        new(["BR-005", "BR-006"], f => FindChangedMovies(f.Genres, f.Added.For<MovieMetadata>()));
-
-    internal static readonly RuleInput<ImmutableArray<int>> RenamedDocumentaries =
-        new(["BR-005", "BR-006"], f => FindDocumentaryRenames(f.RenamedGenres));
-
-    internal static readonly RuleInput<ImmutableHashSet<int>> AddedGenres =
-        new(["BR-005", "BR-006"], f => f.Added.For<Genre>());
-
-    private static ImmutableArray<int> FindChangedMovies(ImmutableArray<GenreEdit> genres, ImmutableHashSet<int> added) =>
+    internal static ImmutableArray<int> FindChangedMovies(ImmutableArray<GenreEdit> genres, ImmutableHashSet<int> added) =>
         [.. genres.Where(g => !added.Contains(g.MovieId)).Select(g => g.MovieId)];
 
-    private static ImmutableArray<int> FindDocumentaryRenames(ImmutableArray<GenreRename> renames) =>
+    internal static ImmutableArray<int> FindDocumentaryRenames(ImmutableArray<GenreRename> renames) =>
         [.. renames.Where(g => IsDocumentary(g.Name)).Select(g => g.GenreId)];
 
     // BR-010 start
-    internal static readonly RuleInput<ImmutableHashSet<int>> DeletedGenres =
-        new(["BR-010"], f => f.Deleted.For<Genre>());
-
-    internal static readonly RuleInput<ImmutableArray<GenreEdit>> Assignments =
-        new(["BR-010"], f => f.Genres);
-
     internal static ConflictError? ValidateDeletion(int genreId, RelationshipPlan changes, RelationshipFacts stored)
     {
         if (changes.Genres.Any(g => g.GenreId == genreId) || stored.GenresWithMovies.Contains(genreId))

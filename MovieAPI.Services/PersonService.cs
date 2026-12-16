@@ -2,6 +2,8 @@ using MovieAPI.Contracts.Services;
 using MovieAPI.Contracts.DTOs;
 using MovieAPI.Contracts.Repositories;
 using MovieAPI.Contracts.Pagination;
+using MovieAPI.Contracts.ServiceResults;
+using MovieAPI.Core.Errors;
 
 namespace MovieAPI.Services;
 
@@ -20,8 +22,13 @@ internal sealed class PersonService(IUnitOfwork unitOfWork) : IPersonService
     public Task<PersonDTO?> GetPersonByIdAsync(int id) => unitOfWork.Persons.GetPersonAsync(id);
 
     /// <summary>Let one tracked lookup establish existence and stage the correction. A separate existence query would repeat the lookup.</summary>
-    /// <returns>The proposed personal details, or null for a missing person. The interceptor skips the save in that case.</returns>
+    /// <returns>The proposed personal details or a not-found result.</returns>
     [UnitOfWork]
-    public Task<PersonDTO?> UpdatePersonAsync(int id, PersonUpdateDTO request) =>
-        unitOfWork.Persons.StageUpdateAsync(id, new PersonWrite(request.Name, request.LastName, request.BirthDate));
+    public async Task<ServiceResult<PersonDTO>> UpdatePersonAsync(int id, PersonUpdateDTO request)
+    {
+        var person = await unitOfWork.Persons.StageUpdateAsync(id,
+            new PersonWrite(request.Name, request.LastName, request.BirthDate));
+        return person is null ? ServiceResult<PersonDTO>.NotFound(ErrorMessages.PersonNotFound)
+            : ServiceResult<PersonDTO>.Success(person);
+    }
 }

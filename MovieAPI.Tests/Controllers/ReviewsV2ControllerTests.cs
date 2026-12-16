@@ -83,8 +83,9 @@ public class ReviewsV2ControllerTests
     [InlineData(false)]
     public async Task DeleteReviewReflectsServiceOutcome(bool deleted)
     {
-        var service = ControllerTestServices.Returns<IReviewService, bool>(
-            nameof(IReviewService.DeleteReviewAsync), deleted, 4);
+        var result = deleted ? ServiceResult<bool>.Success(true) : ServiceResult<bool>.NotFound("Missing");
+        var service = ControllerTestServices.Returns<IReviewService, ServiceResult<bool>>(
+            nameof(IReviewService.DeleteReviewAsync), result, 4);
         var controller = new ReviewsV2Controller(new ControllerTestServices { Reviews = service });
 
         var response = await controller.DeleteReview(4);

@@ -10,7 +10,6 @@ using Microsoft.Build.Utilities;
 public sealed class GenerateBusinessRules : Task
 {
     [Required] public string Definitions { get; set; }
-    [Required] public string RuleInputs { get; set; }
     [Required] public ITaskItem[] ImplementationDocs { get; set; }
     [Required] public ITaskItem[] Sources { get; set; }
     public ITaskItem[] TestSources { get; set; } = new ITaskItem[0];
@@ -36,19 +35,16 @@ public sealed class GenerateBusinessRules : Task
             }
 
             catalogue.Add(id, rule);
+            var inputs = rule.Elements("input").ToList();
+            if (inputs.Count == 0)
+                Log.LogError($"Business rule '{id}' has no documented frontier inputs.");
+            if (inputs.Any(input => string.IsNullOrWhiteSpace((string)input.Attribute("path")) ||
+                                    string.IsNullOrWhiteSpace((string)input.Attribute("target"))))
+                Log.LogError($"Each input for '{id}' needs a frontier path and a plan target.");
+            if (inputs.GroupBy(input => new { Path = (string)input.Attribute("path"), Target = (string)input.Attribute("target") })
+                .Any(group => group.Count() > 1))
+                Log.LogError($"Business rule '{id}' has duplicate frontier inputs.");
         }
-
-        foreach (var input in XDocument.Load(RuleInputs).Root.Elements("input"))
-        {
-            var id = (string)input.Attribute("rule");
-            if (catalogue.TryGetValue(id, out var rule))
-                rule.Add(input);
-            else
-                Log.LogError($"Unknown business rule '{id}' on {input.Attribute("name").Value}.");
-        }
-
-        foreach (var rule in catalogue.Where(entry => !entry.Value.Elements("input").Any()))
-            Log.LogError($"Business rule '{rule.Key}' has no executable frontier input in the validation plan.");
 
         foreach (var source in TestSources.OrderBy(item => item.ItemSpec, StringComparer.Ordinal))
             ReadTestLinks(source.GetMetadata("FullPath"));

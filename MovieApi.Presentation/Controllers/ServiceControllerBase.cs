@@ -6,6 +6,13 @@ namespace MovieAPI.Presentation.Controllers;
 /// <summary>Converts service errors into consistent HTTP responses.</summary>
 public abstract class ServiceControllerBase : ControllerBase
 {
+    protected ActionResult DeleteResponse(ServiceResult<bool> result) =>
+        result.IsSuccess ? NoContent() : WriteError(result);
+
+    // Keep the original empty 404 response on update and delete routes.
+    protected ActionResult WriteError<T>(ServiceResult<T> result) =>
+        result.Error == ServiceError.NotFound ? NotFound() : ToErrorResult(result);
+
     /// <summary>Maps a failed service result to an HTTP error.</summary>
     /// <typeparam name="T">The type of value the service returns on success.</typeparam>
     /// <param name="result">The failed service result.</param>

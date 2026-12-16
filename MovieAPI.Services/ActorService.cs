@@ -43,7 +43,7 @@ internal sealed class ActorService(IUnitOfwork unitOfWork) : IActorService
     {
         var membership = await unitOfWork.Movies.GetForCastAssignmentAsync(movieId, actorId);
         if (membership is null)
-            return ServiceResult<bool>.Failure(ServiceError.NotFound, ErrorMessages.MovieNotFound);
+            return ServiceResult<bool>.NotFound(ErrorMessages.MovieNotFound);
 
         if (ActorRules.CheckAssignment(membership.Value) is { } duplicate)
             return allowExistingAssignment
@@ -51,7 +51,7 @@ internal sealed class ActorService(IUnitOfwork unitOfWork) : IActorService
                 : ServiceResult<bool>.Failure(duplicate);
 
         if (!await unitOfWork.Actors.AnyAsync(actorId))
-            return ServiceResult<bool>.Failure(ServiceError.NotFound, ErrorMessages.ActorNotFound);
+            return ServiceResult<bool>.NotFound(ErrorMessages.ActorNotFound);
 
         await unitOfWork.Actors.StageActorAssignmentToMovieAsync(actorId, movieId);
         return ServiceResult<bool>.Success(true);
@@ -67,20 +67,24 @@ internal sealed class ActorService(IUnitOfwork unitOfWork) : IActorService
     }
 
     /// <summary>Return a distinct outcome for a missing actor, a successful deletion or an actor still credited in a movie.</summary>
-    /// <remarks>The service checks existence first. If validation finds remaining credits at save time, the interceptor maps the exception to <c>HasMovies</c>.</remarks>
+    /// <remarks>Remaining credits produce a conflict during save validation.</remarks>
     [UnitOfWork]
-    public async Task<DeleteActorResult> DeleteActorAsync(int id)
+    public async Task<ServiceResult<bool>> DeleteActorAsync(int id)
     {
         if (await unitOfWork.Actors.GetActorAsync(id) is null)
-            return DeleteActorResult.NotFound;
+            return ServiceResult<bool>.NotFound(ErrorMessages.ActorNotFound);
 
         await unitOfWork.Actors.StageDeleteAsync(id);
-        return DeleteActorResult.Deleted;
+        return ServiceResult<bool>.Success(true);
     }
 
     /// <summary>Update the stage name and personal details together so a rejected name change cannot leave a partial update.</summary>
     [UnitOfWork]
-    public Task<ActorDTO?> UpdateActorAsync(int id, ActorUpdateDTO request) =>
-        unitOfWork.Actors.StageUpdateAsync(id,
+    public async Task<ServiceResult<ActorDTO>> UpdateActorAsync(int id, ActorUpdateDTO request)
+    {
+        var actor = await unitOfWork.Actors.StageUpdateAsync(id,
             new ActorWrite(request.Name, request.LastName, request.BirthDate, request.StageName));
+        return actor is null ? ServiceResult<ActorDTO>.NotFound(ErrorMessages.ActorNotFound)
+            : ServiceResult<ActorDTO>.Success(actor);
+    }
 }

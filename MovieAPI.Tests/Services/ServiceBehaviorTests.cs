@@ -172,7 +172,9 @@ public class ServiceBehaviorTests
 
         var deleted = await ServiceManager.Create(work).Movies.DeleteMovieAsync(movie.Id);
 
-        Assert.Equal(exists, deleted);
+        Assert.Equal(exists, deleted.IsSuccess);
+        if (exists) Assert.True(deleted.Value);
+        else Assert.Equal(ServiceError.NotFound, deleted.Error);
         Assert.Equal(exists, staged);
         Assert.Equal(exists ? 1 : 0, work.SaveCalls);
         Assert.False(work.InTransaction);
@@ -560,7 +562,8 @@ public class ServiceBehaviorTests
 
         var persons = ServiceManager.Create(work).Persons;
         Assert.Null(await persons.GetPersonByIdAsync(7));
-        Assert.Null(await persons.UpdatePersonAsync(7, new PersonUpdateDTO { Name = "Alex", LastName = "Rivera" }));
+        var result = await persons.UpdatePersonAsync(7, new PersonUpdateDTO { Name = "Alex", LastName = "Rivera" });
+        Assert.Equal(ServiceError.NotFound, result.Error);
         Assert.Equal(new[] { false, true }, observedTransactions);
         Assert.Equal(0, work.SaveCalls);
     }

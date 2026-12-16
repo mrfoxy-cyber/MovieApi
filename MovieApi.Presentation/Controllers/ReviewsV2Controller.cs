@@ -104,6 +104,6 @@ public class ReviewsV2Controller(IServiceManager services) : ServiceControllerBa
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> DeleteReview(int id)
     {
-        return await services.Reviews.DeleteReviewAsync(id) ? NoContent() : NotFound();
+        return DeleteResponse(await services.Reviews.DeleteReviewAsync(id));
     }
 }

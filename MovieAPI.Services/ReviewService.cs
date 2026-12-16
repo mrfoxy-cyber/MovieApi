@@ -28,8 +28,7 @@ internal sealed class ReviewService(IUnitOfwork unitOfWork) : IReviewService
     public async Task<ServiceResult<PagedResult<ReviewDTO>>> GetReviewsByMovieIdAsync(int movieId, PagingParameters paging)
     {
         if (!await unitOfWork.Movies.AnyAsync(movieId))
-            return ServiceResult<PagedResult<ReviewDTO>>.Failure(ServiceError.NotFound,
-                ErrorMessages.MovieNotFound);
+            return ServiceResult<PagedResult<ReviewDTO>>.NotFound(ErrorMessages.MovieNotFound);
 
         var page = await unitOfWork.Reviews.GetReviewsAsync(paging, movieId);
         return ServiceResult<PagedResult<ReviewDTO>>.Success(page);
@@ -44,7 +43,7 @@ internal sealed class ReviewService(IUnitOfwork unitOfWork) : IReviewService
     public async Task<ServiceResult<ReviewDTO>> CreateReviewAsync(int movieId, ReviewCreateDTO request)
     {
         if (!await unitOfWork.Movies.AnyAsync(movieId))
-            return ServiceResult<ReviewDTO>.Failure(ServiceError.NotFound, ErrorMessages.MovieNotFound);
+            return ServiceResult<ReviewDTO>.NotFound(ErrorMessages.MovieNotFound);
 
         var errors = ValidationService.ValidateInput(request);
         if (errors.Count != 0) return ServiceResult<ReviewDTO>.InvalidInput(errors);
@@ -61,5 +60,8 @@ internal sealed class ReviewService(IUnitOfwork unitOfWork) : IReviewService
 
     /// <summary>Delete the rating permanently. If it occupied an active slot, the same transaction can restore an eligible archived review.</summary>
     [UnitOfWork]
-    public Task<bool> DeleteReviewAsync(int id) => unitOfWork.Reviews.StageDeleteAsync(id);
+    public async Task<ServiceResult<bool>> DeleteReviewAsync(int id) =>
+        await unitOfWork.Reviews.StageDeleteAsync(id)
+            ? ServiceResult<bool>.Success(true)
+            : ServiceResult<bool>.NotFound(ErrorMessages.ReviewNotFound);
 }

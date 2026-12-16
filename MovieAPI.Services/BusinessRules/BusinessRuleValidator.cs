@@ -1,9 +1,7 @@
-using System.Collections.Immutable;
-using System.Linq.Expressions;
 using MovieAPI.Contracts.BusinessRules;
 using MovieAPI.Contracts.Validation;
-using MovieAPI.Core.Errors;
 using MovieAPI.Core.Changes;
+using MovieAPI.Core.Errors;
 using MovieAPI.Core.Models;
 using MovieAPI.Core.Snapshots;
 
@@ -13,56 +11,51 @@ namespace MovieAPI.Services.BusinessRules;
 /// <remarks>All inputs are plain values. The same rules apply to service calls and standalone unit of work saves.</remarks>
 public sealed class BusinessRuleValidator : IBusinessRuleValidator
 {
-    // BR-011 start
-    private static readonly RuleInput<ImmutableArray<ReferenceEdit>> ReferencesToCheck =
-        new(["BR-011"], f => f.References);
-    // BR-011 finish
-
-    // Keeping the initializer inspectable lets the build check exactly which inputs the planner uses.
-    internal static readonly Expression<Func<ChangeFrontier, ValidationPlan>> Plan = changes => new ValidationPlan(changes)
-    {
-        References = ReferencesToCheck.Evaluate(changes),
-        Relationships = new RelationshipPlan
-        {
-            Titles = MovieRules.WrittenTitles.Evaluate(changes),
-            DeletedMovies = MovieRules.DeletedMovies.Evaluate(changes),
-            Details = MovieDetailsRules.OwnershipLinks.Evaluate(changes),
-            DeletedDetails = MovieDetailsRules.DeletedDetails.Evaluate(changes),
-            Membership = ActorRules.MembershipChecks.Evaluate(changes),
-            AddedCredits = ActorRules.AddedCredits.Evaluate(changes),
-            RemovedCredits = ActorRules.RemovedCredits.Evaluate(changes),
-            DeletedActors = ActorRules.DeletedActors.Evaluate(changes),
-            Genres = GenreRules.Assignments.Evaluate(changes),
-            DeletedGenres = GenreRules.DeletedGenres.Evaluate(changes)
-        },
-        Amounts = BudgetRules.AmountsToCheck.Evaluate(changes),
-        MinimumBudget = BudgetRules.ProposedMinimum.Evaluate(changes),
-        Reviews = ReviewRules.ReviewsForRefresh.Evaluate(changes),
-        AddedReviews = ReviewRules.AddedReviews.Evaluate(changes),
-        DeletedReviews = ReviewRules.DeletedReviews.Evaluate(changes),
-        MoviesWithChangedYear = ReviewRules.MoviesWithChangedYear.Evaluate(changes),
-        RefreshAllReviews = ReviewRules.RequiresFullRefresh.Evaluate(changes),
-        Limits = new MovieLimitPlan
-        {
-            ExceedsCastLimit = ActorRules.ExceedsCastLimit,
-            ExceedsBudgetLimit = BudgetRules.ExceedsBudgetLimit,
-            AllCasts = ActorRules.CastLimitChanged.Evaluate(changes),
-            AllBudgets = BudgetRules.BudgetLimitChanged.Evaluate(changes),
-            MovieIds = GenreRules.MoviesChangingGenre.Evaluate(changes),
-            GenreIds = GenreRules.RenamedDocumentaries.Evaluate(changes),
-            IncreasedCasts = ActorRules.IncreasedCasts.Evaluate(changes),
-            DetailsIds = BudgetRules.ChangedDetails.Evaluate(changes),
-            BudgetIds = BudgetRules.ChangedBudgets.Evaluate(changes),
-            CurrencyIds = BudgetRules.RenamedCurrencies.Evaluate(changes),
-            AddedGenres = GenreRules.AddedGenres.Evaluate(changes),
-            AddedCurrencies = BudgetRules.AddedCurrencies.Evaluate(changes)
-        }
-    };
-
-    private static readonly Func<ChangeFrontier, ValidationPlan> BuildPlan = Plan.Compile();
-
     /// <summary>Decide which checks need stored facts. New movies get their cast and budget through their own edits.</summary>
-    public ValidationPlan PlanValidation(ChangeFrontier changes) => BuildPlan(changes);
+    public ValidationPlan PlanValidation(ChangeFrontier changes)
+    {
+        var addedMovies = changes.Added.For<MovieMetadata>();
+        var deletedReviews = changes.Deleted.For<Review>();
+        return new ValidationPlan(changes)
+        {
+            References = changes.References,
+            Relationships = new RelationshipPlan
+            {
+                Titles = changes.Titles,
+                DeletedMovies = changes.Deleted.For<MovieMetadata>(),
+                Details = changes.Details,
+                DeletedDetails = changes.Deleted.For<MovieDetails>(),
+                Membership = ActorRules.MembershipChecks(changes.AddedCredits),
+                AddedCredits = changes.AddedCredits,
+                RemovedCredits = changes.RemovedCredits,
+                DeletedActors = changes.Deleted.For<Actor>(),
+                Genres = changes.Genres,
+                DeletedGenres = changes.Deleted.For<Genre>()
+            },
+            Amounts = [.. changes.Budgets.Where(b => b.Amount.HasValue).Select(b => b.Amount!.Value)],
+            MinimumBudget = changes.Settings.MinMovieBudget,
+            Reviews = ReviewRules.AffectedReviews(changes.Reviews, deletedReviews),
+            AddedReviews = changes.Added.For<Review>(),
+            DeletedReviews = deletedReviews,
+            MoviesWithChangedYear = ReviewRules.ChangedYears(changes.ReleaseYears, addedMovies),
+            RefreshAllReviews = ReviewRules.RequiresFullRefresh(changes.Settings),
+            Limits = new MovieLimitPlan
+            {
+                ExceedsCastLimit = ActorRules.ExceedsCastLimit,
+                ExceedsBudgetLimit = BudgetRules.ExceedsBudgetLimit,
+                AllCasts = changes.Settings.MaxActorsPerDocumentary.HasValue,
+                AllBudgets = changes.Settings.MaxDocumentaryBudget.HasValue,
+                MovieIds = GenreRules.FindChangedMovies(changes.Genres, addedMovies),
+                GenreIds = GenreRules.FindDocumentaryRenames(changes.RenamedGenres),
+                IncreasedCasts = ActorRules.FindIncreasedCasts(changes.AddedCredits, changes.RemovedCredits),
+                DetailsIds = [.. changes.Details.Select(d => d.DetailsId)],
+                BudgetIds = [.. changes.Budgets.Select(b => b.BudgetId)],
+                CurrencyIds = changes.RenamedCurrencies,
+                AddedGenres = changes.Added.For<Genre>(),
+                AddedCurrencies = changes.Added.For<Currencies>()
+            }
+        };
+    }
 
     public ValidationError? ValidateCast(BusinessRuleSettings settings, MovieLimitSnapshot movie,
         bool castIncreased, bool ruleOrGenreChanged) =>

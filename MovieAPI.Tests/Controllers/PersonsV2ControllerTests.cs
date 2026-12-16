@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Mvc;
 using MovieAPI.Contracts.Services;
+using MovieAPI.Contracts.ServiceResults;
 using MovieAPI.Contracts.DTOs;
 using MovieAPI.Contracts.Pagination;
 using MovieAPI.Presentation.Controllers;
@@ -42,8 +43,8 @@ public class PersonsV2ControllerTests
     {
         var request = new PersonUpdateDTO { Name = "Alex", LastName = "Rivera" };
         var saved = new PersonDTO { Id = 3, Name = request.Name, LastName = request.LastName };
-        var service = ControllerTestServices.Returns<IPersonService, PersonDTO?>(
-            nameof(IPersonService.UpdatePersonAsync), saved, 3, request);
+        var service = ControllerTestServices.Returns<IPersonService, ServiceResult<PersonDTO>>(
+            nameof(IPersonService.UpdatePersonAsync), ServiceResult<PersonDTO>.Success(saved), 3, request);
         var controller = new PersonsV2Controller(new ControllerTestServices { Persons = service });
 
         var response = await controller.UpdatePerson(3, request);

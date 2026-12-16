@@ -59,7 +59,7 @@ internal sealed class MovieService(IUnitOfwork unitOfWork, TimeProvider clock) :
     public async Task<ServiceResult<bool>> PutMovieDetailsAsync(int id, MovieDetailsUpdateDTO request)
     {
         if (!await unitOfWork.Movies.AnyAsync(id))
-            return ServiceResult<bool>.Failure(ServiceError.NotFound, ErrorMessages.MovieNotFound);
+            return ServiceResult<bool>.NotFound(ErrorMessages.MovieNotFound);
 
         var errors = ValidationService.ValidateInput(request);
         if (BudgetValidation.ValidateAmount(request.BudgetAmount) is { } amount) errors.Add(amount);
@@ -72,7 +72,10 @@ internal sealed class MovieService(IUnitOfwork unitOfWork, TimeProvider clock) :
 
     /// <summary>Use an explicit operation for removal so omitting details from a metadata update cannot erase them.</summary>
     [UnitOfWork]
-    public Task<bool> DeleteMovieDetailsAsync(int id) => unitOfWork.Movies.StageDeleteDetailsAsync(id);
+    public async Task<ServiceResult<bool>> DeleteMovieDetailsAsync(int id) =>
+        await unitOfWork.Movies.StageDeleteDetailsAsync(id)
+            ? ServiceResult<bool>.Success(true)
+            : ServiceResult<bool>.NotFound(ErrorMessages.MovieDetailsNotFound);
 
     /// <summary>Check creation-specific constraints before copying the input to the common movie representation.</summary>
     /// <remarks>
@@ -234,9 +237,12 @@ internal sealed class MovieService(IUnitOfwork unitOfWork, TimeProvider clock) :
     }
 
     private static ServiceResult<MovieDTO> MissingMovie() =>
-        ServiceResult<MovieDTO>.Failure(ServiceError.NotFound, ErrorMessages.MovieNotFound);
+        ServiceResult<MovieDTO>.NotFound(ErrorMessages.MovieNotFound);
 
     /// <summary>Use the repository's deletion result to skip saving when the movie is already absent.</summary>
     [UnitOfWork]
-    public Task<bool> DeleteMovieAsync(int id) => unitOfWork.Movies.StageDeleteAsync(id);
+    public async Task<ServiceResult<bool>> DeleteMovieAsync(int id) =>
+        await unitOfWork.Movies.StageDeleteAsync(id)
+            ? ServiceResult<bool>.Success(true)
+            : ServiceResult<bool>.NotFound(ErrorMessages.MovieNotFound);
 }

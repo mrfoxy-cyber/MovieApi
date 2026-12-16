@@ -5,6 +5,7 @@ namespace MovieAPI.Core.Errors;
 public static class ErrorMessages
 {
     public const string MovieNotFound = "The movie does not exist.";
+    public const string MovieDetailsNotFound = "The movie details do not exist.";
     public const string NoReviewedMovies = "No movies have reviews yet.";
     public const string ActorNotFound = "The actor does not exist.";
     public const string GenreNotFound = "The genre does not exist.";

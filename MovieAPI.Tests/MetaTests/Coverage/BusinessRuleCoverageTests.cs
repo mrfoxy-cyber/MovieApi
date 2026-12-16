@@ -26,19 +26,42 @@ public class BusinessRuleCoverageTests
     }
 
     [Fact]
-    public void EveryRuleHasExecutableInputsAndSharedExpressionsLinkBackToAllConsumers()
+    public void GuideListsEachCatalogueMappingAndLinksRulesSharingAPlanField()
     {
         var inputs = GuideInputs();
-        foreach (var group in inputs.GroupBy(row => row.Input))
+        var mappings = SourceRules().SelectMany(rule => rule.Elements("input").Select(input =>
+            (rule.Attribute("id")!.Value, input.Attribute("path")!.Value, input.Attribute("target")!.Value)));
+        Assert.Equal(mappings.Order(), inputs.Select(row => (row.Rule, row.Path, row.Target)).Order());
+        foreach (var group in inputs.GroupBy(row => row.Target))
         {
             var consumers = group.Select(row => row.Rule).Distinct().Order().ToArray();
-            Assert.Single(group.Select(row => row.Target).Distinct());
             foreach (var row in group)
             {
                 Assert.Equal(consumers.Where(rule => rule != row.Rule), row.Shared.Order());
                 Assert.Equal(consumers, group.Where(other => other.Path == row.Path).Select(other => other.Rule).Order());
             }
         }
+
+        Assert.Equal(["BR-001", "BR-009", "BR-010"],
+            inputs.Where(row => row.Target == nameof(RelationshipPlan.DeletedMovies)).Select(row => row.Rule).Order());
+    }
+
+    [Fact]
+    public void CatalogueUsesKnownFrontierPathsAndCoversAllPlanFields()
+    {
+        var inputs = GuideInputs();
+        var paths = typeof(ChangeFrontier).GetProperties()
+            .Where(p => p.PropertyType != typeof(SettingEdits) && p.PropertyType != typeof(EntityIds))
+            .Select(p => p.Name).ToHashSet();
+        foreach (var setting in typeof(SettingEdits).GetProperties())
+            paths.Add($"{nameof(ChangeFrontier.Settings)}.{setting.Name}");
+        foreach (var model in typeof(MovieMetadata).Assembly.GetTypes().Where(t => t.Namespace == typeof(MovieMetadata).Namespace))
+        {
+            paths.Add($"{nameof(ChangeFrontier.Added)}.For<{model.Name}>()");
+            paths.Add($"{nameof(ChangeFrontier.Deleted)}.For<{model.Name}>()");
+        }
+        foreach (var input in inputs)
+            Assert.Contains(input.Path, paths);
 
         var fields = new[] { typeof(ValidationPlan), typeof(RelationshipPlan), typeof(MovieLimitPlan) }
             .SelectMany(type => type.GetProperties())
@@ -65,9 +88,8 @@ public class BusinessRuleCoverageTests
         var inputs = GuideInputs();
         var cast = inputs.Where(row => row.Rule == "BR-005").ToDictionary(row => row.Path);
         var budget = inputs.Where(row => row.Rule == "BR-006").ToDictionary(row => row.Path);
-        Assert.Equal("ActorRules.IncreasedCasts", cast["AddedCredits"].Input);
         Assert.Equal("IncreasedCasts", cast["AddedCredits"].Target);
-        Assert.Equal(cast["AddedCredits"].Input, cast["RemovedCredits"].Input);
+        Assert.Equal(cast["AddedCredits"].Target, cast["RemovedCredits"].Target);
         Assert.Equal("AllCasts", cast["Settings.MaxActorsPerDocumentary"].Target);
         Assert.Equal("AllBudgets", budget["Settings.MaxDocumentaryBudget"].Target);
         Assert.DoesNotContain("Budgets", cast.Keys);
@@ -75,16 +97,19 @@ public class BusinessRuleCoverageTests
         Assert.Equal("DetailsIds", budget["Details"].Target);
         Assert.Equal("BudgetIds", budget["Budgets"].Target);
         Assert.Equal("CurrencyIds", budget["RenamedCurrencies"].Target);
-        foreach (var path in new[] { "Added.For<MovieMetadata>()", "Genres", "RenamedGenres" })
+        foreach (var path in new[] { "Added.For<MovieMetadata>()", "Genres", "RenamedGenres", "Added.For<Genre>()" })
         {
             Assert.Contains("BR-006", cast[path].Shared);
             Assert.Contains("BR-005", budget[path].Shared);
-            Assert.Equal(cast[path].Input, budget[path].Input);
-            Assert.Equal(path == "RenamedGenres" ? "GenreIds" : "MovieIds", cast[path].Target);
+            Assert.Equal(cast[path].Target, budget[path].Target);
         }
+        Assert.Equal("MovieIds", cast["Added.For<MovieMetadata>()"].Target);
+        Assert.Equal("MovieIds", cast["Genres"].Target);
+        Assert.Equal("GenreIds", cast["RenamedGenres"].Target);
+        Assert.Equal("AddedGenres", cast["Added.For<Genre>()"].Target);
     }
 
-    private sealed record GuideInput(string Rule, string Path, string Input, string Target, string[] Shared);
+    private sealed record GuideInput(string Rule, string Path, string Target, string[] Shared);
     private static readonly string Guide = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "BusinessRules.html"));
 
     private static IEnumerable<XElement> TableRows(string id)
@@ -105,12 +130,12 @@ public class BusinessRuleCoverageTests
             foreach (var row in rows)
             {
                 var cells = row.Elements("td").ToArray();
-                var shared = cells[2].Elements("a").Select(a =>
+                var shared = cells[1].Elements("a").Select(a =>
                 {
                     Assert.Equal("#" + a.Value, (string?)a.Attribute("href"));
                     return a.Value;
                 }).ToArray();
-                inputs.Add(new(rule, row.Element("th")!.Value, cells[0].Value, cells[1].Value, shared));
+                inputs.Add(new(rule, row.Element("th")!.Value, cells[0].Value, shared));
             }
         }
         return inputs;

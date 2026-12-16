@@ -11,11 +11,11 @@ namespace MovieAPI.Contracts.Services
         Task<MovieDTO?> GetMovieByIdAsync(int id);
         Task<MovieDTO?> GetMovieWithActorsAsync(int id);
         Task<ServiceResult<bool>> PutMovieDetailsAsync(int id, MovieDetailsUpdateDTO request);
-        Task<bool> DeleteMovieDetailsAsync(int id);
+        Task<ServiceResult<bool>> DeleteMovieDetailsAsync(int id);
         Task<ServiceResult<MovieDTO>> CreateMovieAsync(MovieCreateDTO request);
         Task<ServiceResult<MovieDTO>> UpdateMovieAsync(int id, MovieUpdateDTO request);
         /// <summary>Apply typed replacements to one movie. A missing movie takes precedence over an input error recorded by the patch mapper.</summary>
         Task<ServiceResult<MovieDTO>> PatchMovieAsync(int id, MoviePatch patch);
-        Task<bool> DeleteMovieAsync(int id);
+        Task<ServiceResult<bool>> DeleteMovieAsync(int id);
     }
 }

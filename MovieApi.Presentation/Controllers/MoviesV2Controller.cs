@@ -132,7 +132,7 @@ public class MoviesV2Controller(IServiceManager services) : ServiceControllerBas
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> DeleteMovieDetails(int id) =>
-        await services.Movies.DeleteMovieDetailsAsync(id) ? NoContent() : NotFound();
+        DeleteResponse(await services.Movies.DeleteMovieDetailsAsync(id));
 
     /// <summary>Creates a movie with a unique title.</summary>
     /// <remarks>You can add details later with PUT /api/v2/movies/{id}/details. If you supply both genre fields, they must identify the same genre.</remarks>
@@ -227,6 +227,6 @@ public class MoviesV2Controller(IServiceManager services) : ServiceControllerBas
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> DeleteMovie(int id)
     {
-        return await services.Movies.DeleteMovieAsync(id) ? NoContent() : NotFound();
+        return DeleteResponse(await services.Movies.DeleteMovieAsync(id));
     }
 }

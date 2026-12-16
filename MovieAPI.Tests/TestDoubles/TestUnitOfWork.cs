@@ -1,4 +1,5 @@
 using MovieAPI.Contracts.Repositories;
+using MovieAPI.Contracts.ServiceResults;
 using MovieAPI.Core.Models;
 
 namespace MovieAPI.Tests.TestDoubles;
@@ -26,6 +27,9 @@ public sealed class TestUnitOfWork : IUnitOfwork
     public bool HasPendingChanges() => PendingChanges;
     public Func<Task<int>> Save { get; set; } = () => Task.FromResult(1);
     public bool InTransaction { get; private set; }
+    public Task<ServiceResult<T>> ExecuteWriteAsync<T>(Func<IUnitOfwork, Task<ServiceResult<T>>> action) =>
+        ExecuteInTransactionAsync(() => action(this));
+
     public async Task<T> ExecuteInTransactionAsync<T>(Func<Task<T>> action)
     {
         if (InTransaction) return await action();

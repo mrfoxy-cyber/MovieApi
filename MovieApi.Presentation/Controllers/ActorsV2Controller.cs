@@ -7,7 +7,6 @@ using MovieAPI.Presentation.Responses;
 using MovieAPI.Contracts.Pagination;
 using MovieAPI.Contracts.ServiceResults;
 
-using MovieAPI.Core.Errors;
 
 namespace MovieAPI.Presentation.Controllers
 {
@@ -86,14 +85,10 @@ namespace MovieAPI.Presentation.Controllers
         [ProducesResponseType<ProblemDetails>(StatusCodes.Status415UnsupportedMediaType)]
         public async Task<IActionResult> PutActor(int id, ActorUpdateDTO request)
         {
-            var actor = await services.Actors.UpdateActorAsync(id, request);
-
-            if (actor is null)
-            {
-                return NotFound();
-            }
-
-            return Ok(new ActorChangeResponse("Actor updated successfully.", actor.Id));
+            var result = await services.Actors.UpdateActorAsync(id, request);
+            return result.IsSuccess
+                ? Ok(new ActorChangeResponse("Actor updated successfully.", result.Value!.Id))
+                : WriteError(result);
         }
 
         /// <summary>Deletes an actor who has no movie credits.</summary>
@@ -109,16 +104,11 @@ namespace MovieAPI.Presentation.Controllers
         {
             var result = await services.Actors.DeleteActorAsync(id);
 
-            return result switch
-            {
-                DeleteActorResult.NotFound => NotFound(),
-                DeleteActorResult.HasMovies => Problem(
-                    statusCode: 409,
-                    title: ApiMessages.ActorCannotBeDeletedTitle,
-                    detail: ErrorMessages.ActorHasMovies(id)),
-                DeleteActorResult.Deleted => Ok(new ActorChangeResponse("Actor deleted successfully.", id)),
-                _ => throw new InvalidOperationException(ApiMessages.UnknownActorDeletionResult)
-            };
+            if (result.Error == ServiceError.Conflict && result.Errors is null)
+                return Problem(statusCode: 409, title: ApiMessages.ActorCannotBeDeletedTitle, detail: result.Message);
+            return result.IsSuccess
+                ? Ok(new ActorChangeResponse("Actor deleted successfully.", id))
+                : WriteError(result);
         }
 
         /// <summary>Adds an existing actor to a movie’s cast.</summary>

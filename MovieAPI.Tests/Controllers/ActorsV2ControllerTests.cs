@@ -59,8 +59,8 @@ public class ActorsV2ControllerTests
     public async Task PutActorReturnsNotFoundForMissingActor()
     {
         var request = new ActorUpdateDTO { Name = "Alex", LastName = "Rivera" };
-        var service = ControllerTestServices.Returns<IActorService, ActorDTO?>(
-            nameof(IActorService.UpdateActorAsync), null, 3, request);
+        var service = ControllerTestServices.Returns<IActorService, ServiceResult<ActorDTO>>(
+            nameof(IActorService.UpdateActorAsync), ServiceResult<ActorDTO>.NotFound("Missing"), 3, request);
         var controller = new ActorsV2Controller(new ControllerTestServices { Actors = service });
 
         var response = await controller.PutActor(3, request);
@@ -74,8 +74,9 @@ public class ActorsV2ControllerTests
     [Trait("TestCase", "BR-009-T02")]
     public async Task DeleteActorAssignedToMovieReturnsConflict()
     {
-        var service = ControllerTestServices.Returns<IActorService, DeleteActorResult>(
-            nameof(IActorService.DeleteActorAsync), DeleteActorResult.HasMovies, 3);
+        var service = ControllerTestServices.Returns<IActorService, ServiceResult<bool>>(
+            nameof(IActorService.DeleteActorAsync), ServiceResult<bool>.Failure(ServiceError.Conflict,
+                MovieAPI.Core.Errors.ErrorMessages.ActorHasMovies(3)), 3);
         var controller = new ActorsV2Controller(new ControllerTestServices { Actors = service });
 
         var response = await controller.DeleteActor(3);

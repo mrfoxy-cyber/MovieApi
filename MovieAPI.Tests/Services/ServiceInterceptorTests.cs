@@ -12,6 +12,54 @@ namespace MovieAPI.Tests.Services;
 public class ServiceInterceptorTests
 {
     [Fact]
+    public async Task CachedHandlersUseTheCurrentScopeAndPropagateSynchronousErrors()
+    {
+        var error = new InvalidOperationException("Staging failed");
+        var first = new TestUnitOfWork
+        {
+            Genres = RepositoryStub.For<IGenreRepository>((_, _) => throw error)
+        };
+        var second = new TestUnitOfWork
+        {
+            Genres = RepositoryStub.For<IGenreRepository>((_, _) =>
+                (Func<GenreDTO>)(() => new GenreDTO { Id = 17, Name = "Comedy" }))
+        };
+        var one = ServiceManager.Create(first).Genres;
+        var two = ServiceManager.Create(second).Genres;
+        var request = new GenreCreateDTO { Name = "Comedy" };
+        Assert.Same(error, await Assert.ThrowsAsync<InvalidOperationException>(() => one.CreateGenreAsync(request)));
+        Assert.Equal(17, (await two.CreateGenreAsync(request)).Value!.Id);
+        Assert.False(first.InTransaction);
+        Assert.False(second.InTransaction);
+        Assert.Equal(0, first.SaveCalls);
+        Assert.Equal(0, second.SaveCalls);
+    }
+
+    [Theory]
+    [InlineData(ServiceError.Validation)]
+    [InlineData(ServiceError.Conflict)]
+    public async Task SaveErrorsKeepAllFieldsAndSkipDeferredCompletion(ServiceError expected)
+    {
+        var errors = new Dictionary<string, string[]> { ["Name"] = ["First"], ["Id"] = ["Second"] };
+        Exception failure = expected == ServiceError.Validation
+            ? new BusinessRuleValidationException("Invalid", "Name") { Errors = errors }
+            : new BusinessRuleConflictException("Invalid", field: "Name") { Errors = errors };
+        var work = new TestUnitOfWork
+        {
+            PendingChanges = true,
+            Genres = RepositoryStub.For<IGenreRepository>((_, _) =>
+                (Func<GenreDTO>)(() => throw new InvalidOperationException("Premature completion"))),
+            Save = () => Task.FromException<int>(failure)
+        };
+        var result = await ServiceManager.Create(work).Genres.CreateGenreAsync(new() { Name = "Comedy" });
+        Assert.Equal(expected, result.Error);
+        Assert.Equal("Name", result.Field);
+        Assert.Equal(errors, result.Errors);
+        Assert.Throws<InvalidOperationException>(() => result.Value);
+        Assert.False(work.InTransaction);
+    }
+
+    [Fact]
     public async Task OnlyCompletedSuccessCanReturnAValueIncludingFalseOrNull()
     {
         var failed = ServiceResult<bool>.Failure(ServiceError.NotFound, "Missing");
@@ -19,7 +67,7 @@ public class ServiceInterceptorTests
 
         var pending = ServiceResult<bool>.SuccessAfterSave(() => false);
         Assert.Throws<InvalidOperationException>(() => pending.Value);
-        await ((IServiceResult)pending).CompleteAfterSaveAsync(1);
+        await pending.CompleteAfterSaveAsync(1);
         Assert.False(pending.Value);
         Assert.Null(ServiceResult<string?>.Success(null).Value);
     }

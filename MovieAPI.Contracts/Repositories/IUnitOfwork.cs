@@ -1,4 +1,5 @@
 ﻿using MovieAPI.Core.Models;
+using MovieAPI.Contracts.ServiceResults;
 
 namespace MovieAPI.Contracts.Repositories
 {
@@ -22,7 +23,10 @@ namespace MovieAPI.Contracts.Repositories
         /// <summary>Validate the pending changes and save them in the same transaction.</summary>
         Task<int> SaveChangesAsync();
 
-        /// <summary>Runs a service write in one transaction, including its checks and any saves.</summary>
+        /// <summary>Protect a tagged write through result completion. Use the supplied scope so caller edits stay separate.</summary>
+        Task<ServiceResult<T>> ExecuteWriteAsync<T>(Func<IUnitOfwork, Task<ServiceResult<T>>> action);
+
+        /// <summary>Run a replayable operation, including its checks and any saves.</summary>
         /// <remarks>
         /// Nested calls share the outer transaction. Return validation failures before modifying data.
         /// The action can be repeated after a database deadlock, so keep external side effects outside it.

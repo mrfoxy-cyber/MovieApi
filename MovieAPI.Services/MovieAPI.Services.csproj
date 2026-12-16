@@ -9,7 +9,6 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <InternalsVisibleTo Include="RuleInputs" />
     <ProjectReference Include="..\MovieAPI.Contracts\MovieAPI.Contracts.csproj" />
     <ProjectReference Include="..\MovieAPI.Core\MovieAPI.Core.csproj" />
   </ItemGroup>

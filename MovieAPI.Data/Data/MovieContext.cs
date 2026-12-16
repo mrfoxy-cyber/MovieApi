@@ -5,6 +5,9 @@ using MovieAPI.Core.Models;
 namespace MovieAPI.Data;
 public class MovieContext(DbContextOptions<MovieContext> options) : DbContext(options)
 {
+    // A service must not flush or discard unsaved changes staged directly by its caller.
+    internal MovieContext CreateWriteScope() => new(options);
+
     public DbSet<MovieAPI.Core.Models.MovieMetadata> MovieMetadata { get; set; } = default!;
     public DbSet<Actor> Actor => Set<Actor>();
     internal DbSet<MovieAPI.Contracts.DTOs.ActorDTO> ActorView => Set<MovieAPI.Contracts.DTOs.ActorDTO>();

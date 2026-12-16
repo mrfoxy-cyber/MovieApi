@@ -121,8 +121,9 @@ public class MoviesV2ControllerTests
     [InlineData(false)]
     public async Task DeleteMovieReflectsServiceOutcome(bool deleted)
     {
-        var service = ControllerTestServices.Returns<IMovieService, bool>(
-            nameof(IMovieService.DeleteMovieAsync), deleted, 7);
+        var result = deleted ? ServiceResult<bool>.Success(true) : ServiceResult<bool>.NotFound("Missing");
+        var service = ControllerTestServices.Returns<IMovieService, ServiceResult<bool>>(
+            nameof(IMovieService.DeleteMovieAsync), result, 7);
         var controller = new MoviesV2Controller(new ControllerTestServices { Movies = service });
 
         var response = await controller.DeleteMovie(7);

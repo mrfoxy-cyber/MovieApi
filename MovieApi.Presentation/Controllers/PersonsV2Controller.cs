@@ -11,7 +11,7 @@ namespace MovieAPI.Presentation.Controllers;
 [ApiController]
 [ApiVersion("2.0")]
 [Route("api/v{version:apiVersion}/persons")]
-public class PersonsV2Controller(IServiceManager services) : ControllerBase
+public class PersonsV2Controller(IServiceManager services) : ServiceControllerBase
 {
     /// <summary>Lists people in the catalog.</summary>
     /// <param name="paging">Page number (default 1) and page size (default 10, maximum 100).</param>
@@ -54,8 +54,7 @@ public class PersonsV2Controller(IServiceManager services) : ControllerBase
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status415UnsupportedMediaType)]
     public async Task<ActionResult<PersonDTO>> UpdatePerson(int id, PersonUpdateDTO request)
     {
-        var person = await services.Persons.UpdatePersonAsync(id, request);
-        if (person is null) return NotFound();
-        return Ok(person);
+        var result = await services.Persons.UpdatePersonAsync(id, request);
+        return result.IsSuccess ? Ok(result.Value) : WriteError(result);
     }
 }

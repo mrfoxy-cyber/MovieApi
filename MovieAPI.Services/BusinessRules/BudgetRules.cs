@@ -1,9 +1,8 @@
-using System.Collections.Immutable;
 using System.Linq.Expressions;
-using MovieAPI.Core.Changes;
 using MovieAPI.Contracts.BusinessRules;
 using MovieAPI.Contracts.Repositories;
 using MovieAPI.Contracts.Validation;
+using MovieAPI.Core.Changes;
 using MovieAPI.Core.Errors;
 using MovieAPI.Core.Models;
 using MovieAPI.Core.Rules;
@@ -22,21 +21,6 @@ public static class BudgetRules
     // BR-007 finish
 
     // BR-006 start
-    internal static readonly RuleInput<bool> BudgetLimitChanged =
-        new(["BR-006"], f => f.Settings.MaxDocumentaryBudget.HasValue);
-
-    internal static readonly RuleInput<ImmutableArray<int>> ChangedDetails =
-        new(["BR-006"], f => f.Details.Select(d => d.DetailsId).ToImmutableArray());
-
-    internal static readonly RuleInput<ImmutableArray<int>> ChangedBudgets =
-        new(["BR-006"], f => f.Budgets.Select(b => b.BudgetId).ToImmutableArray());
-
-    internal static readonly RuleInput<ImmutableArray<int>> RenamedCurrencies =
-        new(["BR-006"], f => f.RenamedCurrencies);
-
-    internal static readonly RuleInput<ImmutableHashSet<int>> AddedCurrencies =
-        new(["BR-006"], f => f.Added.For<Currencies>());
-
     internal static readonly Expression<Func<MovieLimitFacts, bool>> ExceedsBudgetLimit =
         movie => movie.IsDocumentary && movie.Budget > movie.MaxBudget;
 
@@ -57,12 +41,6 @@ public static class BudgetRules
     // BR-006 finish
 
     // BR-008 start
-    internal static readonly RuleInput<ImmutableArray<decimal>> AmountsToCheck =
-        new(["BR-008"], f => f.Budgets.Where(b => b.Amount.HasValue).Select(b => b.Amount!.Value).ToImmutableArray());
-
-    internal static readonly RuleInput<decimal?> ProposedMinimum =
-        new(["BR-008"], f => f.Settings.MinMovieBudget);
-
     public static ValidationError? ValidateMinimumBudget(decimal minimum, decimal amount)
     {
         if (amount < minimum)

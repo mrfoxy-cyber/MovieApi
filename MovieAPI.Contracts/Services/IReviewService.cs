@@ -14,6 +14,6 @@ namespace MovieAPI.Contracts.Services
         Task<ReviewLookupResult> GetReviewByIdAsync(int id);
         Task<ServiceResult<PagedResult<ReviewDTO>>> GetReviewsByMovieIdAsync(int movieId, PagingParameters paging);
         Task<ServiceResult<ReviewDTO>> CreateReviewAsync(int movieId, ReviewCreateDTO request);
-        Task<bool> DeleteReviewAsync(int id);
+        Task<ServiceResult<bool>> DeleteReviewAsync(int id);
     }
 }
