@@ -1,11 +1,12 @@
 using MovieAPI.Core.DTOs;
 using MovieAPI.Core.Pagination;
+using MovieAPI.Core.ServiceResults;
 
 namespace MovieAPI.Core.DomainContracts;
 
 public interface IReviewRepository
 {
-    Task<ReviewDTO?> GetReviewAsync(int reviewId);
+    Task<ReviewLookupResult> GetReviewAsync(int reviewId);
     Task<PagedResult<ReviewDTO>> GetReviewsAsync(PagingParameters paging, int? movieId = null);
 
     // Stage changes only; the interceptor saves them and then builds creation results.

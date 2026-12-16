@@ -2,6 +2,7 @@
 
 namespace MovieAPI.Core.DomainContracts
 {
+    /// <include file="../Documentation/BusinessRules.xml" path="/businessRules/design" />
     public interface IUnitOfwork
     {
         IMovieRepository Movies { get; }

@@ -26,16 +26,25 @@ public class ReviewsV2ControllerTests
         Assert.Same(page, Assert.IsType<OkObjectResult>(response.Result).Value);
     }
 
-    [Fact]
-    public async Task GetReviewByIdReturnsNotFoundForMissingReview()
+    [Theory]
+    [InlineData(true, "REVIEW_ARCHIVED", "Review archived", "This review has been archived and is no longer active.")]
+    [InlineData(false, "REVIEW_NOT_FOUND", "Resource not found", "The review does not exist.")]
+    public async Task GetReviewByIdDistinguishesArchivedAndMissingReviews(
+        bool archived, string code, string title, string detail)
     {
-        var service = ControllerTestServices.Returns<IReviewService, ReviewDTO?>(
-            nameof(IReviewService.GetReviewByIdAsync), null, 4);
+        ReviewLookupResult result = archived ? new ReviewLookupResult.Archived() : new ReviewLookupResult.NotFound();
+        var service = ControllerTestServices.Returns<IReviewService, ReviewLookupResult>(
+            nameof(IReviewService.GetReviewByIdAsync), result, 4);
         var controller = new ReviewsV2Controller(new ControllerTestServices { Reviews = service });
 
         var response = await controller.GetReviewById(4);
 
-        Assert.IsType<NotFoundResult>(response.Result);
+        var error = Assert.IsType<ObjectResult>(response.Result);
+        Assert.Equal(404, error.StatusCode);
+        var problem = Assert.IsType<ProblemDetails>(error.Value);
+        Assert.Equal(code, problem.Extensions["code"]);
+        Assert.Equal(title, problem.Title);
+        Assert.Equal(detail, problem.Detail);
     }
 
     [Fact]

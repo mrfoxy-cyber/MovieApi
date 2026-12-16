@@ -4,6 +4,7 @@ using MovieAPI.Core.DomainContracts;
 using MovieAPI.Core.DTOs;
 using MovieAPI.Core.Models;
 using MovieAPI.Core.Pagination;
+using MovieAPI.Core.ServiceResults;
 using MovieAPI.Data.Extensions;
 
 using MovieAPI.Core.Errors;
@@ -22,9 +23,18 @@ public class ReviewRepository(MovieContext context) : IReviewRepository
     };
     private static readonly Func<Review, ReviewDTO> ToDto = Projection.Compile();
 
-    public Task<ReviewDTO?> GetReviewAsync(int reviewId) =>
-        context.ActiveReviews.AsNoTracking().Where(review => review.Id == reviewId)
-            .Select(Projection).SingleOrDefaultAsync();
+    public async Task<ReviewLookupResult> GetReviewAsync(int reviewId)
+    {
+        var review = await context.Review.AsNoTracking().Include(r => r.Reviewer)
+            .SingleOrDefaultAsync(r => r.Id == reviewId);
+
+        return review switch
+        {
+            null => new ReviewLookupResult.NotFound(),
+            { ArchivedAtUtc: not null } => new ReviewLookupResult.Archived(),
+            _ => new ReviewLookupResult.Active(ToDto(review))
+        };
+    }
 
     public Task<PagedResult<ReviewDTO>> GetReviewsAsync(PagingParameters paging, int? movieId = null)
     {

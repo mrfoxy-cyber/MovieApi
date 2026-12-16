@@ -8,6 +8,7 @@
   </PropertyGroup>
   <ItemGroup>
     <None Include="../MovieAPI.Core/Documentation/BusinessRules.xml" Link="BusinessRules.xml" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../MovieAPI/bin/$(Configuration)/$(TargetFramework)/BusinessRules.html" Link="BusinessRules.html" CopyToOutputDirectory="PreserveNewest" />
     <None Update="Fixtures/Sql/**/*.sql" CopyToOutputDirectory="PreserveNewest" />
     <None Update="Fixtures/Data/**/*.txt" CopyToOutputDirectory="PreserveNewest" />
     <FrameworkReference Include="Microsoft.AspNetCore.App" />

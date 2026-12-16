@@ -13,7 +13,7 @@ internal sealed class ReviewService(IUnitOfwork unitOfWork) : IReviewService
     public Task<PagedResult<ReviewDTO>> GetAllReviewsAsync(PagingParameters paging) =>
         unitOfWork.Reviews.GetReviewsAsync(paging);
 
-    public Task<ReviewDTO?> GetReviewByIdAsync(int id) => unitOfWork.Reviews.GetReviewAsync(id);
+    public Task<ReviewLookupResult> GetReviewByIdAsync(int id) => unitOfWork.Reviews.GetReviewAsync(id);
 
     public async Task<ServiceResult<PagedResult<ReviewDTO>>> GetReviewsByMovieIdAsync(int movieId, PagingParameters paging)
     {

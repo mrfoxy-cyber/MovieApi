@@ -10,7 +10,7 @@ using MovieAPI.Core.Errors;
 
 namespace MovieAPI.Presentation.Controllers
 {
-    /// <summary>Manages actors, their personal details and movie credits.</summary>
+    /// <summary>An actor can appear only once per movie. Documentaries allow 10 actors by default. Actors with movie credits cannot be deleted.</summary>
     [ApiController]
     [ApiVersion("2.0")]
     [Route("api/v{version:apiVersion}/actors")]

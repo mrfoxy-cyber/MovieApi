@@ -3,16 +3,21 @@ using Asp.Versioning;
 using Microsoft.AspNetCore.Http;
 using MovieAPI.Contracts.Services;
 using MovieAPI.Core.DTOs;
+using MovieAPI.Core.Errors;
 using MovieAPI.Core.Pagination;
+using MovieAPI.Core.ServiceResults;
 
 namespace MovieAPI.Presentation.Controllers;
 
-/// <summary>Lists, creates and deletes movie reviews.</summary>
+/// <summary>By default, the newest 10 reviews stay active, or 5 for movies older than 20 years. Archived reviews return 404 by ID. DELETE permanently removes the rating.</summary>
 [ApiController]
 [ApiVersion("2.0")]
 [Route("api/v{version:apiVersion}/reviews")]
 public class ReviewsV2Controller(IServiceManager services) : ServiceControllerBase
 {
+    public const string ArchivedCode = "REVIEW_ARCHIVED";
+    public const string NotFoundCode = "REVIEW_NOT_FOUND";
+
     /// <summary>Lists active reviews across all movies.</summary>
     /// <param name="paging">Page number (default 1) and page size (default 10, maximum 100).</param>
     /// <response code="200">A page of reviews ordered by review ID.</response>
@@ -28,16 +33,26 @@ public class ReviewsV2Controller(IServiceManager services) : ServiceControllerBa
     /// <summary>Gets an active review by ID.</summary>
     /// <param name="id">The review ID.</param>
     /// <response code="200">The review with the reviewer’s name, rating and comment.</response>
-    /// <response code="404">The review is archived or does not exist.</response>
+    /// <response code="404">The code field is REVIEW_ARCHIVED if the review exists but is no longer active,
+    /// or REVIEW_NOT_FOUND if the ID does not exist. Neither response includes review content.</response>
     [HttpGet("{id:int}")]
     [ProducesResponseType<ReviewDTO>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<ReviewDTO>> GetReviewById(int id)
     {
-        var review = await services.Reviews.GetReviewByIdAsync(id);
-        if (review is null) return NotFound();
-        return Ok(review);
+        var result = await services.Reviews.GetReviewByIdAsync(id);
+        return result switch
+        {
+            ReviewLookupResult.Active active => Ok(active.Review),
+            ReviewLookupResult.Archived => ReviewUnavailable(ArchivedCode, ErrorMessages.ReviewArchivedTitle, ErrorMessages.ReviewArchived),
+            ReviewLookupResult.NotFound => ReviewUnavailable(NotFoundCode, ErrorMessages.ResourceNotFoundTitle, ErrorMessages.ReviewNotFound),
+            _ => throw new System.Diagnostics.UnreachableException()
+        };
     }
+
+    private ObjectResult ReviewUnavailable(string code, string title, string detail) =>
+        Problem(statusCode: 404, title: title, detail: detail,
+            extensions: new Dictionary<string, object?> { ["code"] = code });
 
     /// <summary>Lists active reviews for one movie.</summary>
     /// <param name="movieId">The movie ID.</param>

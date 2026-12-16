@@ -36,6 +36,9 @@ public class BusinessRuleCoverageTests
     {
         foreach (var rule in SourceRules())
         {
+            var implementation = Assert.Single(rule.Elements("implementation"));
+            Assert.False(string.IsNullOrWhiteSpace(implementation.Value),
+                $"{rule.Attribute("id")?.Value} needs an implementation description.");
             var rationale = Assert.Single(rule.Elements("enforcementRationale"));
             Assert.False(string.IsNullOrWhiteSpace(rationale.Value),
                 $"{rule.Attribute("id")?.Value} needs an enforcement rationale.");

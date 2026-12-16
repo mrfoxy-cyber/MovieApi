@@ -236,7 +236,7 @@ public class ReviewLimitIntegrationTests : DatabaseFixture
         var added = Assert.Single(saved, review => review.Id == accepted.Value.Id);
         Assert.Equal((tenth.ReviewerId, tenth.Rating, tenth.Comment), (added.ReviewerId, added.Rating, added.Comment));
         Assert.Contains(saved, review => review.Id == result.Value!.Id);
-        Assert.Null(await reviews.GetReviewByIdAsync(oldestId));
+        Assert.IsType<ReviewLookupResult.Archived>(await reviews.GetReviewByIdAsync(oldestId));
         var archived = await Db.Review.AsNoTracking().SingleAsync(r => r.ArchivedAtUtc != null);
         Assert.Equal(oldestId, archived.Id);
         Assert.Equal(TimeSpan.Zero, archived.ArchivedAtUtc!.Value.Offset);

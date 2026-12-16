@@ -73,12 +73,17 @@ public class MovieLimitHttpTests : DatabaseFixture
             Assert.Equal(5, page!.TotalItems);
             Assert.Equal(expected, page.Items.Select(r => r.Id));
         }
-        using var hidden = await client.GetAsync($"/api/v2/reviews/{ids[3]}");
-        Assert.Equal(HttpStatusCode.NotFound, hidden.StatusCode);
+        var archivedUrl = $"/api/v2/reviews/{ids[3]}";
+        await AssertReviewUnavailableAsync(client, archivedUrl, "REVIEW_ARCHIVED");
         Assert.Equal(9, await Db.Review.CountAsync());
 
         using var deleted = await client.DeleteAsync($"/api/v2/reviews/{added.Id}");
         Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);
+        await AssertReviewUnavailableAsync(client, $"/api/v2/reviews/{added.Id}", "REVIEW_NOT_FOUND");
+        var reactivated = await client.GetFromJsonAsync<ReviewDTO>(archivedUrl);
+        var original = Assert.Single(saved.Reviews, review => review.Id == ids[3]);
+        Assert.Equal((original.Id, original.ReviewerName, original.Rating, original.Comment),
+            (reactivated!.Id, reactivated.ReviewerName, reactivated.Rating, reactivated.Comment));
         var afterDelete = await client.GetFromJsonAsync<MovieDetailDTO>(url + "/details");
         Assert.Equal(ids.Skip(3), afterDelete!.Reviews.Select(r => r.Id));
         Assert.Equal(8, await Db.Review.CountAsync());
@@ -93,6 +98,19 @@ public class MovieLimitHttpTests : DatabaseFixture
         Assert.Contains("Restored 3", result!.ReviewLimitNotice);
         Assert.Equal(ids, result.Reviews.Select(r => r.Id));
         Assert.False(await Db.Review.AnyAsync(r => r.ArchivedAtUtc != null));
+    }
+
+    private static async Task AssertReviewUnavailableAsync(HttpClient client, string url, string code)
+    {
+        using var response = await client.GetAsync(url);
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(404, problem.GetProperty("status").GetInt32());
+        Assert.Equal(code, problem.GetProperty("code").GetString());
+        Assert.False(problem.TryGetProperty("reviewerName", out _));
+        Assert.False(problem.TryGetProperty("rating", out _));
+        Assert.False(problem.TryGetProperty("comment", out _));
     }
 
     [Fact]

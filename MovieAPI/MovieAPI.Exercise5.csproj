@@ -28,5 +28,9 @@
     <ProjectReference Include="..\MovieApi.Presentation\MovieApi.Presentation.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <None Update="Documentation/write-path.svg" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
   <Import Project="../tools/BusinessRules.targets" />
 </Project>

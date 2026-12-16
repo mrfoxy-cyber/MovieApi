@@ -7,7 +7,7 @@ using MovieAPI.Core.Pagination;
 
 namespace MovieAPI.Presentation.Controllers;
 
-/// <summary>Lists and updates personal details for people in the movie catalog.</summary>
+/// <summary>Only GET and PUT are available. Updating a person changes the name shown on linked actors and reviews.</summary>
 [ApiController]
 [ApiVersion("2.0")]
 [Route("api/v{version:apiVersion}/persons")]

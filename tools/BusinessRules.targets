@@ -21,12 +21,11 @@
     <GenerateBusinessRules Definitions="$(TargetDir)MovieAPI.Core.xml"
                            TestSources="@(RuleTestSource)"
                            CatalogueFile="$(IntermediateOutputPath)BusinessRules.xml"
-                           Sources="@(RuleSource)" OutputFile="$(TargetDir)BusinessRules.md" />
+                           Sources="@(RuleSource)" />
     <XslTransformation XmlInputPaths="$(IntermediateOutputPath)BusinessRules.xml"
                        XslInputPath="$(MSBuildThisFileDirectory)BusinessRules.xslt"
                        OutputPaths="$(TargetDir)BusinessRules.html" />
     <ItemGroup>
-      <FileWrites Include="$(TargetDir)BusinessRules.md" />
       <FileWrites Include="$(IntermediateOutputPath)BusinessRules.xml;$(TargetDir)BusinessRules.html" />
     </ItemGroup>
   </Target>

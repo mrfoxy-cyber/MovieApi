@@ -85,18 +85,34 @@ to the details route or use PATCH for a combined edit.
 
 ## Business rules
 
-Edit [BusinessRules.xml](../MovieAPI.Core/Documentation/BusinessRules.xml) for
-the original requirement, interpretation, enforcement rationale and scope, strategy and test scenarios grouped by type.
-Building the API produces a [browsable test plan](bin/Debug/net10.0/BusinessRules.html)
-and a [developer guide with code and test links](bin/Debug/net10.0/BusinessRules.md)
-beside the assembly. Release builds use the corresponding Release directory.
+In Development, open [Swagger UI](https://localhost:7262/swagger/) using the HTTPS
+launch profile. In v2, expand **How a movie PATCH works** to see how the interceptor,
+unit of work and validator handle a successful write or a rollback. Both versions link to
+the [sequence diagram and walkthrough](https://localhost:7262/docs/business-rules#write-path)
+and the [business rules and test plan](https://localhost:7262/docs/business-rules).
+The v2 document also links directly to [Report calculations](https://localhost:7262/docs/business-rules#reports).
 
-In Development, open [Swagger UI](https://localhost:7262/swagger/) using the
-HTTPS launch profile and follow **Business rules and test plan** in either API version.
-Link to a rule such as [BR-001](https://localhost:7262/docs/business-rules#BR-001)
-or a single scenario such as [BR-001-T02](https://localhost:7262/docs/business-rules#BR-001-T02).
-Expand a scenario to see its methods, priorities and source locations. The page shows
-which tests are tagged. Run xUnit for the results.
+The guide covers [field limits](https://localhost:7262/docs/business-rules#fields),
+[settings](https://localhost:7262/docs/business-rules#settings),
+[transactions](https://localhost:7262/docs/business-rules#transactions) and
+[scale assumptions](https://localhost:7262/docs/business-rules#scale).
+Link to a rule such as [BR-003](https://localhost:7262/docs/business-rules#BR-003)
+or a scenario such as [BR-003-T01](https://localhost:7262/docs/business-rules#BR-003-T01).
+Expand the code and test sections for source locations. Run xUnit for the results.
+
+Edit [BusinessRules.xml](../MovieAPI.Core/Documentation/BusinessRules.xml) to update
+the guide. The compiler includes the shared `<design>` topics through `IUnitOfwork`
+and the rules through Core models. Building the API combines them with marked
+code and tagged tests in one HTML page beside the assembly.
+
+The diagram uses [Mermaid source](Documentation/write-path.mmd) and a
+[pre-rendered SVG](Documentation/write-path.svg) so Swagger works offline.
+After editing the diagram, regenerate the SVG from this directory with Mermaid CLI
+and commit both files together.
+
+```sh
+mmdc -i Documentation/write-path.mmd -o Documentation/write-path.svg
+```
 
 ### Recording an open question
 
@@ -120,7 +136,8 @@ An omitted status means no decision has been recorded.
 
 1. Copy a `<businessRule>` entry in the XML file and give it a unique ID.
    List the layers in `enforcedBy` and the relevant methods or constraints in `source`.
-   Include one `<enforcementRationale>` explaining why those layers enforce the rule.
+   Describe the steps in `<implementation>` and explain the choice of layers and
+   trade-offs in `<enforcementRationale>`.
    Use `<enforcementScope>` to describe which writes and databases the guarantee covers
    and where it ends. Keep assumptions
    about future requirements in `<assumption>`.
@@ -168,7 +185,7 @@ infrastructure itself.
 | Folder | What belongs here |
 | --- | --- |
 | [MetaTests](../MovieAPI.Tests/MetaTests) | Tests of rule coverage, automatic assertions, fixture parsing and data generation |
-| [BusinessRules](../MovieAPI.Tests/BusinessRules) | Movie rules, database constraints and direct SQL attempts to bypass the review limit |
+| [BusinessRules](../MovieAPI.Tests/BusinessRules) | Movie rules, database constraints and review reconciliation after direct SQL edits |
 | [Controllers](../MovieAPI.Tests/Controllers) | Unit tests that call controller methods directly |
 | [Endpoints](../MovieAPI.Tests/Endpoints) | HTTP requests, API versioning, reports and response contracts |
 | [Services](../MovieAPI.Tests/Services) | Service behavior, transactions and PATCH operations |
@@ -287,7 +304,7 @@ Documentaries | m05      | Default       | 0
 from `ReviewPairs.txt`. Movie keys can appear in different datasets with different
 review counts. Every named group gets a LocalDB test that reads the movies back
 through the repository and SQL view. Use a separate test for intentionally invalid
-setups such as 11 reviews.
+setups that temporarily exceed the active limit before a refresh.
 
 `CreateMovieAsync` creates one movie. Here `dataset` selects a **review dataset**.
 With only a movie key, the movie starts with zero reviews. Without a movie key,
@@ -359,244 +376,7 @@ protections for BR-009 and BR-010. A final check cannot prove which operations w
 or rolled back. Keep the dedicated boundary and rejection tests. The `Priority`
 trait controls test filtering independently of both checks.
 
-### Text field lengths
-
-The API, unit of work and SQL Server use the same maximum lengths. Values are
-measured in UTF-16 code units, as in C# `string.Length`. A request exceeding a
-limit returns HTTP 400 with a field error. The API does not shorten the value.
-
-| Field | Maximum |
-|---|---:|
-| Movie title | 450 |
-| Country, genre and language (each) | 100 |
-| Synopsis | 5,000 |
-| Review comment | 2,000 |
-| First and last names (each) | 100 |
-| Stage name | 200 |
-| Currency code | 3 |
-
-[MovieMetadata](../MovieAPI.Core/Models/MovieMetadata.cs) defines title and country
-limits. [TextLimits](../MovieAPI.Core/Models/TextLimits.cs) defines the others.
-The unit of work reads each limit from EF Core. SQL Server stores the synopsis as
-`nvarchar(max)` with a 10,000-byte check constraint that includes trailing spaces.
-
-### Changing business limits in SQL Server
-
-The `ConfigureBusinessRuleLimits` migration creates one row in `dbo.BusinessRuleSettings`.
-The API reads the settings in the transaction that checks the relevant rule. Changing it requires no rebuild or restart.
-
-| Rule | Column | Default | Enforcement |
-|---|---|---:|---|
-| BR-003 | MaxReviewsPerMovie | 10 | Unit of work and `dbo.RefreshActiveReviews` |
-| BR-003 | MaxReviewsPerOlderMovie | 5 | Unit of work and `dbo.RefreshActiveReviews` |
-| BR-003 | OlderMovieAgeThreshold | 20 years | Unit of work and API notices |
-| BR-003 | ReviewRefreshIntervalMinutes | 10 minutes | Hosted review refresh service |
-| BR-003 | AutomaticReviewRefreshEnabled | 1 (on) | Hosted review refresh service |
-| BR-005 | MaxActorsPerDocumentary | 10 | Unit of work |
-| BR-006 | MaxDocumentaryBudget | 1,000,000 | Unit of work |
-| BR-008 | MinMovieBudget | 0 | Unit of work and SQL Server (51008) |
-
-Movie age is the current UTC year minus the release year. At exactly
-`OlderMovieAgeThreshold` the general limit still applies. Above that age
-the older movie limit applies independently. For example, 10 and 20 allow
-10 active reviews on recent movies and 20 on older movies. The threshold must be nonnegative and
-the refresh interval must be a positive number of minutes.
-
-#### Scheduled review refresh
-
-The [background service](../MovieAPI/BackgroundServices/ReviewRefreshService.cs)
-calls `IUnitOfwork.RunScheduledReviewRefreshAsync()` at startup and every 10 minutes by
-default while the API runs. This catches movies crossing the age threshold
-at the start of a new UTC year. A stopped API catches up on the next start.
-Each API instance runs its own schedule. Repeating the same refresh preserves
-archive times for reviews that stay archived.
-
-The unit of work reads settings once inside the transaction. It uses that row
-to check whether to refresh, calculate movie limits and return the next interval.
-The worker waits the full `ReviewRefreshIntervalMinutes`, even when
-`AutomaticReviewRefreshEnabled` is 0. Changes to the interval or enable switch
-take effect on the next wake-up or API restart. For example, shortening a 30-day
-interval does not interrupt a wait already in progress.
-
-If a run fails, the service retries after the last interval returned by the unit of work.
-If the first run fails, it retries after 10 minutes. Unit of work saves
-still apply review limits immediately while the schedule is paused.
-
-For a fixed 30-day interval, use 43,200 minutes. Set it back to 10 for the
-exercise.
-
-```sql
-UPDATE dbo.BusinessRuleSettings
-SET ReviewRefreshIntervalMinutes = 43200
-WHERE Id = 1;
-```
-
-#### Active reviews and archived ratings
-
-The [review procedure](../MovieAPI.Data/Sql/Procedures/RefreshActiveReviews.sql)
-keeps the newest reviews active up to the configured limit. It ranks every
-retained review for each movie by `CreatedAtUtc`, using the higher ID for
-ties and placing undated rows last. It sets `ArchivedAtUtc` when a review
-leaves the active list and clears the timestamp when it returns. Reviews
-that stay archived keep their original archive time.
-
-The [unit of work](../MovieAPI.Data/Repositories/UnitOfWork.cs) runs the following steps in one transaction.
-
-1. `BeforeSaveAsync` validates the pending changes and collects affected movie IDs.
-   Review inserts, deletes, transfers and release-year edits affect individual movies.
-   Changing either review limit or the age threshold requests a full refresh.
-2. EF saves the changes and assigns IDs to new movies and reviews.
-3. If reviews need refreshing, `AfterSaveAsync` uses the transaction's settings.
-   When the save changes settings, the next lookup reads the complete saved row.
-   [ReviewRefresh](../MovieAPI.Data/Repositories/ReviewRefresh.cs) calls
-   [GetReviewLimit](../MovieAPI.Core/Models/BusinessRuleSettings.cs) for each
-   saved movie year and passes the limits to SQL in one batch.
-4. The unit of work rejects transfers and manual reactivations that would displace
-   active reviews. A failure rolls back the edit and the archive changes together.
-   Otherwise the transaction commits.
-
-The scheduled job uses the same calculation and procedure for all movies with reviews.
-
-For example, correcting a release year can lower the limit from 10 to 5.
-With 8 active reviews the correction archives 3. The next POST returns 201,
-archives 1 more and leaves 5 active. PUT reports the change in
-`X-Review-Limit-Notice`. PATCH returns `reviewLimitNotice` and the updated
-active reviews. Deleting the new review brings back the newest archived one.
-Correcting the year back or raising the limit can restore several reviews.
-Deleting an archived review removes its rating without opening an active slot.
-
-Direct SQL and direct `DbContext.SaveChangesAsync()` calls bypass the review policy.
-A movie can also cross the age threshold without a write. GET can show an over-limit
-notice until the next refresh. To reconcile immediately from the application, call
-`await unitOfWork.RefreshActiveReviewsAsync();` in a fresh scope. If scheduling is off,
-a direct edit can persist until an explicit refresh or a relevant unit of work save.
-
-The procedure accepts explicit limits as a JSON batch. It never reads settings or movie years.
-For example, the following SQL applies the supplied limits directly.
-
-```sql
-EXEC dbo.RefreshActiveReviews @Limits = N'[{"MovieId":12,"ActiveLimit":10},{"MovieId":42,"ActiveLimit":5}]';
-```
-
-EF migrations load the SQL files as embedded resources from `MovieAPI.Data`.
-The `MoveReviewPolicyToUnitOfWork` migration upgrades directly from `ArchiveOldestReviews`.
-It refreshes existing movies once. Rollback restores the previous trigger definitions.
-
-Review lists, pagination totals, lookups and nested movie reviews show
-only active rows. Reports use **all retained ratings** for averages, counts
-and rankings. A movie can therefore report 11 ratings and show 10 reviews.
-An explicit DELETE by ID permanently removes an active or archived review
-and its rating.
-
-#### Database checks for settings and budgets
-
-The [settings trigger](../MovieAPI.Data/Sql/Triggers/TR_BusinessRuleSettings.sql)
-checks that the settings row still exists. When the minimum budget is set,
-it calls [ValidateBudgetLimits](../MovieAPI.Data/Sql/Procedures/ValidateBudgetLimits.sql)
-to check existing budgets. The [budget trigger](../MovieAPI.Data/Sql/Triggers/TR_Budget_BusinessLimits.sql)
-uses the same procedure to check the smallest amount in a batch of budget writes.
-Neither trigger changes reviews.
-
-For example, to raise the review limit and the minimum budget together, run
-
-```sql
-UPDATE dbo.BusinessRuleSettings
-SET MaxReviewsPerMovie = 15, MinMovieBudget = 500
-WHERE Id = 1;
-```
-
-Counts must be positive. The minimum must be nonnegative and cannot exceed
-the documentary maximum. Both budget settings accept four decimal places.
-The minimum covers every budget. The documentary maximum applies in every
-currency, including newly added currencies. The comparison uses the recorded
-amount without currency conversion. Movies can have no budget.
-
-A direct change to a review limit takes effect at the next refresh. SQL Server still rejects
-raising the minimum budget above existing amounts, including on direct SQL
-writes. Keep the single settings row and use UPDATE to change it.
-
-#### Checking which limits applied
-
-The `TrackBusinessRuleSettingsHistory` migration enables SQL Server system
-versioning. The API and triggers read the one active row in
-`dbo.BusinessRuleSettings`. When an update succeeds, SQL Server saves the
-previous row in `dbo.BusinessRuleSettingsHistory`. This also covers direct SQL
-updates. Rolling back an update rolls back its history entry too.
-
-To see the active limits followed by earlier versions, run
-
-```sql
-SELECT ValidFromUtc, ValidToUtc, MaxReviewsPerMovie, MaxReviewsPerOlderMovie,
-       OlderMovieAgeThreshold, ReviewRefreshIntervalMinutes, AutomaticReviewRefreshEnabled,
-       MaxActorsPerDocumentary, MinMovieBudget, MaxDocumentaryBudget
-FROM dbo.BusinessRuleSettings FOR SYSTEM_TIME ALL
-ORDER BY ValidFromUtc DESC;
-```
-
-Each version applies from `ValidFromUtc` up to, but excluding, `ValidToUtc`.
-The active version ends in year 9999. The first interval starts when history
-tracking was enabled. Earlier edits are unknown. `CreatedAtUtc` still refers
-to the original settings row.
-
-To check the limits at a particular UTC time, set `@atUtc` to that time.
-For example, this query looks up the limits at the latest dated review.
-
-```sql
-DECLARE @atUtc datetime2 = (
-    SELECT MAX(CreatedAtUtc) FROM dbo.Review WHERE CreatedAtUtc IS NOT NULL
-);
-SELECT MaxReviewsPerMovie, MaxReviewsPerOlderMovie, OlderMovieAgeThreshold
-FROM dbo.BusinessRuleSettings FOR SYSTEM_TIME AS OF @atUtc
-WHERE Id = 1;
-```
-
-The query returns no row until a dated review falls inside the tracked period.
-History only records settings. A movie can also move to the older movie review
-limit because it aged or someone corrected its release year.
-
-Application writes and development seeding use [UnitOfWork.SaveChangesAsync](../MovieAPI.Data/Repositories/UnitOfWork.cs).
-It calls `BeforeSaveAsync` inside the transaction. The [validator](../MovieAPI.Data/Repositories/BusinessRuleValidator.cs)
-groups entries by entity type in one switch. It checks pending changes together
-and locks affected movies before review inserts and deletes. The unit of work
-then runs `AfterSaveAsync` before commit.
-The [field checks](../MovieAPI.Data/Repositories/BusinessRuleValidator.Fields.cs)
-validate inserted and modified fields even when a caller skips the HTTP DTOs.
-New movies allow years 1 through 3000. Updates allow years 1 through 9999.
-The validator also checks duration, title and country length, required names,
-synopsis, budget precision, review ratings and changed foreign keys. A reference
-can point to a stored record or a record being created in the same save.
-See the [direct save tests](../MovieAPI.Tests/BusinessRules/FieldValidationIntegrationTests.cs).
-The [relationship checks](../MovieAPI.Data/Repositories/BusinessRuleValidator.Relationships.cs)
-cover titles, cast membership, details, budget ownership and restricted deletions.
-The [documentary checks](../MovieAPI.Data/Repositories/BusinessRuleValidator.Documentaries.cs)
-combine the final genre, cast, currency and budget.
-
-In [MovieService](../MovieAPI.Services/MovieService.cs), movie POST, metadata PUT and PATCH use
-`PrepareMovieAsync` to resolve the genre and fill in language and currency names.
-BR-011 requires an existing genre. Clients can supply its ID or name. An unknown
-genre returns HTTP 400 with a field error in Problem Details.
-PATCH applies all operations to a copy first. When a patch changes only the genre
-name, the old ID is cleared so the new name can be resolved. When it supplies
-both fields, they must match. PUT and PATCH share `PrepareAndStageUpdateAsync`.
-
-The service interceptor starts a serializable transaction before the first read.
-The first request for business settings loads the row. Movie notices, validation
-and review refreshes reuse it across nested calls and saves in that transaction.
-Saving a settings edit invalidates the row, including when only one field changed.
-Commit, rollback and deadlock retries discard it. Reads outside a transaction
-always query the current settings. A raw SQL update made inside the same
-transaction bypasses this invalidation, so use the unit of work for settings edits
-that later operations in that transaction must see.
-
-Standalone saves start their own transaction. Only the full service operation
-can retry a deadlock because it can repeat the reads and stage the changes again.
-Use the unit of work for application writes. Direct SQL and raw `MovieContext.SaveChanges`
-calls bypass the documentary checks. Check existing data before lowering either
-documentary limit through SQL.
-
-The API returns HTTP 409 for a full cast or a conflicting
-genre rename. Movie validation errors return HTTP 400.
-See [configured limit tests](../MovieAPI.Tests/BusinessRules/ConfiguredLimitIntegrationTests.cs).
+### LocalDB and review fixtures
 
 `DatabaseBusinessRuleTests` checks the EF Core model offline.
 `ReviewLimitIntegrationTests` uses SQL Server LocalDB on Windows. Each test creates
@@ -664,8 +444,8 @@ Pass both keys to choose any combination, even one absent from the pairs file.
 Omit `personKey` when the review has exactly one distinct reviewer in the selected dataset.
 For example, `PrepareReviewAsync("r10", dataset: "MixedRatings")` uses that dataset's reviewer.
 The review limit tests need at least 11 pairs in `Default`, with one reviewer each for
-`r10` and `r11`. The current `Default` contains 12 pairs to test rejection by the database.
-Use a count of 10 or fewer for successful saves from that dataset.
+`r10` and `r11`. The current `Default` contains 12 pairs. Use 10 or fewer to start within the default
+active limit, or refresh through the unit of work to exercise archiving.
 [ReviewQueries](../MovieAPI.Tests/Fixtures/ReviewQueries.cs)
 binds parameters to the [SQL files](../MovieAPI.Tests/Fixtures/Sql/Reviews).
 These commands bypass the service and repository. Use `Db.CountReviewsAsync(movie.Id)`

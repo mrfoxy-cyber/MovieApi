@@ -8,7 +8,8 @@ using MovieAPI.Core.Pagination;
 
 namespace MovieAPI.Presentation.Controllers;
 
-/// <summary>Manages movies in V2 and provides a compact movie lookup in V3.</summary>
+/// <summary>Titles must be unique. Movie PUT preserves details. PATCH only replaces existing fields. Use PUT on the details route to add missing details.</summary>
+/// <remarks>V3 is read-only. Lookup by ID returns only id, title and releaseYear. Use V2 for lists, full details and writes.</remarks>
 [ApiController]
 [ApiVersion("2.0")]
 [ApiVersion("3.0")]
@@ -132,8 +133,9 @@ public class MoviesV2Controller(IServiceManager services) : ServiceControllerBas
         await services.Movies.DeleteMovieDetailsAsync(id) ? NoContent() : NotFound();
 
     /// <summary>Creates a movie with a unique title.</summary>
-    /// <remarks>If you supply both genre fields, they must match. To include details, supply synopsis, languageId, budgetAmount and currencyId together.</remarks>
-    /// <param name="request">Movie fields and an existing genre identified by ID, name or both.</param>
+    /// <remarks>You can add details later with PUT /api/v2/movies/{id}/details. If you supply both genre fields, they must identify the same genre.</remarks>
+    /// <param name="request">**Required** fields are title, year, duration (seconds) and either genreId or genre.
+    /// **Optional** fields include country and the details group. Supply synopsis, languageId, budgetAmount and currencyId together or omit all four.</param>
     /// <response code="201">The created movie with its assigned ID. The Location header links to the new movie.</response>
     /// <response code="400">The movie fields or genre are invalid.</response>
     /// <response code="409">Another movie already has this title.</response>
@@ -155,7 +157,7 @@ public class MoviesV2Controller(IServiceManager services) : ServiceControllerBas
     /// <summary>Replaces movie metadata and preserves the details, budget, cast and reviews.</summary>
     /// <remarks>Use PUT or DELETE on the details route to replace or remove details. A genre change must respect the existing budget and cast.</remarks>
     /// <param name="id">The movie ID.</param>
-    /// <param name="request">The title, year, duration, genre and optional country.</param>
+    /// <param name="request">**Required** fields are title, year, duration (seconds) and either genreId or genre. The country field is **optional**. Omitting it clears the current country.</param>
     /// <response code="204">The movie was updated. X-Review-Limit-Notice reports any reviews archived or restored after a year correction.</response>
     /// <response code="400">The movie fields or documentary limits are invalid.</response>
     /// <response code="404">No movie has this ID.</response>

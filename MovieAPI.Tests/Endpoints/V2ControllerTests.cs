@@ -12,6 +12,7 @@ using MovieAPI.Core.DomainContracts;
 using MovieAPI.Core.DTOs;
 using MovieAPI.Core.Models;
 using MovieAPI.Core.Pagination;
+using MovieAPI.Core.ServiceResults;
 using MovieAPI.Presentation.Controllers;
 using MovieAPI.Services;
 using MovieAPI.Tests.TestDoubles;
@@ -342,7 +343,7 @@ public class V2ControllerTests
             }
 
             Assert.Equal(nameof(IReviewRepository.GetReviewAsync), name);
-            return Task.FromResult(staged);
+            return Task.FromResult<ReviewLookupResult>(new ReviewLookupResult.Active(staged!));
         });
         work.Save = () =>
         {

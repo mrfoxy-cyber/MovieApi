@@ -20,7 +20,22 @@
           a { color:#155f65 }
           nav a { display:flex; gap:12px; align-items:baseline; color:inherit; font-size:.9rem; text-decoration:none; padding:10px 6px; border-bottom:1px solid #d5dfdf }
           nav a:hover,nav a:focus { background:#e2f1ef }
+          nav small { display:block; margin:0 6px 6px }
+          nav a + small { margin-top:22px }
           code { font:600 .85rem ui-monospace,Consolas,monospace; color:#09665b }
+          pre { padding:14px; background:#152e3b; border-radius:6px; overflow-x:auto; tab-size:4 }
+          pre code { color:#eff9f7; font-weight:400; line-height:1.55 }
+          .topic p { margin:12px 0 }
+          .topic ol { padding-left:24px }
+          .topic li::marker { color:#17665f; font-weight:bold }
+          figure { margin:20px 0 }
+          figure img { display:block; width:100%; height:auto }
+          figcaption { text-align:center; font-size:.9rem; margin-top:8px }
+          .snippet { border-left:3px solid #d5e6e3; padding:4px 12px }
+          table { width:100%; border-collapse:collapse; margin:18px 0; font-size:.93rem }
+          th,td { text-align:left; vertical-align:top; border-bottom:1px solid #d5dfdf; padding:8px }
+          thead { background:#e2f1ef }
+          tbody th { color:#155f65; font-weight:600 }
           article { padding:clamp(16px,3vw,32px); scroll-margin-top:16px; border:1px solid #d6e0e0; border-radius:12px; margin-bottom:22px; background:white; overflow-wrap:anywhere }
           article:target { border-color:#15685f; box-shadow:inset 4px 0 #15685f }
           .summary { font-size:1.1rem; font-weight:500 }
@@ -52,9 +67,10 @@
       <body>
         <main id="top">
           <header>
-            <small>Movie API · Test plan</small>
+            <small>Movie API · Implementation and test plan</small>
             <h1>Business rules</h1>
-            <p><xsl:value-of select="count(businessRule)" /> rules · <xsl:value-of select="count(businessRule/requiredTests/test)" /> scenarios. Expand a scenario to see its tagged methods. Test results are reported separately by xUnit.</p>
+            <p>Follow a request from the controller to SQL Server, explore report calculations or inspect the code behind each rule.</p>
+            <p class="source"><xsl:value-of select="count(businessRule)" /> rules · <xsl:value-of select="count(businessRule/requiredTests/test)" /> scenarios. Expand a scenario to see its tagged methods. Run xUnit for test results.</p>
             <xsl:if test="businessRule[status='Needs clarification']">
               <p class="review pending">
                 <strong>Needs clarification</strong>
@@ -66,15 +82,62 @@
           </header>
           <div class="layout">
             <nav aria-label="Business rules">
+              <small>Implementation</small>
+              <xsl:for-each select="design/topic">
+                <a href="#{@id}"><xsl:value-of select="@title" /></a>
+              </xsl:for-each>
+              <small>Rules and tests</small>
               <xsl:for-each select="businessRule">
                 <a href="#{@id}"><code><xsl:value-of select="@id" /></code><span><xsl:value-of select="@title" /></span></a>
               </xsl:for-each>
             </nav>
-            <div><xsl:apply-templates select="businessRule" /></div>
+            <div><xsl:apply-templates select="design/topic | businessRule" /></div>
           </div>
         </main>
       </body>
     </html>
+  </xsl:template>
+  <xsl:template match="design/topic">
+    <article class="topic" id="{@id}">
+      <h2><xsl:value-of select="@title" /></h2>
+      <xsl:apply-templates select="p | diagram | steps | table | example" />
+      <xsl:for-each select="reference">
+        <div class="source"><a href="{@href}"><xsl:value-of select="." /></a></div>
+      </xsl:for-each>
+      <footer><a href="#top">Back to index</a></footer>
+    </article>
+  </xsl:template>
+  <xsl:template match="topic/p"><p><xsl:value-of select="." /></p></xsl:template>
+  <xsl:template match="topic/diagram">
+    <figure>
+      <a href="{@src}"><img src="{@src}" alt="{@alt}" /></a>
+      <figcaption><a href="{@src}">Open the sequence diagram at full size</a></figcaption>
+    </figure>
+  </xsl:template>
+  <xsl:template match="topic/steps">
+    <ol><xsl:for-each select="step"><li><xsl:value-of select="." /></li></xsl:for-each></ol>
+  </xsl:template>
+  <xsl:template match="topic/table">
+    <table>
+      <thead><tr>
+        <th scope="col"><xsl:value-of select="@first" /></th>
+        <th scope="col"><xsl:value-of select="@second" /></th>
+        <xsl:if test="@third"><th scope="col"><xsl:value-of select="@third" /></th></xsl:if>
+      </tr></thead>
+      <tbody>
+        <xsl:for-each select="row">
+          <tr>
+            <th scope="row"><xsl:value-of select="@key" /></th>
+            <xsl:if test="../@third"><td><xsl:value-of select="@value" /></td></xsl:if>
+            <td><xsl:value-of select="." /></td>
+          </tr>
+        </xsl:for-each>
+      </tbody>
+    </table>
+  </xsl:template>
+  <xsl:template match="topic/example">
+    <h3><xsl:value-of select="@title" /></h3>
+    <pre><code><xsl:value-of select="." /></code></pre>
   </xsl:template>
   <xsl:template match="businessRule">
     <article id="{@id}">
@@ -107,7 +170,8 @@
       </xsl:if>
       <dl>
         <dt>Current interpretation</dt><dd><xsl:value-of select="interpretation" /></dd>
-        <dt>Enforcement rationale</dt>
+        <dt>How it works</dt><dd><xsl:value-of select="implementation" /></dd>
+        <dt>Why we chose this approach</dt>
         <dd>
           <xsl:value-of select="enforcementRationale" />
           <div class="source">Enforced by <xsl:value-of select="@enforcedBy" /> · <xsl:value-of select="@source" /></div>
@@ -115,6 +179,16 @@
         <dt>Enforcement scope</dt><dd><xsl:value-of select="enforcementScope" /></dd>
         <dt>Test strategy</dt><dd><xsl:value-of select="strategy" /></dd>
       </dl>
+      <xsl:if test="snippet">
+        <h3>Implementation in the source code</h3>
+        <xsl:for-each select="snippet">
+          <details class="snippet">
+            <summary><xsl:value-of select="concat(@file, ' · lines ', @start, '–', @end)" /></summary>
+            <xsl:for-each select="note"><p><xsl:value-of select="." /></p></xsl:for-each>
+            <pre><code><xsl:value-of select="code" /></code></pre>
+          </details>
+        </xsl:for-each>
+      </xsl:if>
       <h3>Required test scenarios</h3>
       <xsl:for-each select="requiredTests">
         <section>

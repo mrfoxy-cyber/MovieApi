@@ -5,6 +5,13 @@ using MovieAPI.Core.Pagination;
 
 namespace MovieAPI.Services;
 
+/// <summary>Forwards the six read-only report requests to the repository in the current request scope.</summary>
+/// <remarks>
+/// These methods omit the UnitOfWork write attribute. No changes need saving, so the interceptor
+/// skips the serializable write transaction. This keeps report reads from holding those locks
+/// across the whole request. Counts, page contents and nested rows may reflect different commits.
+/// Keep filtering and ranking in the query so paging happens after the winners are selected.
+/// </remarks>
 internal sealed class ReportService(IUnitOfwork unitOfWork) : IReportService
 {
     public Task<PagedResult<MovieReportDTO>> GetTopFivePerGenreAsync(PagingParameters paging) =>

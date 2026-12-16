@@ -9,6 +9,9 @@ public static class ErrorMessages
     public const string ActorNotFound = "The actor does not exist.";
     public const string GenreNotFound = "The genre does not exist.";
     public const string ReviewerNotFound = "The reviewer does not exist.";
+    public const string ReviewNotFound = "The review does not exist.";
+    public const string ReviewArchivedTitle = "Review archived";
+    public const string ReviewArchived = "This review has been archived and is no longer active.";
     public const string LanguageNotFound = "The language does not exist.";
     public const string CurrencyNotFound = "The currency does not exist.";
     public const string BudgetNotFound = "The budget does not exist.";

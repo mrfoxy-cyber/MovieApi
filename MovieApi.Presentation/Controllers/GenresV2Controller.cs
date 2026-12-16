@@ -7,7 +7,7 @@ using MovieAPI.Core.Pagination;
 
 namespace MovieAPI.Presentation.Controllers;
 
-/// <summary>Lists, creates, renames and deletes movie genres.</summary>
+/// <summary>Reassign movies before deleting their genre. Renaming a genre to Documentary checks every affected movie’s cast and budget.</summary>
 [ApiController]
 [ApiVersion("2.0")]
 [Route("api/v{version:apiVersion}/genres")]

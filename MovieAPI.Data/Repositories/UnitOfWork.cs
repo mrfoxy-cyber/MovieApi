@@ -39,6 +39,7 @@ namespace MovieAPI.Data.Repositories
 
         public Task<BusinessRuleSettings> GetBusinessRuleSettingsAsync() => ReadSettingsAsync();
 
+        // BR-003 start
         private async Task<BusinessRuleSettings> ReadSettingsAsync(CancellationToken cancellationToken = default)
         {
             // Nested service calls and saves share the current transaction. Standalone reads stay fresh.
@@ -53,6 +54,7 @@ namespace MovieAPI.Data.Repositories
                 _transactionSettings = (transaction.TransactionId, settings);
             return settings;
         }
+        // BR-003 finish
 
         public bool HasPendingChanges() => _context.ChangeTracker.HasChanges();
 

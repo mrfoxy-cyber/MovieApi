@@ -1,0 +1,64 @@
+---
+config:
+  theme: base
+  themeVariables:
+    actorBkg: '#163640'
+    actorTextColor: '#ffffff'
+    actorBorder: '#163640'
+    actorLineColor: '#93abae'
+    signalColor: '#28515a'
+    signalTextColor: '#152e3b'
+    labelBoxBkgColor: '#e2f1ef'
+    labelBoxBorderColor: '#749f9a'
+    labelTextColor: '#155f65'
+    loopTextColor: '#155f65'
+    noteBkgColor: '#e2f1ef'
+    noteBorderColor: '#749f9a'
+    noteTextColor: '#124c49'
+  sequence:
+    useMaxWidth: false
+    diagramMarginX: 10
+    actorMargin: 18
+    width: 100
+    height: 46
+    messageMargin: 20
+    mirrorActors: true
+---
+sequenceDiagram
+    accTitle: How Movie API saves a movie PATCH
+    accDescr: The interceptor runs MovieService inside a unit of work. The validator checks all pending changes together. A successful save and any review refresh commit together. A rule exception rolls the transaction back.
+    participant C as Controller
+    participant I as ServiceInterceptor
+    participant U as UnitOfWork
+    participant M as MovieService
+    participant V as BusinessRuleValidator
+    participant D as SQL Server
+
+    C->>I: Movie PATCH
+    I->>U: [UnitOfWork]<br/>Start transaction
+    U->>D: Begin serializable transaction
+    I->>M: PatchMovieAsync
+    M->>M: Check input<br/>and stage edits
+    M-->>I: Successful result
+    I->>U: SaveChangesAsync<br/>if edits are pending
+    U->>V: ValidateAsync on pending changes
+    V->>D: Read rows<br/>and limits
+    Note over U,V: Check the final genre, cast<br/>and budget together
+    alt Rules pass
+        rect rgb(236, 248, 243)
+            V-->>U: Return save plan
+            U->>D: EF Core saves the changes
+            U->>D: AfterSaveAsync refreshes reviews if needed
+            U-->>I: Saved entry count
+            I->>I: Complete result
+            U->>D: Commit
+            I-->>C: Success → 200
+        end
+    else A business rule fails
+        rect rgb(255, 244, 233)
+            V-->>U: Validation or conflict exception
+            U->>D: Roll back
+            U-->>I: Propagate exception
+            I-->>C: Error → 400 or 409
+        end
+    end
