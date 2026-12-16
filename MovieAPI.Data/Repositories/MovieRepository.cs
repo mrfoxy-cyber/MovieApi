@@ -147,7 +147,7 @@ namespace MovieAPI.Data.Repositories
             var reviews = await (
                 from movie in _context.MovieMetadata.AsNoTracking()
                 where movieIds.Contains(movie.Id)
-                from review in _context.Review.Where(review => review.MovieId == movie.Id)
+                from review in _context.ActiveReviews.Where(review => review.MovieId == movie.Id)
                     .Select(ReviewRepository.Projection)
                 orderby movie.Id, review.Id
                 select new { MovieId = movie.Id, Review = review })

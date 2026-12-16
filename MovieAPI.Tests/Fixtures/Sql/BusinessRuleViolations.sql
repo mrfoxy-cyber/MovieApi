@@ -17,6 +17,7 @@ HAVING COUNT_BIG(*) > 1
 UNION ALL
 SELECT CONCAT('BR-003 movie ', MovieId, ' has ', COUNT_BIG(*), ' reviews')
 FROM dbo.Review
+WHERE ArchivedAtUtc IS NULL
 GROUP BY MovieId
 HAVING COUNT_BIG(*) > (SELECT MaxReviewsPerMovie FROM dbo.BusinessRuleSettings)
 

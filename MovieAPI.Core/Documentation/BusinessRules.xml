@@ -62,39 +62,40 @@
     </requiredTests>
   </businessRule>
 
-  <businessRule id="BR-003" title="Review limit" enforcedBy="unit of work, database" source="BusinessRuleValidator.ValidateReviewsAsync, dbo.TR_Review_LimitPerMovie">
-    <summary>New reviews are limited to 10 per movie by default, or 5 when the movie is older than 20 years.</summary>
+  <businessRule id="BR-003" title="Active review limit" enforcedBy="unit of work, database" source="BusinessRuleValidator.LockReviewedMoviesAsync, dbo.TR_Review_ArchiveOldest, dbo.TR_MovieMetadata_ArchiveOldest, dbo.TR_Review_LimitPerMovie">
+    <summary>Keep the newest 10 reviews active by default, or 5 when the movie is older than 20 years. Archived ratings still count.</summary>
     <original reference="Exercise 5, p. 8, part 6, items 1 and 4">En film får max ha 10 recensioner. En film får max ha 5 recensioner om den är äldre än 20år.</original>
-    <interpretation>Use the UTC calendar year minus the release year. At exactly 20 the general limit applies. Above 20 use the lower of MaxReviewsPerMovie and MaxReviewsPerOlderMovie. Count all reviews across all pages. A year correction or the passage of time may leave a movie over its limit. Keep all reviews, warn the user and reject new reviews until the count drops below the limit. No automatic cleanup runs.</interpretation>
-    <enforcementRationale>Before saving, the unit of work combines each stored count with pending additions, deletions and transfers. An update lock protects the last available place until the transaction ends. The database trigger also checks direct writes and protects against incompatible settings changes.</enforcementRationale>
-    <enforcementScope>API instances and direct SQL writers share the limit in their database. Independent databases enforce their own counts and settings.</enforcementScope>
+    <interpretation>Use the UTC calendar year minus the release year. At exactly 20 the general limit applies. Above 20 use the lower configured limit. On review insertion or a release-year change, archive excess reviews by CreatedAtUtc and then Id, with unknown dates first. A movie aging into the lower limit can temporarily exceed it until the next insert or year change. No scheduled cleanup runs. Review lists show active rows. Reports include all retained ratings. Explicit deletion removes the rating.</interpretation>
+    <enforcementRationale>The unit of work locks the movie before inserting. SQL Server ranks active reviews per movie and stamps ArchivedAtUtc in the same transaction. Transfers and reactivations cannot displace active reviews.</enforcementRationale>
+    <enforcementScope>API instances and direct SQL writers share the same triggers and settings. Only active reviews count toward the limits.</enforcementScope>
     <strategy>Boundary value analysis and concurrency testing</strategy>
     <requiredTests type="Service integration">
-      <test id="BR-003-T01">The tenth review is saved with the right author and text. The next request returns a conflict.</test>
+      <test id="BR-003-T01">The eleventh review replaces the oldest active review. Reports count all eleven ratings until explicit deletion.</test>
     </requiredTests>
     <requiredTests type="EF write">
-      <test id="BR-003-T02">Creating a movie with 11 reviews fails with SQL error 51003.</test>
+      <test id="BR-003-T02">Creating a movie with eleven reviews keeps ten active and retains all eleven.</test>
     </requiredTests>
     <requiredTests type="Unit of work">
-      <test id="BR-003-T09">Two pending reviews cannot claim one place. A later save can use the remaining place.</test>
-      <test id="BR-003-T12">A pending release year and review insert use the final age. A rejected save changes neither.</test>
-      <test id="BR-003-T15">A new movie older than 20 cannot be saved with six reviews in one operation.</test>
+      <test id="BR-003-T09">Two pending reviews with one place left archive one. Rolling back restores the original active set.</test>
+      <test id="BR-003-T12">A release-year correction and review insert in one save use the final age.</test>
+      <test id="BR-003-T15">A new older movie with six reviews keeps five active.</test>
     </requiredTests>
     <requiredTests type="HTTP">
-      <test id="BR-003-T10">PUT and PATCH keep all six reviews after a year correction, warn the user and reject new reviews until fewer than five remain.</test>
+      <test id="BR-003-T10">PUT and PATCH archive three of eight reviews after a year correction. A new review archives one more and returns 201.</test>
     </requiredTests>
     <requiredTests type="Direct SQL">
-      <test id="BR-003-T03">The trigger accepts review 10 and rejects review 11 with SQL error 51003. The final count is 10.</test>
-      <test id="BR-003-T04">Adding two reviews to a movie with nine reviews fails as a single batch. The original nine remain.</test>
-      <test id="BR-003-T05">Moving a review to a full movie fails. The review stays with its original movie and the destination keeps its ten reviews.</test>
-      <test id="BR-003-T11">At 20 years a sixth review succeeds. At 21 both an insert and a transfer fail.</test>
-      <test id="BR-003-T14">Migration preserves existing excess reviews and blocks further inserts.</test>
+      <test id="BR-003-T03">The eleventh review archives the oldest by time. Reactivation at capacity fails.</test>
+      <test id="BR-003-T04">Inserting two reviews at nine active keeps ten active and retains all eleven.</test>
+      <test id="BR-003-T05">Moving a review to a full movie fails. Both movies keep their original reviews.</test>
+      <test id="BR-003-T11">At 20 years a sixth review stays active. At 21 an insert archives one and a transfer to the full movie fails.</test>
+      <test id="BR-003-T14">Migration preserves undated reviews. The next insert archives excess reviews in ID order.</test>
+      <test id="BR-003-T16">One statement applies separate limits to two movies and breaks equal timestamps by review ID.</test>
     </requiredTests>
     <requiredTests type="Concurrency">
-      <test id="BR-003-T06">Exactly one of two competing inserts succeeds. The final count is 10.</test>
-      <test id="BR-003-T07">Two services compete for review 3. One succeeds and one reports a conflict. Raising the limit allows review 4.</test>
-      <test id="BR-003-T08">A settings update waits for an uncommitted review and cannot lower the limit below the committed count.</test>
-      <test id="BR-003-T13">Two concurrent requests for an older movie compete for the last configured place. Exactly one succeeds.</test>
+      <test id="BR-003-T06">Two competing SQL inserts leave ten active and eleven retained after both commit.</test>
+      <test id="BR-003-T07">Two services submit reviews with one slot left. Both succeed and the oldest is archived.</test>
+      <test id="BR-003-T08">A settings update waits for an uncommitted review and cannot lower the limit below the committed active count.</test>
+      <test id="BR-003-T13">Two concurrent submissions for an older movie archive one review at the configured limit.</test>
     </requiredTests>
   </businessRule>
 

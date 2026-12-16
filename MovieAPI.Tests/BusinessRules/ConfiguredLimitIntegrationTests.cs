@@ -38,15 +38,17 @@ public class ConfiguredLimitIntegrationTests : DatabaseFixture
             reviews.CreateReviewAsync(movie.Id, new ReviewCreateDTO { ReviewerId = a.ReviewerId, Rating = 4 }),
             competing.CreateReviewAsync(movie.Id, new ReviewCreateDTO { ReviewerId = b.ReviewerId, Rating = 4 }));
 
-        Assert.Single(results, r => r.IsSuccess);
-        Assert.Equal(ErrorMessages.MovieReviewLimitReached(3), Assert.Single(results, r => r.Error == ServiceError.Conflict).Message);
-        await RejectAsync(51003, () => Db.InsertReviewAsync(movie.Id, b));
+        Assert.All(results, r => Assert.True(r.IsSuccess, r.Message));
         Assert.Equal(3, await Db.CountReviewsAsync(movie.Id));
+        Assert.Equal(4, await Db.Review.CountAsync());
+        Assert.Equal(movie.Reviews.Min(r => r.Id),
+            await Db.Review.Where(r => r.ArchivedAtUtc != null).Select(r => r.Id).SingleAsync());
 
         await Db.Database.ExecuteSqlRawAsync("UPDATE dbo.BusinessRuleSettings SET MaxReviewsPerMovie = 4");
         var added = await reviews.CreateReviewAsync(movie.Id, new ReviewCreateDTO { ReviewerId = b.ReviewerId, Rating = 4 });
         Assert.True(added.IsSuccess, added.Message);
         Assert.Equal(4, await Db.CountReviewsAsync(movie.Id));
+        Assert.Equal(5, await Db.Review.CountAsync());
     }
 
     [Fact]

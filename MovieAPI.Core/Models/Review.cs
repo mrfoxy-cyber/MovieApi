@@ -5,6 +5,7 @@
         public int Id { get; set; }
 
         public int MovieId { get; set; }
+        public DateTimeOffset? ArchivedAtUtc { get; private set; }
         public string? Comment { get; set; }
 
         public int ReviewerId { get; set; } //person who made the review

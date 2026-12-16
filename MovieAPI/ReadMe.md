@@ -40,7 +40,7 @@ out of requests and responses.
 Rows that predate the migration have `NULL` because their creation times
 were never recorded. For reviews with known timestamps, use `CreatedAtUtc`
 and then `Id` to break ties. An ID alone cannot establish the exact order
-of historical reviews. No automatic cleanup runs.
+of historical reviews. Undated reviews are archived first, in increasing ID order.
 
 ### Movie details in v2
 
@@ -142,13 +142,12 @@ An omitted status means no decision has been recorded.
 /// <include file="../Documentation/BusinessRules.xml" path="/businessRules/businessRule[@id='BR-003']" />
 ```
 
-3. Use that ID around each implementation block, as in `BusinessRuleValidator.ValidateReviewsAsync`.
+3. Use that ID around each implementation block, as in `BusinessRuleValidator.LockReviewedMoviesAsync`.
 
 ```csharp
 // BR-003 start
-var limit = settings.GetReviewLimit(years[movieId], currentYear);
-if (stored + deltas[movieId] > limit)
-    throw new BusinessRuleConflictException(ErrorMessages.MovieReviewLimitReached(limit));
+// Lock each destination before inserting reviews.
+await LockReviewedMoviesAsync(changes.Reviews);
 // BR-003 finish
 ```
 
@@ -388,8 +387,8 @@ The API reads the settings in the transaction that checks the relevant rule. Cha
 
 | Rule | Column | Default | Enforcement |
 |---|---|---:|---|
-| BR-003 | MaxReviewsPerMovie | 10 | Unit of work and SQL Server (51003) |
-| BR-003 | MaxReviewsPerOlderMovie | 5 | Unit of work and SQL Server (51003) |
+| BR-003 | MaxReviewsPerMovie | 10 | SQL Server archive and validation triggers |
+| BR-003 | MaxReviewsPerOlderMovie | 5 | SQL Server archive and validation triggers |
 | BR-005 | MaxActorsPerDocumentary | 10 | Unit of work |
 | BR-006 | MaxDocumentaryBudget | 1,000,000 | Unit of work |
 | BR-008 | MinMovieBudget | 0 | Unit of work and SQL Server (51008) |
@@ -399,13 +398,29 @@ A movie is older than 20 when the current UTC year minus its release year is
 greater than 20. At exactly 20, the general limit still applies. Older movies
 use the lower of the two limits.
 
-Existing reviews survive a migration, a year correction and the passage of time.
-If the count exceeds the limit, V2 movie GET, GET on the details route and PATCH
-return `reviewLimitNotice` with the count, the limit and a warning that older
-reviews may be deleted in the future. Movie PUT sends the same notice in the
-`X-Review-Limit-Notice` response header with status 204. No cleanup job runs.
-At or above the limit, adding another review returns 409. At the limit the
-warning disappears, and below it new reviews are accepted again.
+#### Active reviews and archived ratings
+
+`ArchiveOldestReviews` adds a nullable `ArchivedAtUtc` to `dbo.Review`.
+Existing rows stay active when the migration runs. On each review insert
+or release-year change, SQL Server ranks active reviews separately for each
+affected movie. It keeps the newest reviews up to the configured limit,
+using the higher ID for ties. It stamps the rest with the UTC archive time
+in the same transaction. A rollback undoes both changes.
+
+For example, correcting a release year can lower the limit from 10 to 5.
+With 8 active reviews the correction archives 3. The next POST returns 201,
+archives 1 more and leaves 5 active. PUT reports the change in
+`X-Review-Limit-Notice`. PATCH returns `reviewLimitNotice` and the updated
+active reviews. If a movie ages past 20 without a write, GET can show an
+over-limit notice until the next insert or year correction. No background
+job runs. Raising a limit leaves previously archived reviews in the archive.
+
+Review lists, pagination totals, lookups and nested movie reviews show
+only active rows. Reports use **all retained ratings** for averages, counts
+and rankings. A movie can therefore report 11 ratings and show 10 reviews.
+An explicit DELETE by ID permanently removes an active or archived review
+and its rating. SQL Server rejects transfers or reactivations that would
+exceed the active limit (51003).
 
 For example, to raise the review limit and the minimum budget together, run
 
@@ -421,7 +436,7 @@ The minimum covers every budget. The documentary maximum applies in every
 currency, including newly added currencies. The comparison uses the recorded
 amount without currency conversion. Movies can have no budget.
 
-SQL Server rejects lowering either review limit below existing counts for the
+SQL Server rejects lowering either review limit below existing active counts for the
 affected movies. It also rejects raising the minimum budget above existing amounts.
 Triggers check these two rules on direct writes as well. Keep the single
 settings row and use UPDATE to change it.
@@ -466,8 +481,9 @@ limit because it aged or someone corrected its release year.
 
 Application writes and development seeding use [UnitOfWork.SaveChangesAsync](../MovieAPI.Data/Repositories/UnitOfWork.cs).
 It calls `BeforeSaveAsync` inside the transaction. The [validator](../MovieAPI.Data/Repositories/BusinessRuleValidator.cs)
-groups entries by entity type in one switch. It checks pending changes together,
-so two inserts cannot both claim the same title or the last review slot.
+groups entries by entity type in one switch. It checks pending changes together
+and locks each destination movie before saving incoming reviews. SQL Server
+applies the same archive triggers to direct SQL writes and EF saves.
 The [field checks](../MovieAPI.Data/Repositories/BusinessRuleValidator.Fields.cs)
 validate inserted and modified fields even when a caller skips the HTTP DTOs.
 New movies allow years 1 through 3000. Updates allow years 1 through 9999.
@@ -495,7 +511,7 @@ Use the unit of work for application writes. Direct SQL and raw `MovieContext.Sa
 calls bypass the documentary checks. Check existing data before lowering either
 documentary limit through SQL.
 
-The API returns HTTP 409 for a full cast, a full review list or a conflicting
+The API returns HTTP 409 for a full cast or a conflicting
 genre rename. Movie validation errors return HTTP 400.
 See [configured limit tests](../MovieAPI.Tests/BusinessRules/ConfiguredLimitIntegrationTests.cs).
 

@@ -83,9 +83,9 @@ internal sealed partial class BusinessRuleValidator(MovieContext context)
         await ValidateCastMembershipAsync(changes.Credits);
         await ValidateDeletionsAsync(changes);
 
+        await LockReviewedMoviesAsync(changes.Reviews);
         if (!changes.AffectLimits) return;
         var limits = changes.Settings ?? await GetSettingsAsync();
-        await ValidateReviewsAsync(changes, limits);
         ValidateMinimumBudgets(changes.Budgets, limits);
         await ValidateDocumentariesAsync(changes, limits);
     }
@@ -103,7 +103,7 @@ internal sealed partial class BusinessRuleValidator(MovieContext context)
         public Dictionary<int, string> GenreNames { get; } = [];
         public Dictionary<int, string> CurrencyNames { get; } = [];
         public BusinessRuleSettings? Settings { get; set; }
-        public bool AffectLimits => Settings is not null || Reviews.Count > 0 || Movies.Count > 0 ||
+        public bool AffectLimits => Settings is not null || Movies.Count > 0 ||
             Details.Count > 0 || Budgets.Count > 0 || Credits.Count > 0 || GenreNames.Count > 0 || CurrencyNames.Count > 0;
     }
 
@@ -121,47 +121,20 @@ internal sealed partial class BusinessRuleValidator(MovieContext context)
         // BR-008 finish
     }
 
-    private async Task ValidateReviewsAsync(PendingChanges changes, BusinessRuleSettings settings)
+    // BR-003 start
+    // Serialize API submissions before inserting. The trigger ranks the committed and incoming
+    // reviews together, including when a single SQL statement inserts several reviews.
+    private async Task LockReviewedMoviesAsync(List<EntityEntry> reviews)
     {
-        // BR-003 start
-        // Account for both sides of transfers, as well as inserts and deletes in the same save.
-        var deltas = new Dictionary<int, int>();
-        foreach (var entry in changes.Reviews)
-        {
-            var movie = entry.Property(nameof(Review.MovieId));
-            if (entry.State != EntityState.Added)
-                AddDelta((int)movie.OriginalValue!, -1);
-            if (entry.State != EntityState.Deleted)
-                AddDelta((int)movie.CurrentValue!, 1);
-        }
-
-        // A year correction can leave extra reviews. Only increasing the count is forbidden.
-        var destinations = deltas.Where(pair => pair.Value > 0).Select(pair => pair.Key).Order().ToArray();
-        if (destinations.Length == 0) return;
-        var currentYear = DateTime.UtcNow.Year;
-        var years = await context.MovieMetadata.Where(m => destinations.Contains(m.Id))
-            .ToDictionaryAsync(m => m.Id, m => m.Year);
-        // Include new movies with temporary keys and year corrections in this save.
-        foreach (var entry in changes.Movies.Where(e => Writes(e, nameof(MovieMetadata.Year))))
-            years[Id(entry)] = ((MovieMetadata)entry.Entity).Year;
-
-        foreach (var movieId in destinations)
-        {
-            var limit = settings.GetReviewLimit(years[movieId], currentYear);
-            // Competing writers take the same update lock before claiming the last place.
-            var stored = await context.Database.SqlQuery<long>($"""
-                SELECT COUNT_BIG(*) AS [Value] FROM dbo.Review WITH (UPDLOCK, HOLDLOCK)
-                WHERE MovieId = {movieId}
+        var movieIds = reviews.Where(e => Writes(e, nameof(Review.MovieId)))
+            .Select(e => Id(e, nameof(Review.MovieId))).Where(id => id > 0).Distinct().Order();
+        foreach (var movieId in movieIds)
+            await context.Database.SqlQuery<int>($"""
+                SELECT Id AS [Value] FROM dbo.MovieMetadata WITH (UPDLOCK, HOLDLOCK)
+                WHERE Id = {movieId}
                 """).SingleAsync();
-            if (stored > limit)
-                throw new BusinessRuleConflictException(ErrorMessages.ReviewLimitExceeded(stored, limit));
-            if (stored + deltas[movieId] > limit)
-                throw new BusinessRuleConflictException(ErrorMessages.MovieReviewLimitReached(limit));
-        }
-        // BR-003 finish
-
-        void AddDelta(int id, int delta) => deltas[id] = deltas.GetValueOrDefault(id) + delta;
     }
+    // BR-003 finish
 
     // EF stores temporary keys for new graphs in the change tracker until SQL assigns their IDs.
     private static int Id(EntityEntry entry, string property = "Id") => (int)entry.Property(property).CurrentValue!;

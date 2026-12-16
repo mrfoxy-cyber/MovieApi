@@ -88,7 +88,7 @@ internal sealed class MovieService(IUnitOfwork unitOfWork) : IMovieService
     {
         var current = await unitOfWork.Movies.GetDetailsAsync(id);
         if (current is null) return MissingMovie();
-        // A metadata replacement keeps the current details, cast and reviews.
+        // A year correction can change which reviews remain active.
         var proposed = current.Copy();
         proposed.Title = request.Title;
         proposed.Year = request.Year;
@@ -121,6 +121,18 @@ internal sealed class MovieService(IUnitOfwork unitOfWork) : IMovieService
         if (error is not null) return error;
         await unitOfWork.Movies.StageUpdateAsync(proposed, updateDetails: detailsRequested);
         await SetReviewLimitNoticeAsync(proposed);
+        if (proposed.Year != current.Year && proposed.ReviewLimitNotice is not null)
+        {
+            // Return the reviews kept by the database trigger, in the same transaction.
+            return ServiceResult<MovieDTO>.SuccessAfterSave(async _ =>
+            {
+                var saved = await unitOfWork.Movies.GetDetailsAsync(proposed.Id)
+                    ?? throw new InvalidOperationException(ErrorMessages.MovieDisappearedDuringTransaction);
+                saved.ReviewLimitNotice = ErrorMessages.ReviewsArchived(
+                    proposed.Reviews.Count - saved.Reviews.Count, saved.Reviews.Count);
+                return saved;
+            });
+        }
         return ServiceResult<MovieDTO>.Success(proposed);
     }
 

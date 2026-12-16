@@ -13,7 +13,7 @@ namespace MovieAPI.Presentation.Controllers;
 [Route("api/v{version:apiVersion}/reviews")]
 public class ReviewsV2Controller(IServiceManager services) : ServiceControllerBase
 {
-    /// <summary>Lists reviews across all movies.</summary>
+    /// <summary>Lists active reviews across all movies.</summary>
     /// <param name="paging">Page number (default 1) and page size (default 10, maximum 100).</param>
     /// <response code="200">A page of reviews ordered by review ID.</response>
     /// <response code="400">A paging parameter is invalid.</response>
@@ -25,10 +25,10 @@ public class ReviewsV2Controller(IServiceManager services) : ServiceControllerBa
         return Ok(await services.Reviews.GetAllReviewsAsync(paging));
     }
 
-    /// <summary>Gets a review by ID.</summary>
+    /// <summary>Gets an active review by ID.</summary>
     /// <param name="id">The review ID.</param>
     /// <response code="200">The review with the reviewer’s name, rating and comment.</response>
-    /// <response code="404">No review has this ID.</response>
+    /// <response code="404">The review is archived or does not exist.</response>
     [HttpGet("{id:int}")]
     [ProducesResponseType<ReviewDTO>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
@@ -39,7 +39,7 @@ public class ReviewsV2Controller(IServiceManager services) : ServiceControllerBa
         return Ok(review);
     }
 
-    /// <summary>Lists reviews for one movie.</summary>
+    /// <summary>Lists active reviews for one movie.</summary>
     /// <param name="movieId">The movie ID.</param>
     /// <param name="paging">Page number (default 1) and page size (default 10, maximum 100).</param>
     /// <response code="200">A page of reviews, which is empty if the movie has no reviews.</response>
@@ -57,20 +57,18 @@ public class ReviewsV2Controller(IServiceManager services) : ServiceControllerBa
     }
 
     /// <summary>Adds a review to a movie.</summary>
-    /// <remarks>The default limit is 10 reviews, or 5 for movies older than 20 years by release year.
-    /// When a release year changes, existing reviews are kept. New reviews require a count below the current limit.</remarks>
+    /// <remarks>The default limit is 10 active reviews, or 5 for movies older than 20 years by release year.
+    /// A new review archives the oldest reviews as needed. Archived ratings still count in reports.</remarks>
     /// <param name="movieId">The movie ID.</param>
     /// <param name="request">An existing person’s ID as reviewerId, a rating from 1 to 5 and an optional comment.</param>
     /// <response code="201">The created review with its assigned ID. The Location header links to the new review.</response>
     /// <response code="400">The reviewer does not exist or the review is invalid.</response>
     /// <response code="404">No movie has this ID.</response>
-    /// <response code="409">The movie has reached its configured review limit.</response>
     /// <response code="415">The request body has an unsupported media type.</response>
     [HttpPost("/api/v{version:apiVersion}/movies/{movieId:int}/reviews")]
     [ProducesResponseType<ReviewDTO>(StatusCodes.Status201Created)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
-    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status415UnsupportedMediaType)]
     public async Task<ActionResult<ReviewDTO>> CreateReview(int movieId, ReviewCreateDTO request)
     {
@@ -80,7 +78,7 @@ public class ReviewsV2Controller(IServiceManager services) : ServiceControllerBa
         return CreatedAtAction(nameof(GetReviewById), new { id = result.Value!.Id }, result.Value);
     }
 
-    /// <summary>Deletes a review.</summary>
+    /// <summary>Permanently deletes an active or archived review and removes its rating from reports.</summary>
     /// <param name="id">The review ID.</param>
     /// <response code="204">The review was deleted. No response body.</response>
     /// <response code="404">No review has this ID.</response>

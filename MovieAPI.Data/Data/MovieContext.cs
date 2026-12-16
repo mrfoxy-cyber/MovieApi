@@ -9,6 +9,7 @@ public class MovieContext(DbContextOptions<MovieContext> options) : DbContext(op
     public DbSet<Actor> Actor => Set<Actor>();
     internal DbSet<MovieAPI.Core.DTOs.ActorDTO> ActorView => Set<MovieAPI.Core.DTOs.ActorDTO>();
     public DbSet<Review> Review => Set<Review>();
+    internal IQueryable<Review> ActiveReviews => Review.Where(r => r.ArchivedAtUtc == null);
 
     public DbSet<Genre> Genre => Set<Genre>();
     internal DbSet<MovieDetailsViewRow> MovieDetailsView => Set<MovieDetailsViewRow>();
@@ -70,6 +71,8 @@ public class MovieContext(DbContextOptions<MovieContext> options) : DbContext(op
         modelBuilder.Entity<Languages>().Property(language => language.Name).HasMaxLength(TextLimits.LanguageName);
         modelBuilder.Entity<Currencies>().Property(currency => currency.Name).HasMaxLength(TextLimits.CurrencyCode);
         modelBuilder.Entity<Review>().Property(review => review.Comment).HasMaxLength(TextLimits.ReviewComment);
+        // The MovieId prefix also serves reports, which include every retained rating.
+        modelBuilder.Entity<Review>().HasIndex(r => new { r.MovieId, r.ArchivedAtUtc, r.CreatedAtUtc, r.Id });
         // SQL Server uses nvarchar(max) above 4,000. DATALENGTH includes trailing spaces.
         modelBuilder.Entity<MovieDetails>().Property(details => details.Synopsis).HasMaxLength(TextLimits.Synopsis);
         modelBuilder.Entity<MovieDetails>().ToTable(table => table.HasCheckConstraint(
@@ -119,6 +122,7 @@ public class MovieContext(DbContextOptions<MovieContext> options) : DbContext(op
         // SQL Server disallows a bare OUTPUT clause on tables with enabled triggers.
         modelBuilder.Entity<Budget>().ToTable(table => table.UseSqlOutputClause(false));
         modelBuilder.Entity<Review>().ToTable(table => table.UseSqlOutputClause(false));
+        modelBuilder.Entity<MovieMetadata>().ToTable(table => table.UseSqlOutputClause(false));
         modelBuilder.Entity<Review>()
             .HasOne(review => review.Reviewer)
             .WithMany()

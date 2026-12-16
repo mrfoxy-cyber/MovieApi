@@ -16,7 +16,7 @@ namespace MovieAPI.Presentation.Controllers;
 public class ReportsV2Controller(IServiceManager services) : ControllerBase
 {
     /// <summary>Finds up to five top-rated movies per genre.</summary>
-    /// <remarks>Each genre is ranked by average rating before pagination. Ties favor more reviews, then the lower movie ID. Unrated movies are excluded.</remarks>
+    /// <remarks>Rankings, averages and counts include archived reviews. Ties favor more reviews, then the lower movie ID. Unrated movies are excluded.</remarks>
     /// <param name="paging">Page number (default 1) and page size (default 10, maximum 100).</param>
     /// <response code="200">A page of rated movies grouped by genre ID, with review counts and average ratings.</response>
     /// <response code="400">A paging parameter is invalid.</response>
@@ -27,7 +27,7 @@ public class ReportsV2Controller(IServiceManager services) : ControllerBase
         Ok(await services.Reports.GetTopFivePerGenreAsync(paging));
 
     /// <summary>Calculates the average review score for each genre.</summary>
-    /// <remarks>Each review counts equally. A genre without reviews has a null average.</remarks>
+    /// <remarks>Active and archived ratings count equally. A genre without reviews has a null average.</remarks>
     /// <param name="paging">Page number (default 1) and page size (default 10, maximum 100).</param>
     /// <response code="200">A page of genres ordered by descending average rating.</response>
     /// <response code="400">A paging parameter is invalid.</response>
@@ -60,7 +60,7 @@ public class ReportsV2Controller(IServiceManager services) : ControllerBase
 
     /// <summary>Finds the movie with the most reviews.</summary>
     /// <remarks>Ties favor the lower movie ID.</remarks>
-    /// <response code="200">The movie, its review count and its average rating.</response>
+    /// <response code="200">The movie with active reviews. The count and average include archived ratings.</response>
     /// <response code="404">No movie has a review.</response>
     [HttpGet("movies/with-most-reviews")]
     [ProducesResponseType<MovieReportDTO>(StatusCodes.Status200OK)]

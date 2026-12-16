@@ -23,12 +23,12 @@ public class ReviewRepository(MovieContext context) : IReviewRepository
     private static readonly Func<Review, ReviewDTO> ToDto = Projection.Compile();
 
     public Task<ReviewDTO?> GetReviewAsync(int reviewId) =>
-        context.Review.AsNoTracking().Where(review => review.Id == reviewId)
+        context.ActiveReviews.AsNoTracking().Where(review => review.Id == reviewId)
             .Select(Projection).SingleOrDefaultAsync();
 
     public Task<PagedResult<ReviewDTO>> GetReviewsAsync(PagingParameters paging, int? movieId = null)
     {
-        var reviews = context.Review.AsNoTracking();
+        var reviews = context.ActiveReviews.AsNoTracking();
         if (movieId.HasValue)
             reviews = reviews.Where(review => review.MovieId == movieId.Value);
 
@@ -53,6 +53,7 @@ public class ReviewRepository(MovieContext context) : IReviewRepository
 
     public async Task<bool> StageDeleteAsync(int reviewId)
     {
+        // An intentional deletion also removes a previously archived rating from the reports.
         var review = await context.Review.FindAsync(reviewId);
         if (review is null) return false;
 

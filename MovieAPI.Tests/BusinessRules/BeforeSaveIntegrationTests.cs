@@ -84,7 +84,7 @@ public class BeforeSaveIntegrationTests : DatabaseFixture
     [Fact]
     [Trait("BusinessRule", "BR-003")]
     [Trait("TestCase", "BR-003-T09")]
-    public async Task TwoPendingReviewsCannotTakeTheLastPlaceAndNothingLeaksIntoTheNextSave()
+    public async Task TwoPendingReviewsArchiveOneAndRollBackTogether()
     {
         var movie = await CreateMovieAsync(reviewCount: 9);
         var tenth = await PrepareReviewAsync("r10");
@@ -95,15 +95,13 @@ public class BeforeSaveIntegrationTests : DatabaseFixture
         await work.Reviews.StageInsertAsync(movie.Id, review);
         await work.Reviews.StageInsertAsync(movie.Id, new ReviewCreateDTO { ReviewerId = eleventh.ReviewerId, Rating = 5 });
 
-        var failure = await Assert.ThrowsAsync<BusinessRuleConflictException>(work.SaveChangesAsync);
-        Assert.Null(failure.InnerException); // Rejected before reaching the SQL trigger.
-        Assert.Equal(ErrorMessages.MovieReviewLimitReached(10), failure.Message);
-        Assert.False(work.HasPendingChanges());
-        Assert.Equal(9, await Db.CountReviewsAsync(movie.Id));
-
-        await work.Reviews.StageInsertAsync(movie.Id, review);
+        await using var transaction = await request.Database.BeginTransactionAsync();
         await work.SaveChangesAsync();
-        Assert.Equal(10, await Db.CountReviewsAsync(movie.Id));
+        Assert.Equal(10, await request.CountReviewsAsync(movie.Id));
+        Assert.Equal(11, await request.Review.CountAsync());
+        await transaction.RollbackAsync();
+        Assert.Equal(9, await Db.CountReviewsAsync(movie.Id));
+        Assert.Equal(9, await Db.Review.CountAsync());
     }
 
     [Fact]

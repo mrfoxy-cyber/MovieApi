@@ -11,7 +11,7 @@ public class ReportRepository(MovieContext context) : IReportRepository
 {
     private readonly MovieRepository movies = new(context);
 
-    // Use the same joined movie representation as ordinary movie reads.
+    // Counts and averages use all retained ratings. Only the nested reviews are filtered to active rows.
     private IQueryable<MovieReportDTO> Movies =>
         from movie in movies.MovieSummaries
         join metadata in context.MovieMetadata.AsNoTracking() on movie.Id equals metadata.Id
