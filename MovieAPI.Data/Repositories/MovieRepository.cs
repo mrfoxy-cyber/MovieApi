@@ -6,7 +6,7 @@ using MovieAPI.Contracts.Pagination;
 using MovieAPI.Data.Extensions;
 
 using MovieAPI.Core.Errors;
-using MovieAPI.Core.Validation;
+using MovieAPI.Contracts.BusinessRules;
 
 namespace MovieAPI.Data.Repositories
 {
@@ -20,9 +20,12 @@ namespace MovieAPI.Data.Repositories
     {
         private readonly MovieContext _context;
 
-        public MovieRepository(MovieContext context)
+        private readonly IBusinessRuleValidator _rules;
+
+        public MovieRepository(MovieContext context, IBusinessRuleValidator rules)
         {
             _context = context;
+            _rules = rules;
         }
 
         /// <summary>Take an update lock on the movie before checking its current cast.</summary>
@@ -215,19 +218,15 @@ namespace MovieAPI.Data.Repositories
 
         /// <summary>Check the genre key and any requested detail fields before assigning values to a tracked movie.</summary>
         /// <remarks>Validating first keeps a rejected input from leaving a partial edit in the shared change tracker.</remarks>
-        private static void ApplyFields(MovieMetadata metadata, IMovieWrite proposed, bool updateDetails)
+        private void ApplyFields(MovieMetadata metadata, IMovieWrite proposed, bool updateDetails)
         {
-            if (proposed.GenreId is not int genreId)
-                throw new BusinessRuleValidationException(ErrorMessages.GenreIdRequired, nameof(proposed.GenreId));
-            var hasDetails = updateDetails && MovieFieldRules.HasDetails(proposed);
-            if (hasDetails && MovieFieldRules.ValidateDetails(proposed) is { } error)
-                throw new BusinessRuleValidationException(error.Message, error.Field);
+            var hasDetails = _rules.ValidateMovieWrite(proposed, updateDetails);
 
             metadata.Title = proposed.Title;
             metadata.Year = proposed.Year;
             metadata.Duration = proposed.Duration;
             metadata.Country = proposed.Country;
-            metadata.GenreId = genreId;
+            metadata.GenreId = proposed.GenreId!.Value;
             if (hasDetails)
                 ApplyDetails(metadata, proposed.Synopsis!, proposed.LanguageId!.Value,
                     proposed.BudgetAmount!.Value, proposed.CurrencyId!.Value);

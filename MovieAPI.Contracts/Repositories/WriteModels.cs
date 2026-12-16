@@ -1,8 +1,14 @@
-using MovieAPI.Core.Validation;
-
 namespace MovieAPI.Contracts.Repositories;
 
-// Only persistent fields are visible to the writer. Resolved names, cast and reviews are read projections.
+public interface IMovieDetailFields
+{
+    string? Synopsis { get; }
+    int? LanguageId { get; }
+    decimal? BudgetAmount { get; }
+    int? CurrencyId { get; }
+}
+
+/// <summary>MovieRepository receives the proposed movie through IMovieWrite. It can read the movie ID, metadata and detail fields, but cannot overwrite the cast, reviews or resolved display names through this interface.</summary>
 public interface IMovieWrite : IMovieDetailFields
 {
     int Id { get; }

@@ -24,7 +24,7 @@ public class FieldValidationIntegrationTests : DatabaseFixture
         var accepted = new string('a', 4998) + "🎬";
         var tooLong = accepted + " ";
         await using var request = CreateContext();
-        var work = new UnitOfWork(request);
+        var work = TestPersistence.Work(request);
         var details = await request.Set<MovieDetails>().SingleAsync();
         details.Synopsis = accepted;
         await work.SaveChangesAsync();
@@ -42,7 +42,7 @@ public class FieldValidationIntegrationTests : DatabaseFixture
     {
         await CreateMovieAsync(movieKey: "m01", reviewCount: 1);
         await using var request = CreateContext();
-        var work = new UnitOfWork(request);
+        var work = TestPersistence.Work(request);
         (await request.Set<Currencies>().SingleAsync()).Name = "LONG";
         await AssertRejectedAsync(work, "Name");
         (await request.Set<Languages>().SingleAsync()).Name = new string('x', 101);
@@ -69,7 +69,7 @@ public class FieldValidationIntegrationTests : DatabaseFixture
     {
         var existing = await CreateMovieAsync(movieKey: "m01");
         await using var request = CreateContext();
-        var work = new UnitOfWork(request);
+        var work = TestPersistence.Work(request);
         var movie = new MovieMetadata { Title = "New movie", Year = 2025, Duration = 120, GenreId = existing.GenreId };
         switch (input)
         {
@@ -100,7 +100,7 @@ public class FieldValidationIntegrationTests : DatabaseFixture
     {
         await CreateMovieAsync(movieKey: "m01");
         await using var request = CreateContext();
-        var work = new UnitOfWork(request);
+        var work = TestPersistence.Work(request);
         request.Add(new MovieMetadata { Title = "New movie", Year = 2025, Duration = 120, GenreId = genreId });
         work.Genres.StageInsert("Unrelated");
 
@@ -113,7 +113,7 @@ public class FieldValidationIntegrationTests : DatabaseFixture
     public async Task CreationAndPartialUpdatesUseTheirOwnYearLimits()
     {
         await using var request = CreateContext();
-        var work = new UnitOfWork(request);
+        var work = TestPersistence.Work(request);
         var movie = new MovieMetadata { Title = "Future", Year = 3000, Duration = 1, Genre = new Genre { Name = "Drama" } };
         request.Add(movie);
         await work.SaveChangesAsync();
@@ -153,7 +153,7 @@ public class FieldValidationIntegrationTests : DatabaseFixture
             default: throw new ArgumentOutOfRangeException(nameof(field));
         }
 
-        await AssertRejectedAsync(new UnitOfWork(request), field is "precision" or "overflow" ? "BudgetAmount" : field);
+        await AssertRejectedAsync(TestPersistence.Work(request), field is "precision" or "overflow" ? "BudgetAmount" : field);
         var saved = await Db.Set<MovieDetails>().AsNoTracking().Include(d => d.Budget).SingleAsync();
         var original = movie.Details!;
         Assert.Equal((original.Synopsis, original.LanguageId, original.BudgetId, original.Budget.CurrencyId, original.Budget.Amount),
@@ -177,7 +177,7 @@ public class FieldValidationIntegrationTests : DatabaseFixture
             ReviewerId = field == "ReviewerId" ? value : reviewer.Id,
             Rating = field == "Rating" ? (Rating)value : Rating.Good
         });
-        await AssertRejectedAsync(new UnitOfWork(request), field);
+        await AssertRejectedAsync(TestPersistence.Work(request), field);
         Assert.False(await Db.Review.AnyAsync());
     }
 
@@ -186,7 +186,7 @@ public class FieldValidationIntegrationTests : DatabaseFixture
     {
         var movie = await CreateMovieAsync(movieKey: "m01");
         await using var request = CreateContext();
-        var work = new UnitOfWork(request);
+        var work = TestPersistence.Work(request);
         work.Actors.StageInsert(new ActorWrite(" ", "Rivera"));
         await AssertRejectedAsync(work, "Name");
         var person = await request.Set<Person>().FirstAsync();
@@ -202,7 +202,7 @@ public class FieldValidationIntegrationTests : DatabaseFixture
     {
         var movie = await CreateMovieAsync(movieKey: "m01");
         await using var request = CreateContext();
-        var work = new UnitOfWork(request);
+        var work = TestPersistence.Work(request);
         var input = new MovieDTO { Id = movie.Id, Title = "Changed", GenreId = movie.GenreId, Synopsis = "Partial" };
         var error = await Assert.ThrowsAsync<BusinessRuleValidationException>(() => work.Movies.StageUpdateAsync(input));
         Assert.Equal("LanguageId", error.Field);
@@ -214,7 +214,7 @@ public class FieldValidationIntegrationTests : DatabaseFixture
     {
         var movie = await CreateMovieAsync(movieKey: "m01");
         await using var request = CreateContext();
-        var services = ServiceManager.Create(new UnitOfWork(request));
+        var services = ServiceManager.Create(TestPersistence.Work(request));
         var result = await services.Reviews.CreateReviewAsync(movie.Id,
             new ReviewCreateDTO { ReviewerId = movie.Actors.First().Person.Id, Rating = 99 });
         Assert.Equal(ServiceError.Validation, result.Error);

@@ -46,12 +46,12 @@ public class RepositoryQueryTests
             .AddInterceptors(new BlockDatabaseConnection())
             .Options;
         await using var context = new MovieContext(options);
-        IMovieRepository movies = new MovieRepository(context);
+        IMovieRepository movies = TestPersistence.Movies(context);
         IActorRepository actors = new ActorRepository(context);
         IPersonRepository persons = new PersonRepository(context);
         IGenreRepository genres = new GenreRepository(context);
         IReviewRepository reviews = new ReviewRepository(context);
-        IReportRepository reports = new ReportRepository(context);
+        IReportRepository reports = TestPersistence.Reports(context);
 
         var paging = new PagingParameters();
         Func<Task> execute = query switch

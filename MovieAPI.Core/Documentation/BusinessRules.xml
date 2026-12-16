@@ -1,17 +1,37 @@
 <?xml version="1.0" encoding="utf-8"?>
 <businessRules>
   <design>
+    <topic id="architecture" title="Clean Architecture in Movie API">
+      <p>Start with the change you want to make. A new response format belongs in Presentation. Business policies live in Services/BusinessRules. Data combines stored rows with pending edits and supplies the facts through Contracts. Core holds entity invariants such as the nonnegative budget setter.</p>
+      <table first="Project" second="Example responsibility">
+        <row key="MovieApi.Presentation">MoviesV2Controller accepts JSON Patch and shapes the HTTP response. The same movie lookup supplies the full v2 response and the compact v3 response.</row>
+        <row key="MovieAPI.Contracts">IMovieService accepts a typed MoviePatch. IMovieRepository describes reads and staged writes. IUnitOfwork defines the transaction and save operations. IBusinessRuleValidator accepts plain values without EF types.</row>
+        <row key="MovieAPI.Services">MovieService resolves references and proposes changes. ServiceInterceptor coordinates writes through IUnitOfwork. BusinessRuleValidator applies the movie, actor, genre, budget and review policies.</row>
+        <row key="MovieAPI.Core">BusinessRuleSettings holds the configured limits. Budget rejects negative amounts on assignment.</row>
+        <row key="MovieAPI.Data">MovieRepository stages EF Core changes. PendingChangesReader combines them with stored rows. UnitOfWork owns the SQL Server transaction.</row>
+        <row key="MovieAPI.Exercise5">Program registers the concrete implementations, the clock and the review worker. Development also enables Swagger and seeds sample data.</row>
+      </table>
+      <p>Presentation, Services and Data each reference Contracts and Core. Contracts references only Core within the solution. ArchitectureTests checks these dependencies and keeps HTTP, JSON and database libraries out of the three inner projects (Core, Contracts and Services).</p>
+      <reference href="#write-path">Follow a PATCH through these projects</reference>
+      <reference href="#implementation">Browse service and repository contracts and implementations</reference>
+    </topic>
     <topic id="write-path" title="How a write reaches the database">
       <p>One PATCH changes a drama into a documentary and lowers its budget. The old budget exceeds the documentary limit. The new one fits. The API checks the proposed genre and budget together so the order of the edits makes no difference.</p>
+      <example title="PATCH /api/v2/movies/{id} with application/json-patch+json">[
+  { "op": "replace", "path": "/movie/genre", "value": "Documentary" },
+  { "op": "replace", "path": "/details/budgetAmount", "value": 550000 }
+]</example>
+      <p>This example assumes the default limits, an existing Documentary genre, a movie with details and at most 10 cast members. Before the transaction starts, MoviePatchMapper converts the operations to typed replacements. Omitting a field leaves it alone. An explicit null can clear a nullable field such as country.</p>
       <diagram src="/docs/write-path.svg" alt="Movie PATCH sequence. ServiceInterceptor starts a unit of work before MovieService stages edits. BusinessRuleValidator checks them together. The transaction commits on success or rolls back on a rule exception." />
       <steps>
         <step doc="ServiceManager" />
         <step doc="ServiceInterceptor.Invoke" />
         <step doc="MovieService.PatchMovieAsync" />
+        <step doc="IMovieWrite" />
         <step doc="UnitOfWork.SavePendingChangesAsync" />
         <step doc="ServiceInterceptor.RunInTransactionAsync" />
       </steps>
-      <p>For this PATCH, a valid change returns 200. A budget above the documentary limit returns 400. A duplicate title returns 409. A v3 movie lookup calls an unmarked method and skips the write transaction.</p>
+      <p>On success, the controller returns 200 with the nested movie and details, cast, active reviews and the paths the client supplied. A budget above the documentary limit returns 400. A title change that conflicts with another movie returns 409. A v3 movie lookup calls an unmarked method and skips the write transaction.</p>
       <reference href="#implementation">Explore the unit of work, services and repositories</reference>
     </topic>
     <topic id="review-refresh" title="Why reviews refresh in two ways">
@@ -19,7 +39,7 @@
       <diagram src="/docs/review-refresh.svg" alt="The unit of work refreshes affected movies before a write commits. ReviewRefreshService starts its own unit of work to check all reviewed movies when enabled. Both call ReviewRefresh.ApplyAsync and dbo.RefreshActiveReviews." />
       <p>During a write, adding an eleventh review should archive the oldest one immediately. Waiting for the worker would leave too many reviews visible. UnitOfWork.AfterSaveAsync uses the save plan while the transaction is still open, so a failed refresh also rolls back the edit.</p>
       <p>Without a write, the scheduled worker catches changes in age and edits made directly in SQL. It creates a fresh unit of work for each run. Pausing automatic refresh skips the scheduled scan. The worker still checks the schedule on its next wake, and API writes still refresh affected movies.</p>
-      <p>Both paths call ReviewRefresh.ApplyAsync. BusinessRuleSettings.GetReviewLimit calculates each movie’s limit. The SQL procedure dbo.RefreshActiveReviews ranks the reviews and only changes rows that need archiving or restoring. Archived ratings still count in reports.</p>
+      <p>Both paths call ReviewRefresh.ApplyAsync. ReviewRules.GetReviewLimit calculates each movie’s limit. The SQL procedure dbo.RefreshActiveReviews ranks the reviews and only changes rows that need archiving or restoring. Archived ratings still count in reports.</p>
       <reference href="#BR-003">Active review limits and test scenarios</reference>
       <reference href="#async">How the worker handles scheduling and failures</reference>
       <reference href="#settings">Review limits and refresh settings</reference>
@@ -44,7 +64,7 @@
       <p doc="ReportRepository.GetMoviePageAsync" />
     </topic>
     <topic id="implementation" title="Implementation documentation">
-      <p>Expand a class or interface to read its XML comments and the notes on its members.</p>
+      <p>Expand a type to read its XML comments and the notes on its members. For example, compare IMovieRepository with MovieRepository to see which fields the service can write and how EF Core saves them.</p>
       <implementation />
     </topic>
     <topic id="settings" title="Settings and review visibility">
@@ -128,7 +148,7 @@ WHERE Id = 1;</example>
 
   <!-- Exercise 3 = Övning 3: Movie API med EF Core. Exercise 5 = Övning 5: MovieAPI – Clean Architecture. -->
 
-  <businessRule id="BR-001" title="Movie titles" enforcedBy="unit of work, database" source="BusinessRuleValidator.ValidateTitlesAsync, IX_MovieMetadata_Title, CK_MovieMetadata_Title_Trimmed">
+  <businessRule id="BR-001" title="Movie titles" enforcedBy="unit of work, database" source="MovieRules.Validate, PendingChangesReader.ReadTitlesAsync, IX_MovieMetadata_Title, CK_MovieMetadata_Title_Trimmed">
     <summary>Creating or renaming a movie must not reuse another movie's title.</summary>
     <original reference="Exercise 5, p. 8, part 6, item 6">Det får inte finnas fler än en film med samma namn.</original>
     <assumption>Titles identify movies across all years and genres. The project allows up to 450 UTF-16 code units per title so SQL Server can index the entire title.</assumption>
@@ -162,7 +182,7 @@ WHERE Id = 1;</example>
     </requiredTests>
   </businessRule>
 
-  <businessRule id="BR-002" title="Cast membership" enforcedBy="service, unit of work, database" source="ActorService.AddActorToMovieAsync, BusinessRuleValidator.ValidateCastMembershipAsync, PK_MovieActor">
+  <businessRule id="BR-002" title="Cast membership" enforcedBy="service, unit of work, database" source="ActorRules.CheckAssignment, ActorRules.ValidateMembership, PendingChangesReader.ReadCastMembershipAsync, PK_MovieActor">
     <summary>A movie’s cast can include each actor only once.</summary>
     <original reference="Exercise 5, p. 8, part 6, item 2">En skådespelare får inte tilldelas samma film två gånger</original>
     <status>Needs clarification</status>
@@ -190,12 +210,12 @@ WHERE Id = 1;</example>
     </requiredTests>
   </businessRule>
 
-  <businessRule id="BR-003" title="Active review limit" enforcedBy="unit of work, database, background service" source="UnitOfWork.AfterSaveAsync, ReviewRefresh.ApplyAsync, BusinessRuleSettings.GetReviewLimit, dbo.RefreshActiveReviews, ReviewRefreshService">
+  <businessRule id="BR-003" title="Active review limit" enforcedBy="unit of work, database, background service" source="ReviewRules.Plan, ReviewRules.ValidateRefresh, UnitOfWork.AfterSaveAsync, ReviewRefresh.ApplyAsync, ReviewRules.GetReviewLimit, dbo.RefreshActiveReviews, ReviewRefreshService">
     <summary>Keep the newest 10 reviews active by default, or 5 when the movie is older than 20 years. Archived ratings still count.</summary>
     <original reference="Exercise 5, p. 8, part 6, items 1 and 4">En film får max ha 10 recensioner. En film får max ha 5 recensioner om den är äldre än 20år.</original>
     <assumption>The exercise specifies limits. This implementation interprets them as active review limits and retains older ratings. A release year is available, so age uses calendar years without a month or day.</assumption>
     <interpretation>Use the UTC calendar year minus the release year. At the configured age threshold (default 20) the general limit applies. Above it use the independent older movie limit, even if it is higher. Keep the newest eligible reviews active, ranked by CreatedAtUtc then Id, newest first, with undated reviews last. Reports include all retained ratings. Explicit deletion removes the rating.</interpretation>
-    <implementation>BeforeSaveAsync collects affected IDs and locks existing movies. AfterSaveAsync uses the saved years and current limits to send one batch to dbo.RefreshActiveReviews. SQL ranks each movie’s reviews and changes only rows entering or leaving the active set. A transfer or manual reactivation that would displace an active review rolls back.</implementation>
+    <implementation>ReviewRules.Plan selects the affected movies. BeforeSaveAsync locks existing movies. AfterSaveAsync uses the saved years and current limits to send one batch to dbo.RefreshActiveReviews. SQL ranks each movie’s reviews and changes only rows entering or leaving the active set. A transfer or manual reactivation that would displace an active review rolls back.</implementation>
     <enforcementRationale>Archiving keeps older ratings available for reports and allows restoration when a slot opens. C# chooses the limit in one place for requests and scheduled runs. SQL ranks the rows in place. Keeping the refresh inside the write transaction prevents a failed archive from leaving a committed extra review.</enforcementRationale>
     <enforcementScope>Changes through the unit of work take effect in the same transaction. Direct SQL and direct DbContext saves bypass this policy until a refresh. Pausing the worker pauses automatic reconciliation of these writes and calendar changes.</enforcementScope>
     <strategy>Boundary value analysis and concurrency testing</strategy>
@@ -241,7 +261,7 @@ WHERE Id = 1;</example>
     </requiredTests>
   </businessRule>
 
-  <businessRule id="BR-004" title="Movie details" enforcedBy="unit of work, database" source="BusinessRuleValidator.ValidateDetailsAsync, IX_MovieDetails_MovieId">
+  <businessRule id="BR-004" title="Movie details" enforcedBy="unit of work, database" source="MovieRules.Validate, PendingChangesReader.ReadDetailsAsync, IX_MovieDetails_MovieId">
     <summary>A movie can have at most one details record.</summary>
     <original reference="Exercise 3, p. 2, part 2, Movie relationships">1:1 med MovieDetails</original>
     <assumption>The one-to-one relationship allows a movie to have no details. A metadata update preserves any existing details.</assumption>
@@ -266,12 +286,12 @@ WHERE Id = 1;</example>
     </requiredTests>
   </businessRule>
 
-  <businessRule id="BR-005" title="Documentary cast" enforcedBy="unit of work" source="BusinessRuleSettings.ValidateCast, BusinessRuleValidator.ValidateDocumentariesAsync">
+  <businessRule id="BR-005" title="Documentary cast" enforcedBy="unit of work" source="ActorRules.ValidateCast, PendingChangesReader.ReadMovieLimitsAsync">
     <summary>A documentary can have up to MaxActorsPerDocumentary actors. The default is 10, including when a movie changes genre.</summary>
     <original reference="Exercise 5, p. 8, part 6, item 5">En Dokumentär film får inte ha fler än 10 skådespelare och en budget över en miljon</original>
     <assumption>The two documentary limits are independent. Each ActorId counts once. The genre name Documentary is matched without regard to case.</assumption>
     <interpretation>The cast and budget limits apply independently. With the default settings, a documentary may have exactly 10 actors. An 11-actor drama cannot become a documentary, even with a small budget.</interpretation>
-    <implementation>The validator combines stored credits with assignments and removals in the same save. It resolves the final genre, including renames. The assignment service takes an update lock on the movie. A full cast returns HTTP 409. An invalid movie genre change returns HTTP 400.</implementation>
+    <implementation>PendingChangesReader combines stored credits with assignments and removals in the same save. It resolves the final genre, including renames. The assignment service takes an update lock on the movie. A full cast returns HTTP 409. An invalid movie genre change returns HTTP 400.</implementation>
     <enforcementRationale>An endpoint-only count would miss two staged assignments, a genre rename or a lower limit. Checking the combined change inside the transaction covers these paths. Enforcing the same policy with triggers would require coordinating several tables.</enforcementRationale>
     <enforcementScope>Unit of work saves check assignments, movie edits, genre renames and settings changes. Direct SQL and direct DbContext saves can bypass the cast limit.</enforcementScope>
     <strategy>Boundary value analysis and state transition testing</strategy>
@@ -295,12 +315,12 @@ WHERE Id = 1;</example>
     </requiredTests>
   </businessRule>
 
-  <businessRule id="BR-006" title="Documentary budget" enforcedBy="unit of work" source="BusinessRuleSettings.ValidateGenreBudget, BusinessRuleValidator.ValidateDocumentariesAsync">
+  <businessRule id="BR-006" title="Documentary budget" enforcedBy="unit of work" source="BudgetRules.ValidateGenreBudget, PendingChangesReader.ReadMovieLimitsAsync">
     <summary>MaxDocumentaryBudget defaults to 1,000,000 in the budget's own currency. The same limit applies to every currency.</summary>
     <original reference="Exercise 5, p. 8, part 6, item 5">En Dokumentär film får inte ha fler än 10 skådespelare och en budget över en miljon</original>
     <assumption>The exercise gives no exchange rate or base currency. The ceiling is a nominal amount in each currency, so equal limits can represent different purchasing power.</assumption>
     <interpretation>The assignment leaves currency handling open. The project compares the recorded amount with the maximum without converting currencies. With the default limit, a budget of 1,000,000 is allowed. A higher amount fails even with a small cast or a newly added currency.</interpretation>
-    <implementation>The validator finds each affected owner, including movies outside the change tracker. It combines stored and proposed genre, currency and amount values. A proposed budget above the limit fails before the save.</implementation>
+    <implementation>PendingChangesReader finds each affected owner, including movies outside the change tracker. It combines stored and proposed genre, currency and amount values. A proposed budget above the limit fails before the save.</implementation>
     <enforcementRationale>The final state determines validity. A client can correct a budget and change genre in one request without depending on patch order. C# can also name the currency and field in the error.</enforcementRationale>
     <enforcementScope>Unit of work saves check affected movies even when only a budget, genre, currency or setting changes. Direct SQL and direct DbContext saves can bypass this maximum.</enforcementScope>
     <strategy>Boundary value analysis</strategy>
@@ -327,7 +347,7 @@ WHERE Id = 1;</example>
     </requiredTests>
   </businessRule>
 
-  <businessRule id="BR-007" title="Budget ownership" enforcedBy="unit of work, database" source="BusinessRuleValidator.ValidateDetailsAsync, IX_MovieDetails_BudgetId">
+  <businessRule id="BR-007" title="Budget ownership" enforcedBy="unit of work, database" source="BudgetRules.ValidateOwnership, PendingChangesReader.ReadDetailsAsync, IX_MovieDetails_BudgetId">
     <summary>Two movies cannot share the same budget record.</summary>
     <original reference="Project decision in MovieDetails. Exercise 3 lists Budget under MovieDetails and leaves ownership open.">Two movies cannot share the same budget record.</original>
     <assumption>A budget belongs to one details record at most. The exercise leaves shared funding arrangements unspecified.</assumption>
@@ -347,7 +367,7 @@ WHERE Id = 1;</example>
     </requiredTests>
   </businessRule>
 
-  <businessRule id="BR-008" title="Minimum budget" enforcedBy="service, unit of work, model, database" source="MovieFieldRules.BudgetAmountError, BusinessRuleSettings.ValidateMinimumBudget, BusinessRuleValidator.ValidateMinimumBudgets, Budget.Amount, CK_Budget_Amount_NonNegative, dbo.ValidateBudgetLimits, dbo.ValidateSettingsExistence">
+  <businessRule id="BR-008" title="Minimum budget" enforcedBy="service, unit of work, model, database" source="BudgetRules.BudgetAmountError, BudgetRules.ValidateMinimumBudget, Budget.Amount, CK_Budget_Amount_NonNegative, dbo.ValidateBudgetLimits, dbo.ValidateSettingsExistence">
     <summary>A budget must meet MinMovieBudget, which defaults to zero and cannot be negative.</summary>
     <original reference="Exercise 5, p. 8, part 6, item 3">Budget får inte vara negativt</original>
     <assumption>Budget.Amount represents allocated production funding. Expenses and additional funding would be tracked separately. Overspending could make the remaining balance negative while the original allocation stays unchanged.</assumption>
@@ -376,7 +396,7 @@ WHERE Id = 1;</example>
     </requiredTests>
   </businessRule>
 
-  <businessRule id="BR-009" title="Actor deletion" enforcedBy="unit of work, database" source="BusinessRuleValidator.ValidateDeletionsAsync, FK_MovieActor_Actor_ActorId">
+  <businessRule id="BR-009" title="Actor deletion" enforcedBy="unit of work, database" source="ActorRules.ValidateDeletion, PendingChangesReader.ReadDeletionsAsync, FK_MovieActor_Actor_ActorId">
     <summary>An actor cannot be deleted while assigned to a movie.</summary>
     <original reference="Project decision in Actor">An actor cannot be deleted while assigned to a movie.</original>
     <assumption>Deleting an actor should never silently erase credits. Remove the assignments explicitly first.</assumption>
@@ -399,7 +419,7 @@ WHERE Id = 1;</example>
     </requiredTests>
   </businessRule>
 
-  <businessRule id="BR-010" title="Genre deletion" enforcedBy="unit of work, database" source="BusinessRuleValidator.ValidateDeletionsAsync, FK_MovieMetadata_Genre_GenreId">
+  <businessRule id="BR-010" title="Genre deletion" enforcedBy="unit of work, database" source="GenreRules.ValidateDeletion, PendingChangesReader.ReadDeletionsAsync, FK_MovieMetadata_Genre_GenreId">
     <summary>A genre cannot be deleted while a movie uses it.</summary>
     <original reference="Project decision in Genre. Exercise 5, p. 8, part 5 requires an existing genre when creating a movie. The project chose how deletion works.">A genre cannot be deleted while a movie uses it.</original>
     <assumption>The project keeps referenced genres until their movies are reassigned or removed.</assumption>
@@ -422,7 +442,7 @@ WHERE Id = 1;</example>
     </requiredTests>
   </businessRule>
 
-  <businessRule id="BR-011" title="Existing genre required" enforcedBy="service, unit of work, database" source="MovieService.PrepareMovieAsync, ValidationService.ValidateGenre, BusinessRuleValidator.ValidateReferencesAsync, FK_MovieMetadata_Genre_GenreId">
+  <businessRule id="BR-011" title="Existing genre required" enforcedBy="service, unit of work, database" source="MovieService.PrepareMovieAsync, GenreRules.ValidateGenre, BusinessRuleValidator.ValidateReference, PendingChangesReader.ReadReferencesAsync, FK_MovieMetadata_Genre_GenreId">
     <summary>Every movie must reference one existing genre.</summary>
     <original reference="Exercise 5, p. 8, part 5, items 3 and 4">När du skapar en Movie måste du knyta en film till en befintlig Genre. Om genren inte finns skicka ett felmeddelande som en Problemdetails med information om varför det inte har gått bra.</original>
     <interpretation>The API accepts a genre ID or name. If the client supplies both, they must identify the same genre. A movie request cannot create a genre implicitly.</interpretation>

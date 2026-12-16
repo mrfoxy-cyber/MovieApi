@@ -8,9 +8,9 @@ The guide uses the current project structure: migrations live in `MovieAPI.Data`
 
 | Project | Responsibility | Project dependencies |
 |---|---|---|
-| MovieAPI.Core | Domain models, business rules and validation | None |
-| MovieAPI.Contracts | Application inputs, read models, results, service interfaces and repository interfaces | Core |
-| MovieAPI.Services | Use cases and transaction coordination through interfaces | Contracts, Core |
+| MovieAPI.Core | Domain models, settings and basic entity invariants | None |
+| MovieAPI.Contracts | Application models, service and repository interfaces, validation inputs and results | Core |
+| MovieAPI.Services | Use cases, business policies and transaction coordination | Contracts, Core |
 | MovieAPI.Data | EF Core mapping, queries, migrations and transactions | Contracts, Core |
 | MovieApi.Presentation | Controllers, JSON Patch conversion, versioned responses and HTTP errors | Contracts, Core |
 | MovieAPI.Exercise5 | Application startup, dependency injection, scheduled work and OpenAPI | Composes the application |
@@ -19,9 +19,32 @@ For a movie PATCH, [MoviePatchMapper](../MovieApi.Presentation/MoviePatchMapper.
 converts the submitted operations to typed replacements. [MovieService](../MovieAPI.Services/MovieService.cs)
 applies them to a copy and resolves references. The repository receives only the fields
 available through [IMovieWrite](../MovieAPI.Contracts/Repositories/WriteModels.cs).
-At save time, Data combines stored and pending changes before asking
-[BusinessRuleSettings](../MovieAPI.Core/Models/BusinessRuleSettings.cs) to check the final cast and budget.
-The transaction covers validation, writes and review refresh.
+
+## Where to change a business rule
+
+Start in [Services/BusinessRules](../MovieAPI.Services/BusinessRules).
+[BusinessRuleValidator](../MovieAPI.Services/BusinessRules/BusinessRuleValidator.cs)
+checks one save using the facts supplied by Data. The API registers it through
+[IBusinessRuleValidator](../MovieAPI.Contracts/BusinessRules/IBusinessRuleValidator.cs).
+
+| Rule | Owner in Services |
+|---|---|
+| BR-001 and BR-004 | [MovieRules](../MovieAPI.Services/BusinessRules/MovieRules.cs) checks title uniqueness and movie details. |
+| BR-002, BR-005 and BR-009 | [ActorRules](../MovieAPI.Services/BusinessRules/ActorRules.cs) checks credits, cast limits and deletion. |
+| BR-003 | [ReviewRules](../MovieAPI.Services/BusinessRules/ReviewRules.cs) calculates limits, selects movies to refresh and protects transfers and reactivations. |
+| BR-006, BR-007 and BR-008 | [BudgetRules](../MovieAPI.Services/BusinessRules/BudgetRules.cs) checks budget ownership, precision and limits. |
+| BR-010 and BR-011 | [GenreRules](../MovieAPI.Services/BusinessRules/GenreRules.cs) checks genre identity and deletion. The validator also checks stored references. |
+
+[PendingChangesReader](../MovieAPI.Data/Repositories/PendingChangesReader.cs)
+combines tracked edits with stored rows. It passes only written fields and plain values to Services.
+The unit of work validates those values, locks the affected movies and saves inside one transaction.
+After SQL assigns the keys, the unit of work applies the refresh plan. SQL Server ranks reviews by
+creation time and ID and updates archive timestamps in bulk. Services checks the result before commit.
+A failed check rolls back both the edits and the refresh.
+
+To change a limit or a conflict decision, start with a test against the validator using
+[PendingChanges](../MovieAPI.Contracts/BusinessRules/PendingChanges.cs). To change how Data finds affected
+rows or locks them, add a LocalDB integration test as well.
 
 [Architecture tests](../MovieAPI.Tests/MetaTests/ArchitectureTests.cs) check the compiled
 dependencies and repository write signatures. Run them from the repository root with
@@ -194,12 +217,13 @@ An omitted status means no decision has been recorded.
 /// <include file="../Documentation/BusinessRules.xml" path="/businessRules/businessRule[@id='BR-003']" />
 ```
 
-3. Use that ID around each implementation block, as in `BusinessRuleValidator.PrepareReviewRefreshAsync`.
+3. Use that ID around each implementation block, as in `ReviewRules.Plan`.
 
 ```csharp
 // BR-003 start
-// Collect the movies to refresh before EF accepts the changes.
-var refresh = await PrepareReviewRefreshAsync(changes);
+// A limit change affects all movies. A year change affects the edited movie.
+var plan = new ReviewRefreshPlan { AllMovies = changes.ReviewLimitsChanged };
+plan.MovieIds.UnionWith(changes.MoviesWithChangedYear);
 // BR-003 finish
 ```
 

@@ -15,10 +15,8 @@ namespace MovieAPI.Data.Repositories;
 /// Aggregates are computed on demand so inserts, deletions and genre changes require no stored
 /// totals to maintain. Repeated reads pay the aggregation cost again as review history grows.
 /// </remarks>
-public class ReportRepository(MovieContext context) : IReportRepository
+public class ReportRepository(MovieContext context, MovieRepository movies) : IReportRepository
 {
-    private readonly MovieRepository movies = new(context);
-
     /// <summary>A movie’s average is the sum of its retained ratings divided by their count. An unrated movie has count zero and a null mean.</summary>
     /// <remarks>
     /// Casting to nullable double preserves fractional averages and represents an empty set as null.

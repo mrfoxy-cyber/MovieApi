@@ -24,7 +24,7 @@ public class MovieRuleIntegrationTests : DatabaseFixture
     {
         var movie = await CreateMovieAsync(movieKey: "m01");
         await using var request = CreateContext();
-        var work = new UnitOfWork(request);
+        var work = TestPersistence.Work(request);
         var genres = ServiceManager.Create(work).Genres;
 
         var result = await genres.DeleteGenreAsync(movie.GenreId);
@@ -54,7 +54,7 @@ public class MovieRuleIntegrationTests : DatabaseFixture
             await Db.SaveChangesAsync();
         }
         await using var request = CreateContext();
-        var work = new UnitOfWork(request);
+        var work = TestPersistence.Work(request);
         var actors = ServiceManager.Create(work).Actors;
         var id = expected == DeleteActorResult.NotFound ? int.MaxValue : actor.Id;
 
@@ -74,7 +74,7 @@ public class MovieRuleIntegrationTests : DatabaseFixture
         var newTitle = movie.Title.ToUpperInvariant();
         Assert.NotEqual(movie.Title, newTitle);
         await using var request = CreateContext();
-        var movies = ServiceManager.Create(new UnitOfWork(request)).Movies;
+        var movies = ServiceManager.Create(TestPersistence.Work(request)).Movies;
 
         var patch = new MoviePatch { Title = new(newTitle) };
         var result = await movies.PatchMovieAsync(movie.Id, patch);
@@ -96,7 +96,7 @@ public class MovieRuleIntegrationTests : DatabaseFixture
         await Db.SaveChangesAsync();
 
         await using var request = CreateContext();
-        var actors = ServiceManager.Create(new UnitOfWork(request)).Actors;
+        var actors = ServiceManager.Create(TestPersistence.Work(request)).Actors;
         var added = await actors.AddActorToMovieAsync(movie.Id, second.Id);
         Assert.True(added.IsSuccess, added.Message);
 
@@ -126,7 +126,7 @@ public class MovieRuleIntegrationTests : DatabaseFixture
         Assert.Equal(9, original.Length);
         Assert.Equal(2, candidates.Length);
         await using var request = CreateContext();
-        var actors = ServiceManager.Create(new UnitOfWork(request)).Actors;
+        var actors = ServiceManager.Create(TestPersistence.Work(request)).Actors;
 
         var tenth = await actors.AddActorToMovieAsync(documentary.Id, candidates[0]);
         Assert.True(tenth.IsSuccess, tenth.Message);
@@ -148,7 +148,7 @@ public class MovieRuleIntegrationTests : DatabaseFixture
         var documentary = films.Single(movie => movie.Genre.Name == "Documentary");
         Assert.Equal(11, drama.Actors.Count);
         await using var request = CreateContext();
-        var movies = ServiceManager.Create(new UnitOfWork(request)).Movies;
+        var movies = ServiceManager.Create(TestPersistence.Work(request)).Movies;
 
         var patch = new MoviePatch { GenreId = new(documentary.GenreId) };
         var result = await movies.PatchMovieAsync(drama.Id, patch);
@@ -172,7 +172,7 @@ public class MovieRuleIntegrationTests : DatabaseFixture
         Assert.Equal("Documentary", movie.Genre.Name);
         Assert.Equal(currency, movie.Details!.Budget.Currency.Name);
         await using var request = CreateContext();
-        var movies = ServiceManager.Create(new UnitOfWork(request)).Movies;
+        var movies = ServiceManager.Create(TestPersistence.Work(request)).Movies;
 
         var atLimit = await SetBudgetAsync(movies, movie.Id, 1_000_000m);
         Assert.True(atLimit.IsSuccess, atLimit.Message);
@@ -192,7 +192,7 @@ public class MovieRuleIntegrationTests : DatabaseFixture
     {
         var movie = await CreateMovieAsync(movieKey: "m01");
         await using var request = CreateContext();
-        var movies = ServiceManager.Create(new UnitOfWork(request)).Movies;
+        var movies = ServiceManager.Create(TestPersistence.Work(request)).Movies;
 
         var zero = await SetBudgetAsync(movies, movie.Id, 0m);
         Assert.True(zero.IsSuccess, zero.Message);
@@ -212,7 +212,7 @@ public class MovieRuleIntegrationTests : DatabaseFixture
     private async Task<MovieDTO> ReadMovieAsync(int movieId)
     {
         await using var readDb = CreateContext();
-        var saved = await new MovieRepository(readDb).GetDetailsAsync(movieId);
+        var saved = await TestPersistence.Movies(readDb).GetDetailsAsync(movieId);
         Assert.NotNull(saved);
         return saved;
     }

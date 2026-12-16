@@ -34,7 +34,7 @@ flowchart TD
     affected --> refresh
     all --> refresh
     refresh("ReviewRefresh.ApplyAsync<br/>Use the same policy for either path"):::shared
-    refresh --> limits["BusinessRuleSettings.GetReviewLimit<br/>Use the release year and current UTC year"]:::step
+    refresh --> limits["ReviewRules.GetReviewLimit<br/>Use the release year and current UTC year"]:::step
     limits --> sql["dbo.RefreshActiveReviews<br/>Rank newest first, then archive or restore reviews"]:::step
     sql --> finish("Synchronize tracked reviews<br/>The calling unit of work commits or rolls back"):::shared
 

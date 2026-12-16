@@ -25,7 +25,7 @@ public class MovieTitleConflictIntegrationTests : DatabaseFixture
     {
         var owner = await CreateMovieAsync(movieKey: "m01", reviewCount: 2);
         await using var request = CreateContext();
-        var movies = ServiceManager.Create(new UnitOfWork(request)).Movies;
+        var movies = ServiceManager.Create(TestPersistence.Work(request)).Movies;
 
         var result = await movies.CreateMovieAsync(new MovieCreateDTO
         {
@@ -56,7 +56,7 @@ public class MovieTitleConflictIntegrationTests : DatabaseFixture
         var owner = await CreateMovieAsync(movieKey: "m01", reviewCount: 2);
         var other = await CreateMovieAsync(movieKey: "m06", reviewCount: 1);
         await using var request = CreateContext();
-        var movies = ServiceManager.Create(new UnitOfWork(request)).Movies;
+        var movies = ServiceManager.Create(TestPersistence.Work(request)).Movies;
 
         ServiceResult<MovieDTO> result;
         if (operation == "PUT")
@@ -87,7 +87,7 @@ public class MovieTitleConflictIntegrationTests : DatabaseFixture
         var owner = await CreateMovieAsync(movieKey: "m01");
         var other = await CreateMovieAsync(movieKey: "m06");
         await using var request = CreateContext();
-        var work = new UnitOfWork(request);
+        var work = TestPersistence.Work(request);
 
         var conflict = await Assert.ThrowsAsync<BusinessRuleConflictException>(() =>
             work.ExecuteInTransactionAsync(async () =>
@@ -111,7 +111,7 @@ public class MovieTitleConflictIntegrationTests : DatabaseFixture
     {
         var movie = await CreateMovieAsync(movieKey: "m01");
         await using var request = CreateContext();
-        var movies = ServiceManager.Create(new UnitOfWork(request)).Movies;
+        var movies = ServiceManager.Create(TestPersistence.Work(request)).Movies;
         var patch = new MoviePatch { Title = new(new string('a', MovieMetadata.MaxTitleLength + 1)) };
 
         var result = await movies.PatchMovieAsync(movie.Id, patch);
@@ -138,8 +138,8 @@ public class MovieTitleConflictIntegrationTests : DatabaseFixture
         await second.Database.OpenConnectionAsync();
 
         var results = await Task.WhenAll(
-            ServiceManager.Create(new UnitOfWork(first)).Movies.CreateMovieAsync(request),
-            ServiceManager.Create(new UnitOfWork(second)).Movies.CreateMovieAsync(request));
+            ServiceManager.Create(TestPersistence.Work(first)).Movies.CreateMovieAsync(request),
+            ServiceManager.Create(TestPersistence.Work(second)).Movies.CreateMovieAsync(request));
 
         Assert.Single(results, result => result.IsSuccess);
         var conflict = Assert.Single(results, result => result.Error == ServiceError.Conflict);

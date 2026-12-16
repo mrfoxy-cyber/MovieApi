@@ -48,6 +48,7 @@ public class SwaggerTests : DatabaseFixture
             Assert.Equal($"{version}.0", info.GetProperty("version").GetString());
             var description = info.GetProperty("description").GetString();
             Assert.Contains("](/docs/business-rules)", description);
+            Assert.Contains("/docs/business-rules#architecture", description);
             Assert.Contains("/docs/business-rules#write-path", description);
             Assert.Contains("/docs/business-rules#review-refresh", description);
             Assert.Contains("/docs/business-rules#implementation", description);
@@ -108,12 +109,13 @@ public class SwaggerTests : DatabaseFixture
         // Request both versions before either document has been initialized.
         var documents = await Task.WhenAll(GetPathsAsync(2), GetPathsAsync(3));
         var guide = await client.GetStringAsync("/docs/business-rules");
+        Assert.Contains("id=\"architecture\"", guide);
         VerifyImplementationDocs(guide);
         await VerifyDiagramAsync(client, guide, "write-path",
             "ServiceInterceptor", "UnitOfWork", "BusinessRuleValidator", "Commit", "Roll back");
         await VerifyDiagramAsync(client, guide, "review-refresh",
             "ReviewRefreshService", "UnitOfWork.AfterSaveAsync", "RunScheduledReviewRefreshAsync",
-            "ReviewRefresh.ApplyAsync", "BusinessRuleSettings.GetReviewLimit", "dbo.RefreshActiveReviews");
+            "ReviewRefresh.ApplyAsync", "ReviewRules.GetReviewLimit", "dbo.RefreshActiveReviews");
         Assert.Contains("id=\"reports\"", guide);
         Assert.Contains("(5 + 1 + 1 + 1) / 4 = 2", guide);
         Assert.Contains("id=\"settings\"", guide);
@@ -195,7 +197,13 @@ public class SwaggerTests : DatabaseFixture
             ("Exercise5", "ReviewRefreshService", "T:MovieAPI.BackgroundServices.ReviewRefreshService", "remarks"),
             ("Data", "ReportRepository", "P:MovieAPI.Data.Repositories.ReportRepository.Genres", "remarks"),
             ("Data", "UnitOfWork", "M:MovieAPI.Data.Repositories.UnitOfWork.SavePendingChangesAsync", "summary"),
+            ("Services", "BusinessRuleValidator", "T:MovieAPI.Services.BusinessRules.BusinessRuleValidator", "summary"),
+            ("Data", "PendingChangesReader", "T:MovieAPI.Data.Repositories.PendingChangesReader", "summary"),
+            ("Contracts", "IBusinessRuleValidator", "T:MovieAPI.Contracts.BusinessRules.IBusinessRuleValidator", "summary"),
             ("Contracts", "IUnitOfwork", "M:MovieAPI.Contracts.Repositories.IUnitOfwork.SaveChangesAsync", "summary"),
+            ("Contracts", "IMovieWrite", "T:MovieAPI.Contracts.Repositories.IMovieWrite", "summary"),
+            ("Contracts", "IMovieRepository", "T:MovieAPI.Contracts.Repositories.IMovieRepository", "summary"),
+            ("Contracts", "IMovieService", "T:MovieAPI.Contracts.Services.IMovieService", "summary"),
             ("Contracts", "UnitOfWorkAttribute", "T:MovieAPI.Contracts.Services.UnitOfWorkAttribute", "summary")
         })
             VerifyComment(assembly, type, member, element);

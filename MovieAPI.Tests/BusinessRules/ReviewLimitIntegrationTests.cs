@@ -31,7 +31,7 @@ public class ReviewLimitIntegrationTests : DatabaseFixture
             ALTER PROCEDURE dbo.RefreshActiveReviews @Limits nvarchar(max)
             AS THROW 51009, 'Simulated archive failure.', 1;
             """);
-        var work = new UnitOfWork(Db);
+        var work = TestPersistence.Work(Db);
         await work.Reviews.StageInsertAsync(movie.Id,
             new ReviewWrite(extra.ReviewerId, 4));
         var failure = await Assert.ThrowsAsync<SqlException>(work.SaveChangesAsync);
@@ -61,7 +61,7 @@ public class ReviewLimitIntegrationTests : DatabaseFixture
         await Db.Database.ExecuteSqlInterpolatedAsync($"EXEC dbo.RefreshActiveReviews @Limits = {batch}");
         Assert.Equal(4, await Db.CountReviewsAsync(second.Id));
         Assert.Equal(6, await Db.CountReviewsAsync(third.Id));
-        await new UnitOfWork(Db).RefreshActiveReviewsAsync();
+        await TestPersistence.Work(Db).RefreshActiveReviewsAsync();
         Assert.Equal(5, await Db.CountReviewsAsync(second.Id));
         Assert.Equal(5, await Db.CountReviewsAsync(third.Id));
         Assert.Equal(timestamp, await Db.Review.Where(r => r.MovieId == first.Id && r.ArchivedAtUtc != null)
@@ -77,7 +77,7 @@ public class ReviewLimitIntegrationTests : DatabaseFixture
         var movie = await CreateMovieAsync(reviewCount: 8);
         var ids = movie.Reviews.Select(r => r.Id).Order().ToArray();
         await Db.Database.ExecuteSqlRawAsync("UPDATE dbo.BusinessRuleSettings SET MaxReviewsPerMovie = 4");
-        var work = new UnitOfWork(Db);
+        var work = TestPersistence.Work(Db);
         await work.RefreshActiveReviewsAsync();
         await using var tx = await Db.Database.BeginTransactionAsync();
         Db.RemoveRange(movie.Reviews.Where(r => r.Id == ids[0] || r.Id == ids[6] || r.Id == ids[7]).ToList());
@@ -102,7 +102,7 @@ public class ReviewLimitIntegrationTests : DatabaseFixture
         await Db.Database.MigrateAsync("20261215205255_LimitTextFieldLengths");
         await Db.Database.ExecuteSqlInterpolatedAsync($"UPDATE dbo.MovieMetadata SET [Year] = {DateTime.UtcNow.Year - 21}");
         await Db.Database.MigrateAsync();
-        var work = new UnitOfWork(Db);
+        var work = TestPersistence.Work(Db);
         Assert.Equal(5, (await work.GetBusinessRuleSettingsAsync()).MaxReviewsPerOlderMovie);
         Assert.Equal(ids.Skip(1), (await Db.GetReviewsAsync(movie.Id)).Select(r => r.Id).Order());
         Assert.Equal(6, await Db.Review.CountAsync());
@@ -122,7 +122,7 @@ public class ReviewLimitIntegrationTests : DatabaseFixture
         var movie = new MovieFixtures().CreateMovie(reviewCount: 6);
         movie.Year = DateTime.UtcNow.Year - 21;
         Db.Add(movie);
-        await new UnitOfWork(Db).SaveChangesAsync();
+        await TestPersistence.Work(Db).SaveChangesAsync();
         Assert.Equal(5, await Db.CountReviewsAsync(movie.Id));
         Assert.Equal(6, await Db.Review.CountAsync());
     }
@@ -141,12 +141,12 @@ public class ReviewLimitIntegrationTests : DatabaseFixture
         var sixth = await PrepareReviewAsync("r06");
         await Db.InsertReviewAsync(twenty.Id, sixth);
         await Db.InsertReviewAsync(older.Id, sixth);
-        await new UnitOfWork(Db).RefreshActiveReviewsAsync();
+        await TestPersistence.Work(Db).RefreshActiveReviewsAsync();
         Assert.Equal(1, await Db.Review.CountAsync(r => r.MovieId == older.Id && r.ArchivedAtUtc != null));
         var id = twenty.Reviews.First().Id;
         var review = await Db.Review.FindAsync(id);
         review!.MovieId = older.Id;
-        await Assert.ThrowsAsync<BusinessRuleConflictException>(new UnitOfWork(Db).SaveChangesAsync);
+        await Assert.ThrowsAsync<BusinessRuleConflictException>(TestPersistence.Work(Db).SaveChangesAsync);
         Assert.Equal(6, await Db.CountReviewsAsync(twenty.Id));
         Assert.Equal(5, await Db.CountReviewsAsync(older.Id));
     }
@@ -160,7 +160,7 @@ public class ReviewLimitIntegrationTests : DatabaseFixture
         var movie = await CreateMovieAsync(reviewCount: 5);
         var sixth = await PrepareReviewAsync("r06");
         await using var request = CreateContext();
-        var work = new UnitOfWork(request);
+        var work = TestPersistence.Work(request);
         var tracked = await request.MovieMetadata.SingleAsync();
         tracked.Year = DateTime.UtcNow.Year - 21;
         var input = new ReviewWrite(sixth.ReviewerId, 4);
@@ -197,15 +197,15 @@ public class ReviewLimitIntegrationTests : DatabaseFixture
         Assert.Equal(1, await Db.Review.CountAsync(r => r.ArchivedAtUtc != null));
         var settings = Db.Entry(await Db.Set<BusinessRuleSettings>().SingleAsync());
         settings.Property(s => s.MaxReviewsPerOlderMovie).CurrentValue = 5;
-        await new UnitOfWork(Db).SaveChangesAsync();
+        await TestPersistence.Work(Db).SaveChangesAsync();
         Assert.Equal(5, await Db.CountReviewsAsync(movie.Id));
         settings.Property(s => s.MaxReviewsPerOlderMovie).CurrentValue = 3;
-        await new UnitOfWork(Db).SaveChangesAsync();
+        await TestPersistence.Work(Db).SaveChangesAsync();
         Assert.Equal(3, await Db.CountReviewsAsync(movie.Id));
         Assert.Equal(5, await Db.Review.CountAsync());
 
         Task<ServiceResult<ReviewDTO>> AddAsync(MovieContext context, Review review) =>
-            ServiceManager.Create(new UnitOfWork(context)).Reviews.CreateReviewAsync(movie.Id,
+            ServiceManager.Create(TestPersistence.Work(context)).Reviews.CreateReviewAsync(movie.Id,
                 new ReviewCreateDTO { ReviewerId = review.ReviewerId, Rating = 5 });
     }
 
@@ -219,7 +219,7 @@ public class ReviewLimitIntegrationTests : DatabaseFixture
         var tenth = await PrepareReviewAsync("r10");
         var eleventh = await PrepareReviewAsync("r11");
         await using var request = CreateContext();
-        var reviews = ServiceManager.Create(new UnitOfWork(request)).Reviews;
+        var reviews = ServiceManager.Create(TestPersistence.Work(request)).Reviews;
 
         var accepted = await reviews.CreateReviewAsync(movie.Id, ToRequest(tenth));
         Assert.True(accepted.IsSuccess, accepted.Message);
@@ -241,7 +241,7 @@ public class ReviewLimitIntegrationTests : DatabaseFixture
         var archived = await Db.Review.AsNoTracking().SingleAsync(r => r.ArchivedAtUtc != null);
         Assert.Equal(oldestId, archived.Id);
         Assert.Equal(TimeSpan.Zero, archived.ArchivedAtUtc!.Value.Offset);
-        var reports = new ReportRepository(request);
+        var reports = TestPersistence.Reports(request);
         var expected = await Db.Review.AverageAsync(r => (double)r.Rating);
         var top = Assert.Single((await reports.GetTopFivePerGenreAsync(new PagingParameters())).Items);
         Assert.Equal(11, top.ReviewCount);
@@ -270,7 +270,7 @@ public class ReviewLimitIntegrationTests : DatabaseFixture
     {
         var movie = new MovieFixtures().CreateMovie(reviewCount: 11);
         Db.Add(movie);
-        await new UnitOfWork(Db).SaveChangesAsync();
+        await TestPersistence.Work(Db).SaveChangesAsync();
         Assert.Equal(10, await Db.CountReviewsAsync(movie.Id));
         Assert.Equal(11, await Db.Review.CountAsync());
     }
@@ -293,7 +293,7 @@ public class ReviewLimitIntegrationTests : DatabaseFixture
             $"UPDATE dbo.Review SET CreatedAtUtc = '2000-01-01' WHERE Id = {oldest}");
         await Db.InsertReviewAsync(movie.Id, eleventh);
         Assert.Equal(11, await Db.CountReviewsAsync(movie.Id));
-        var work = new UnitOfWork(Db);
+        var work = TestPersistence.Work(Db);
         await work.RefreshActiveReviewsAsync();
         Assert.Equal(oldest, await Db.Review.Where(r => r.ArchivedAtUtc != null).Select(r => r.Id).SingleAsync());
         var review = await Db.Review.FindAsync(oldest);
@@ -318,7 +318,7 @@ public class ReviewLimitIntegrationTests : DatabaseFixture
 
         await Task.WhenAll(InsertAsync(Db, firstReview), InsertAsync(second, secondReview));
         Assert.Equal(11, await Db.CountReviewsAsync(movie.Id));
-        await new UnitOfWork(Db).RefreshActiveReviewsAsync();
+        await TestPersistence.Work(Db).RefreshActiveReviewsAsync();
         Assert.Equal(10, await Db.CountReviewsAsync(movie.Id));
         Assert.Equal(11, await Db.Review.CountAsync());
         Assert.Equal(movie.Reviews.Min(r => r.Id),
@@ -347,7 +347,7 @@ public class ReviewLimitIntegrationTests : DatabaseFixture
 
         await Db.InsertTwoReviewsAsync(movie.Id, tenth, eleventh);
         Assert.Equal(11, await Db.CountReviewsAsync(movie.Id));
-        await new UnitOfWork(Db).RefreshActiveReviewsAsync();
+        await TestPersistence.Work(Db).RefreshActiveReviewsAsync();
         Assert.Equal(10, await Db.CountReviewsAsync(movie.Id));
         Assert.Equal(11, await Db.Review.CountAsync());
         Assert.Equal(movie.Reviews.Min(r => r.Id),
@@ -374,7 +374,7 @@ public class ReviewLimitIntegrationTests : DatabaseFixture
             VALUES ({recent.Id}, {reviewer.ReviewerId}, 5, '2000-01-01'),
                    ({older.Id}, {reviewer.ReviewerId}, 4, '2000-01-01');
             """);
-        await new UnitOfWork(Db).RefreshActiveReviewsAsync();
+        await TestPersistence.Work(Db).RefreshActiveReviewsAsync();
         var archived = await Db.Review.Where(r => r.ArchivedAtUtc != null).Select(r => r.Id).ToListAsync();
         Assert.Equal(2, archived.Count);
         Assert.Contains(recent.Reviews.Min(r => r.Id), archived);
@@ -394,7 +394,7 @@ public class ReviewLimitIntegrationTests : DatabaseFixture
         var reviewId = otherMovie.Reviews.Single().Id;
 
         otherMovie.Reviews.Single().MovieId = fullMovie.Id;
-        await Assert.ThrowsAsync<BusinessRuleConflictException>(new UnitOfWork(Db).SaveChangesAsync);
+        await Assert.ThrowsAsync<BusinessRuleConflictException>(TestPersistence.Work(Db).SaveChangesAsync);
         Assert.Equal(10, await Db.CountReviewsAsync(fullMovie.Id));
         Assert.Equal(otherMovie.Id, await Db.GetReviewMovieIdAsync(reviewId));
     }

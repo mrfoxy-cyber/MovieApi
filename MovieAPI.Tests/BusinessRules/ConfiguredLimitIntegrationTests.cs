@@ -48,7 +48,7 @@ public class ConfiguredLimitIntegrationTests : DatabaseFixture
         settings.Property(s => s.MaxReviewsPerOlderMovie).CurrentValue = 5;
         settings.Property(s => s.OlderMovieAgeThreshold).CurrentValue = 20;
         settings.Property(s => s.MinMovieBudget).CurrentValue = 1;
-        await new UnitOfWork(Db).SaveChangesAsync();
+        await TestPersistence.Work(Db).SaveChangesAsync();
 
         var written = await Db.Database.SqlQueryRaw<int>("SELECT ReviewId AS [Value] FROM dbo.ReviewWrites")
             .OrderBy(id => id).ToListAsync();
@@ -71,8 +71,8 @@ public class ConfiguredLimitIntegrationTests : DatabaseFixture
         await using var second = CreateContext();
         await first.Database.OpenConnectionAsync();
         await second.Database.OpenConnectionAsync();
-        var reviews = ServiceManager.Create(new UnitOfWork(first)).Reviews;
-        var competing = ServiceManager.Create(new UnitOfWork(second)).Reviews;
+        var reviews = ServiceManager.Create(TestPersistence.Work(first)).Reviews;
+        var competing = ServiceManager.Create(TestPersistence.Work(second)).Reviews;
 
         var results = await Task.WhenAll(
             reviews.CreateReviewAsync(movie.Id, new ReviewCreateDTO { ReviewerId = a.ReviewerId, Rating = 4 }),
@@ -109,10 +109,10 @@ public class ConfiguredLimitIntegrationTests : DatabaseFixture
         // EF wraps the SQL lock timeout raised while reading reviews after the settings write.
         var blocked = await Record.ExceptionAsync(() => SetGeneralLimitAsync(other, 2));
         Assert.Equal(1222, Assert.IsType<SqlException>(blocked?.GetBaseException()).Number);
-        Assert.Equal(10, (await new UnitOfWork(other).GetBusinessRuleSettingsAsync()).MaxReviewsPerMovie);
+        Assert.Equal(10, (await TestPersistence.Work(other).GetBusinessRuleSettingsAsync()).MaxReviewsPerMovie);
         await transaction.CommitAsync();
         await SetGeneralLimitAsync(other, 2);
-        Assert.Equal(2, (await new UnitOfWork(other).GetBusinessRuleSettingsAsync()).MaxReviewsPerMovie);
+        Assert.Equal(2, (await TestPersistence.Work(other).GetBusinessRuleSettingsAsync()).MaxReviewsPerMovie);
         Assert.Equal(2, await Db.CountReviewsAsync(movie.Id));
         Assert.Equal(movie.Reviews.Min(r => r.Id),
             await Db.Review.Where(r => r.ArchivedAtUtc != null).Select(r => r.Id).SingleAsync());
@@ -129,7 +129,7 @@ public class ConfiguredLimitIntegrationTests : DatabaseFixture
         var actor = drama.Actors.First();
         await Db.Database.ExecuteSqlRawAsync("UPDATE dbo.BusinessRuleSettings SET MaxActorsPerDocumentary = 1");
         await using var request = CreateContext();
-        var services = ServiceManager.Create(new UnitOfWork(request));
+        var services = ServiceManager.Create(TestPersistence.Work(request));
         var result = await services.Actors.AddActorToMovieAsync(documentary.Id, actor.Id);
         Assert.Equal(ServiceError.Conflict, result.Error);
         Assert.Equal(ErrorMessages.GenreActorLimitReached("Documentary", 1), result.Message);
@@ -157,7 +157,7 @@ public class ConfiguredLimitIntegrationTests : DatabaseFixture
             UPDATE dbo.BusinessRuleSettings SET MinMovieBudget = 500.0001, MaxDocumentaryBudget = 320000.0001
             """);
         await using var request = CreateContext();
-        var movies = ServiceManager.Create(new UnitOfWork(request)).Movies;
+        var movies = ServiceManager.Create(TestPersistence.Work(request)).Movies;
         Assert.True((await SetBudgetAsync(documentary.Id, 320000.0001m)).IsSuccess);
         Assert.True((await SetBudgetAsync(drama.Id, 500.0001m)).IsSuccess);
         var high = await SetBudgetAsync(documentary.Id, 320000.0002m);
@@ -188,7 +188,7 @@ public class ConfiguredLimitIntegrationTests : DatabaseFixture
         async Task ChangeAsync(int genre, decimal amount)
         {
             await using var request = CreateContext();
-            var movies = ServiceManager.Create(new UnitOfWork(request)).Movies;
+            var movies = ServiceManager.Create(TestPersistence.Work(request)).Movies;
             var patch = new MoviePatch { GenreId = new(genre), BudgetAmount = new(amount) };
             var result = await movies.PatchMovieAsync(movie.Id, patch);
             Assert.True(result.IsSuccess, result.Message);
@@ -212,12 +212,12 @@ public class ConfiguredLimitIntegrationTests : DatabaseFixture
         await first.Database.OpenConnectionAsync();
         await second.Database.OpenConnectionAsync();
         var results = await Task.WhenAll(
-            ServiceManager.Create(new UnitOfWork(first)).Actors.AddActorToMovieAsync(documentary.Id, drama.Actors.First().Id),
-            ServiceManager.Create(new UnitOfWork(second)).Actors.AddActorToMovieAsync(documentary.Id, drama.Actors.Last().Id));
+            ServiceManager.Create(TestPersistence.Work(first)).Actors.AddActorToMovieAsync(documentary.Id, drama.Actors.First().Id),
+            ServiceManager.Create(TestPersistence.Work(second)).Actors.AddActorToMovieAsync(documentary.Id, drama.Actors.Last().Id));
 
         Assert.Single(results, r => r.IsSuccess);
         Assert.Single(results, r => r.Error == ServiceError.Conflict);
-        var saved = await new MovieRepository(Db).GetWithActorsAsync(documentary.Id);
+        var saved = await TestPersistence.Movies(Db).GetWithActorsAsync(documentary.Id);
         Assert.Equal(2, saved!.Actors.Count);
     }
 
@@ -229,7 +229,7 @@ public class ConfiguredLimitIntegrationTests : DatabaseFixture
     {
         var movie = await CreateMovieAsync(movieKey: "m04");
         await using var request = CreateContext();
-        var services = ServiceManager.Create(new UnitOfWork(request));
+        var services = ServiceManager.Create(TestPersistence.Work(request));
         var result = await services.Genres.UpdateGenreAsync(movie.GenreId, new GenreUpdateDTO { Name = "Documentary" });
 
         Assert.Equal(ServiceError.Conflict, result.Error);
@@ -254,7 +254,7 @@ public class ConfiguredLimitIntegrationTests : DatabaseFixture
             """);
         await Db.InsertCastMemberAsync(documentary.Id, drama.Actors.First().Id);
         await Db.UpdateBudgetAmountAsync(documentary.Details!.BudgetId, 1000001m);
-        var saved = await new MovieRepository(Db).GetWithActorsAsync(documentary.Id);
+        var saved = await TestPersistence.Movies(Db).GetWithActorsAsync(documentary.Id);
         Assert.Equal(3, saved!.Actors.Count);
         Assert.Equal(1000001m, saved.BudgetAmount);
         await transaction.RollbackAsync();
@@ -280,7 +280,7 @@ public class ConfiguredLimitIntegrationTests : DatabaseFixture
         Assert.Equal(6, await Db.Review.CountAsync());
         Assert.Equal(archived.ArchivedAtUtc,
             (await Db.Review.AsNoTracking().SingleAsync(r => r.Id == archived.Id)).ArchivedAtUtc);
-        var settings = await new UnitOfWork(Db).GetBusinessRuleSettingsAsync();
+        var settings = await TestPersistence.Work(Db).GetBusinessRuleSettingsAsync();
         Assert.Equal((20, 10, true), (settings.OlderMovieAgeThreshold, settings.ReviewRefreshIntervalMinutes,
             settings.AutomaticReviewRefreshEnabled));
     }
@@ -303,7 +303,7 @@ public class ConfiguredLimitIntegrationTests : DatabaseFixture
     public async Task SettingsHistoryKeepsPreviousLimitsWhileValidationReadsOnlyTheCurrentVersion()
     {
         var settings = Db.Set<BusinessRuleSettings>();
-        var work = new UnitOfWork(Db);
+        var work = TestPersistence.Work(Db);
         await Db.Database.ExecuteSqlRawAsync(
             "UPDATE dbo.BusinessRuleSettings SET MaxReviewsPerOlderMovie = 6 WHERE Id = 1");
         var current = await settings.SingleAsync();
@@ -370,7 +370,7 @@ public class ConfiguredLimitIntegrationTests : DatabaseFixture
             """);
         await RejectAsync(51008, () => Db.Database.ExecuteSqlRawAsync("UPDATE dbo.BusinessRuleSettings SET MinMovieBudget = 450001, MaxReviewsPerMovie = 1"));
         Assert.False(await Db.Review.AnyAsync(r => r.ArchivedAtUtc != null));
-        var saved = await new UnitOfWork(Db).GetBusinessRuleSettingsAsync();
+        var saved = await TestPersistence.Work(Db).GetBusinessRuleSettingsAsync();
         Assert.Equal((10, 10, 1000000m, 0m), (saved.MaxReviewsPerMovie, saved.MaxActorsPerDocumentary,
             saved.MaxDocumentaryBudget, saved.MinMovieBudget));
         Assert.Single(await Db.Set<BusinessRuleSettings>().TemporalAll().ToListAsync());
@@ -396,7 +396,7 @@ public class ConfiguredLimitIntegrationTests : DatabaseFixture
     {
         var settings = await context.Set<BusinessRuleSettings>().SingleAsync();
         context.Entry(settings).Property(s => s.MaxReviewsPerMovie).CurrentValue = limit;
-        await new UnitOfWork(context).SaveChangesAsync();
+        await TestPersistence.Work(context).SaveChangesAsync();
     }
 
     private static async Task RejectAsync(int number, Func<Task> write)

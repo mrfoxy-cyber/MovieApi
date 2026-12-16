@@ -28,7 +28,7 @@ public class MovieDetailsHttpTests : DatabaseFixture
         var original = movie.Details!;
         var url = $"/api/v2/movies/{movie.Id}";
         await using var request = CreateContext();
-        await using var app = await V2ControllerTests.StartApp(new UnitOfWork(request));
+        await using var app = await V2ControllerTests.StartApp(TestPersistence.Work(request));
         using var client = app.GetTestClient();
 
         using var put = await client.PutAsJsonAsync(url, new MovieUpdateDTO
@@ -70,7 +70,7 @@ public class MovieDetailsHttpTests : DatabaseFixture
         await Db.SaveChangesAsync();
         var url = $"/api/v2/movies/{movie.Id}/details";
         await using var request = CreateContext();
-        await using var app = await V2ControllerTests.StartApp(new UnitOfWork(request));
+        await using var app = await V2ControllerTests.StartApp(TestPersistence.Work(request));
         using var client = app.GetTestClient();
         var input = new MovieDetailsUpdateDTO
         {
@@ -128,7 +128,7 @@ public class MovieDetailsHttpTests : DatabaseFixture
         await Db.SaveChangesAsync();
         var url = $"/api/v2/movies/{movie.Id}";
         await using var request = CreateContext();
-        await using var app = await V2ControllerTests.StartApp(new UnitOfWork(request));
+        await using var app = await V2ControllerTests.StartApp(TestPersistence.Work(request));
         using var client = app.GetTestClient();
 
         using var year = new StringContent("""
@@ -175,7 +175,7 @@ public class MovieDetailsHttpTests : DatabaseFixture
         var movie = await CreateMovieAsync(movieKey: "m01", reviewCount: 1);
         var url = $"/api/v2/movies/{movie.Id}";
         await using var request = CreateContext();
-        await using var app = await V2ControllerTests.StartApp(new UnitOfWork(request));
+        await using var app = await V2ControllerTests.StartApp(TestPersistence.Work(request));
         using var client = app.GetTestClient();
         using var body = new StringContent("""
             [

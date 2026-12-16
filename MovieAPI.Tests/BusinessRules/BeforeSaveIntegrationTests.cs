@@ -1,3 +1,5 @@
+using MovieAPI.Contracts.BusinessRules;
+using MovieAPI.Services.BusinessRules;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using MovieAPI.Contracts.Repositories;
@@ -25,7 +27,7 @@ public class BeforeSaveIntegrationTests : DatabaseFixture
     {
         var movie = await CreateMovieAsync(movieKey: "m01");
         await using var request = CreateContext();
-        var work = new UnitOfWork(request);
+        var work = TestPersistence.Work(request);
         foreach (var title in new[] { "Lights", "LIGHTS" })
             work.Movies.StageInsert(new MovieDTO
             {
@@ -45,7 +47,7 @@ public class BeforeSaveIntegrationTests : DatabaseFixture
     {
         var movie = await CreateMovieAsync(movieKey: "m03");
         await using var request = CreateContext();
-        var work = new UnitOfWork(request);
+        var work = TestPersistence.Work(request);
         request.Set<Dictionary<string, object>>("MovieActor").Add(new()
         {
             ["MovieId"] = movie.Id, ["ActorId"] = movie.Actors.Single().Id
@@ -69,7 +71,7 @@ public class BeforeSaveIntegrationTests : DatabaseFixture
         var owner = await CreateMovieAsync(movieKey: "m01");
         var other = await CreateMovieAsync(movieKey: "m03");
         await using var request = CreateContext();
-        var work = new UnitOfWork(request);
+        var work = TestPersistence.Work(request);
         var details = await request.Set<MovieDetails>().SingleAsync(d => d.MovieId == other.Id);
         if (moveDetails) details.MovieId = owner.Id;
         else details.BudgetId = owner.Details!.BudgetId;
@@ -90,7 +92,7 @@ public class BeforeSaveIntegrationTests : DatabaseFixture
         var tenth = await PrepareReviewAsync("r10");
         var eleventh = await PrepareReviewAsync("r11");
         await using var request = CreateContext();
-        var work = new UnitOfWork(request);
+        var work = TestPersistence.Work(request);
         var review = new ReviewWrite(tenth.ReviewerId, 4);
         await work.Reviews.StageInsertAsync(movie.Id, review);
         await work.Reviews.StageInsertAsync(movie.Id, new ReviewWrite(eleventh.ReviewerId, 5));
@@ -113,7 +115,7 @@ public class BeforeSaveIntegrationTests : DatabaseFixture
         var documentary = movies.Single(m => m.Genre.Name == "Documentary");
         var drama = movies.Single(m => m.Genre.Name == "Drama");
         await using var request = CreateContext();
-        var work = new UnitOfWork(request);
+        var work = TestPersistence.Work(request);
         foreach (var actor in drama.Actors.ExceptBy(documentary.Actors.Select(a => a.Id), a => a.Id))
             await work.Actors.StageActorAssignmentToMovieAsync(actor.Id, documentary.Id);
 
@@ -129,7 +131,7 @@ public class BeforeSaveIntegrationTests : DatabaseFixture
     {
         var original = await CreateMovieAsync(movieKey: "m03");
         await using var request = CreateContext();
-        var work = new UnitOfWork(request);
+        var work = TestPersistence.Work(request);
         var proposal = new MovieDTO
         {
             Title = "Another film", GenreId = original.GenreId, Genre = "Drama", Year = 2025, Duration = 180,
@@ -154,7 +156,7 @@ public class BeforeSaveIntegrationTests : DatabaseFixture
     {
         var movie = await CreateMovieAsync(movieKey: "m03");
         await using var request = CreateContext();
-        var work = new UnitOfWork(request);
+        var work = TestPersistence.Work(request);
         var budget = await request.Set<Budget>().SingleAsync();
         budget.Amount = 1_000_001m;
         work.Genres.StageInsert("Comedy");
@@ -172,7 +174,7 @@ public class BeforeSaveIntegrationTests : DatabaseFixture
     {
         await CreateMovieAsync(movieKey: "m03");
         await using var request = CreateContext();
-        var work = new UnitOfWork(request);
+        var work = TestPersistence.Work(request);
         var budget = await request.Set<Budget>().SingleAsync();
         budget.Currency = new Currencies { Name = "GBP" };
         budget.Amount = 1_000_000m;
@@ -200,7 +202,7 @@ public class BeforeSaveIntegrationTests : DatabaseFixture
         await Db.SaveChangesAsync();
 
         await using var request = CreateContext();
-        var work = new UnitOfWork(request);
+        var work = TestPersistence.Work(request);
         (await request.Set<Currencies>().SingleAsync()).Name = "USD";
         var failure = await Assert.ThrowsAsync<BusinessRuleConflictException>(work.SaveChangesAsync);
         Assert.Equal(ErrorMessages.DocumentaryBudgetLimitExceeded("USD", 1_000_000), failure.Message);
@@ -223,7 +225,7 @@ public class BeforeSaveIntegrationTests : DatabaseFixture
     {
         await CreateMovieAsync(movieKey: "m02");
         await using var request = CreateContext();
-        var work = new UnitOfWork(request);
+        var work = TestPersistence.Work(request);
         var settings = await request.Set<BusinessRuleSettings>().SingleAsync();
         request.Entry(settings).Property(s => s.MaxActorsPerDocumentary).CurrentValue = 1;
         var cast = await Assert.ThrowsAsync<BusinessRuleConflictException>(work.SaveChangesAsync);
@@ -249,6 +251,7 @@ public class BeforeSaveIntegrationTests : DatabaseFixture
     {
         await using var services = new ServiceCollection()
             .AddScoped<MovieContext>(_ => CreateContext())
+            .AddScoped<IBusinessRuleValidator, BusinessRuleValidator>()
             .AddScoped<IUnitOfwork, UnitOfWork>()
             .BuildServiceProvider();
         await Db.Database.ExecuteSqlRawAsync("UPDATE dbo.BusinessRuleSettings SET MaxDocumentaryBudget = 1");

@@ -4,7 +4,7 @@ using MovieAPI.Contracts.DTOs;
 using MovieAPI.Core.Errors;
 using MovieAPI.Contracts.Pagination;
 using MovieAPI.Contracts.ServiceResults;
-using MovieAPI.Core.Validation;
+using MovieAPI.Services.BusinessRules;
 
 namespace MovieAPI.Services;
 
@@ -58,7 +58,7 @@ internal sealed class MovieService(IUnitOfwork unitOfWork, TimeProvider clock) :
     {
         var inputError = ValidationService.ValidateInput<bool>(request);
         if (inputError is not null) return inputError;
-        if (MovieFieldRules.BudgetAmountError(request.BudgetAmount) is { } error)
+        if (BudgetRules.BudgetAmountError(request.BudgetAmount) is { } error)
             return ServiceResult<bool>.Failure(ServiceError.Validation, error, nameof(request.BudgetAmount));
         if (!await unitOfWork.Movies.AnyAsync(id))
             return ServiceResult<bool>.Failure(ServiceError.NotFound, ErrorMessages.MovieNotFound);
@@ -134,7 +134,7 @@ internal sealed class MovieService(IUnitOfwork unitOfWork, TimeProvider clock) :
     {
         var current = await unitOfWork.Movies.GetDetailsAsync(id);
         if (current is null) return MissingMovie();
-        if (patch.ChangesDetails && !MovieFieldRules.HasDetails(current))
+        if (patch.ChangesDetails && !MovieRules.HasDetails(current))
             return ValidationService.InvalidMovie("This movie has no details yet.", "Details");
         if (patch.InputError is { } error) return ValidationService.InvalidMovie(error);
 
@@ -209,7 +209,7 @@ internal sealed class MovieService(IUnitOfwork unitOfWork, TimeProvider clock) :
             var genre = proposed.GenreId is int genreId
                 ? await unitOfWork.Genres.GetGenreAsync(genreId)
                 : await unitOfWork.Genres.GetGenreByNameAsync(proposed.Genre!);
-            var genreError = ValidationService.ValidateGenre(proposed, genre);
+            var genreError = GenreRules.ValidateGenre(proposed, genre);
             if (genreError is not null) return genreError;
             proposed.GenreId = genre!.Id;
             proposed.Genre = genre.Name;
@@ -217,8 +217,8 @@ internal sealed class MovieService(IUnitOfwork unitOfWork, TimeProvider clock) :
         // BR-011 finish
 
         // A PATCH that explicitly clears every detail still needs a field error.
-        if (!detailsRequested && !MovieFieldRules.HasDetails(proposed)) return null;
-        if (MovieFieldRules.ValidateDetails(proposed) is { } error)
+        if (!detailsRequested && !MovieRules.HasDetails(proposed)) return null;
+        if (MovieRules.ValidateDetails(proposed) is { } error)
             return ValidationService.InvalidMovie(error.Message, error.Field);
 
         // Resolve display names only for changed IDs. BeforeSaveAsync checks the stored relationships.

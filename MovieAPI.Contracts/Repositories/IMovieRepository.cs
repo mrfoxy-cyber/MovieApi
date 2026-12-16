@@ -4,6 +4,7 @@ using MovieAPI.Contracts.DTOs;
 
 namespace MovieAPI.Contracts.Repositories
 {
+    /// <summary>Reads movie projections and stages changes for the unit of work to save.</summary>
     public interface IMovieRepository
     {
         Task<MovieDTO?> GetForCastAssignmentAsync(int id);
@@ -14,9 +15,12 @@ namespace MovieAPI.Contracts.Repositories
         Task<MovieDTO?> GetDetailsAsync(int id);
         Task<Languages?> GetLanguageAsync(int id);
         Task<Currencies?> GetCurrencyAsync(int id);
+        /// <summary>Stage a new movie and return a function that reads its generated ID after saving.</summary>
         Func<int> StageInsert(IMovieWrite proposed);
+        /// <summary>Stage metadata changes. Movie PUT passes false for updateDetails. PATCH passes true only when it targets existing details.</summary>
         Task StageUpdateAsync(IMovieWrite proposed, bool updateDetails = true);
-        // True when this movie gains its first details row, false for a replacement.
+        /// <summary>Stage a complete set of details and its budget.</summary>
+        /// <returns>True for the first details row or false for a replacement. Both outcomes require a save.</returns>
         Task<bool> StagePutDetailsAsync(int id, MovieDetailsWrite request);
         Task<bool> StageDeleteDetailsAsync(int id);
         Task<bool> StageDeleteAsync(int id);

@@ -1,3 +1,4 @@
+using MovieAPI.Services.BusinessRules;
 using MovieAPI.Core.Models;
 using MovieAPI.Core.Errors;
 using Xunit;

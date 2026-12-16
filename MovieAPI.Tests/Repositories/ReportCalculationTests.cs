@@ -20,7 +20,7 @@ public class ReportCalculationTests : DatabaseFixture
         for (var i = 0; i < 100; i++)
             movie.Reviews.Add(new Review { ReviewerId = first.ReviewerId, Rating = Rating.Excellent });
 
-        var work = new UnitOfWork(Db);
+        var work = TestPersistence.Work(Db);
         await work.SaveChangesAsync();
 
         // Dropping any one of these 101 ratings changes the mean.
@@ -54,7 +54,7 @@ public class ReportCalculationTests : DatabaseFixture
         Db.Genre.Add(empty);
         await Db.SaveChangesAsync();
 
-        var work = new UnitOfWork(Db);
+        var work = TestPersistence.Work(Db);
         var page = await work.Reports.GetAverageRatingsAsync(new PagingParameters());
         var genre = Assert.Single(page.Items, row => row.Genre.Id == first.GenreId);
         Assert.Equal(2, genre.MovieCount);

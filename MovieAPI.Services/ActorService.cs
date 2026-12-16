@@ -5,6 +5,7 @@ using MovieAPI.Contracts.Pagination;
 using MovieAPI.Contracts.ServiceResults;
 
 using MovieAPI.Core.Errors;
+using MovieAPI.Services.BusinessRules;
 
 namespace MovieAPI.Services;
 
@@ -48,13 +49,8 @@ internal sealed class ActorService(IUnitOfwork unitOfWork) : IActorService
         if (actor is null)
             return ServiceResult<bool>.Failure(ServiceError.NotFound, ErrorMessages.ActorNotFound);
 
-        // BR-002 start
-        // BR-002 notes: A repeated assignment can succeed without inserting another row.
-        if (movie.Actors.Any(assignedActor => assignedActor.Id == actorId))
-            return allowExistingAssignment
-                ? ServiceResult<bool>.Success(true)
-                : ServiceResult<bool>.Failure(ServiceError.Conflict, ErrorMessages.ActorAlreadyAssigned);
-        // BR-002 finish
+        var existing = ActorRules.CheckAssignment(movie.Actors, actorId, allowExistingAssignment);
+        if (existing is not null) return existing;
 
         await unitOfWork.Actors.StageActorAssignmentToMovieAsync(actorId, movieId);
         return ServiceResult<bool>.Success(true);

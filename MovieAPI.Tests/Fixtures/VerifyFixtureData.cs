@@ -114,7 +114,7 @@ internal sealed class FixtureDataChecks(Person? allowedRename)
             .ToDictionaryAsync(a => a.Id, a => a.PersonId);
         var reviewPeople = await context.Review.Select(r => new { r.Id, r.ReviewerId })
             .ToDictionaryAsync(r => r.Id, r => r.ReviewerId);
-        var repository = new MovieRepository(context);
+        var repository = TestPersistence.Movies(context);
         foreach (var snapshot in snapshots)
         {
             var movie = await repository.GetDetailsAsync(snapshot.Id);

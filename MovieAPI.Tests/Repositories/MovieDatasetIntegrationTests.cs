@@ -20,7 +20,7 @@ public class MovieDatasetIntegrationTests : DatabaseFixture
         await Db.SaveChangesAsync();
 
         await using var readDb = CreateContext();
-        var saved = await new MovieRepository(readDb).GetDetailsAsync(movie.Id);
+        var saved = await TestPersistence.Movies(readDb).GetDetailsAsync(movie.Id);
         Assert.NotNull(saved);
         var actor = movie.Actors.Single(a => a.Person.Id == person.Id);
         Assert.Equal("Bob", saved.Actors.Single(a => a.Id == actor.Id).Name);
@@ -45,7 +45,7 @@ public class MovieDatasetIntegrationTests : DatabaseFixture
         var cast = FixtureReader.Load<MovieCastRow>().ToLookup(row => row.MovieKey, StringComparer.OrdinalIgnoreCase);
 
         await using var readDb = CreateContext();
-        var repository = new MovieRepository(readDb);
+        var repository = TestPersistence.Movies(readDb);
         Assert.Equal(rows.Length, movies.Count);
         for (var i = 0; i < rows.Length; i++)
         {

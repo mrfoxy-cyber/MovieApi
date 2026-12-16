@@ -3,6 +3,7 @@ using System.Data;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 
+using MovieAPI.Contracts.BusinessRules;
 using MovieAPI.Contracts.Repositories;
 using MovieAPI.Core.Models;
 using MovieAPI.Core.Errors;
@@ -18,7 +19,7 @@ namespace MovieAPI.Data.Repositories
     public class UnitOfWork : IUnitOfwork
     {
         private readonly MovieContext _context;
-        private readonly BusinessRuleValidator _validator;
+        private readonly IBusinessRuleValidator _validator;
         private readonly ReviewRefresh _reviewRefresh;
         private (Guid TransactionId, BusinessRuleSettings Settings)? _transactionSettings;
 
@@ -29,18 +30,19 @@ namespace MovieAPI.Data.Repositories
         public IPersonRepository Persons { get; }
         public IReportRepository Reports { get; }
 
-        public UnitOfWork(MovieContext context, TimeProvider? clock = null)
+        public UnitOfWork(MovieContext context, IBusinessRuleValidator validator, TimeProvider? clock = null)
         {
             _context = context;
-            _validator = new BusinessRuleValidator(context, GetBusinessRuleSettingsAsync);
-            _reviewRefresh = new ReviewRefresh(context, clock ?? TimeProvider.System);
+            _validator = validator;
+            _reviewRefresh = new ReviewRefresh(context, validator, clock ?? TimeProvider.System);
 
-            Movies = new MovieRepository(context);
+            var movies = new MovieRepository(context, validator);
+            Movies = movies;
             Actors = new ActorRepository(context);
             Reviews = new ReviewRepository(context);
             Genres = new GenreRepository(context);
             Persons = new PersonRepository(context);
-            Reports = new ReportRepository(context);
+            Reports = new ReportRepository(context, movies);
         }
 
         public Task<BusinessRuleSettings> GetBusinessRuleSettingsAsync() => ReadSettingsAsync();
@@ -75,35 +77,37 @@ namespace MovieAPI.Data.Repositories
             // operation can replay them safely after a deadlock.
             RunInTransactionAsync(SavePendingChangesAsync, maxDeadlockRetries: 0);
 
-        /// <summary>BeforeSaveAsync sends all added, modified and deleted entries to BusinessRuleValidator. It checks fields, references, duplicates and deletions, then validates the final cast and budget against the proposed genre.</summary>
+        /// <summary>PendingChangesReader combines the pending edits with stored references. BeforeSaveAsync sends these facts to BusinessRuleValidator in Services. It checks fields, references, duplicates and deletions, then validates the final cast and budget against the proposed genre.</summary>
         /// <remarks>EF Core writes the rows and SQL Server checks keys, constraints and the budget minimum. AfterSaveAsync uses the save plan to refresh affected reviews. An exception rolls back both the edits and the refresh.</remarks>
         private async Task<int> SavePendingChangesAsync()
         {
-            var plan = await BeforeSaveAsync();
+            var reader = new PendingChangesReader(_context, _validator);
+            var plan = await BeforeSaveAsync(reader);
             var saved = await _context.SaveChangesAsync();
-            await AfterSaveAsync(plan);
+            reader.ResolveGeneratedKeys(plan);
+            await AfterSaveAsync(plan, reader.SettingsChanged);
             return saved;
         }
 
-        private Task<SavePlan> BeforeSaveAsync()
+        private async Task<ReviewRefreshPlan> BeforeSaveAsync(PendingChangesReader reader)
         {
-            var entries = _context.ChangeTracker.Entries()
-                .Where(e => e.State is EntityState.Added or EntityState.Modified or EntityState.Deleted)
-                .ToArray();
-            return _validator.ValidateAsync(entries);
+            var changes = await reader.ReadAsync(GetBusinessRuleSettingsAsync);
+            var plan = _validator.Validate(changes);
+            await reader.LockMoviesAsync(plan);
+            return plan;
         }
 
         // BR-003 start
         /// <summary>Refresh visibility after SQL has assigned keys and stored any year corrections, while the transaction is still open.</summary>
         /// <remarks>A settings change can alter the limit used by this very save. Clear the cached row before calculating the new limits.</remarks>
-        private async Task AfterSaveAsync(SavePlan plan)
+        private async Task AfterSaveAsync(ReviewRefreshPlan plan, bool settingsChanged)
         {
             // A partial settings edit requires the complete saved row on the next read.
-            if (plan.SettingsChanged) _transactionSettings = null;
-            if (!plan.Reviews.RequiresRefresh) return;
+            if (settingsChanged) _transactionSettings = null;
+            if (!plan.RequiresRefresh) return;
 
             var settings = await GetBusinessRuleSettingsAsync();
-            await _reviewRefresh.ApplyAsync(plan.Reviews, settings);
+            await _reviewRefresh.ApplyAsync(plan, settings);
         }
 
         public Task RefreshActiveReviewsAsync(CancellationToken cancellationToken = default) =>
@@ -118,10 +122,11 @@ namespace MovieAPI.Data.Repositories
             {
                 // One settings row drives the schedule and every movie limit in this transaction.
                 var settings = await ReadSettingsAsync(cancellationToken);
-                if (!scheduled || settings.AutomaticReviewRefreshEnabled)
+                var schedule = _validator.GetReviewSchedule(settings, scheduled);
+                if (schedule.RunNow)
                     await _reviewRefresh.ApplyAsync(new ReviewRefreshPlan { AllMovies = true }, settings, cancellationToken);
 
-                return TimeSpan.FromMinutes(settings.ReviewRefreshIntervalMinutes);
+                return schedule.Interval;
             });
         // BR-003 finish
 

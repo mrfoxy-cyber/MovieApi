@@ -31,7 +31,7 @@ public class MovieLimitHttpTests : DatabaseFixture
         var url = $"/api/v2/movies/{movie.Id}";
         var year = DateTime.UtcNow.Year - 21;
         await using var request = CreateContext();
-        await using var app = await V2ControllerTests.StartApp(new UnitOfWork(request));
+        await using var app = await V2ControllerTests.StartApp(TestPersistence.Work(request));
         using var client = app.GetTestClient();
         string? notice;
         if (method == "PUT")
@@ -121,7 +121,7 @@ public class MovieLimitHttpTests : DatabaseFixture
     {
         var movie = await CreateMovieAsync(movieKey: "m01");
         await using var request = CreateContext();
-        await using var app = await V2ControllerTests.StartApp(new UnitOfWork(request));
+        await using var app = await V2ControllerTests.StartApp(TestPersistence.Work(request));
         using var client = app.GetTestClient();
 
         using var response = await client.DeleteAsync($"/api/v2/genres/{movie.GenreId}");
@@ -149,14 +149,14 @@ public class MovieLimitHttpTests : DatabaseFixture
             movie.Actors.Remove(movie.Actors.First());
         await Db.SaveChangesAsync();
         await using var request = CreateContext();
-        await using var app = await V2ControllerTests.StartApp(new UnitOfWork(request));
+        await using var app = await V2ControllerTests.StartApp(TestPersistence.Work(request));
         using var client = app.GetTestClient();
         using var response = await client.PutAsJsonAsync($"/api/v2/movies/{movie.Id}", new MovieUpdateDTO
         {
             Title = "Changed", Year = 2026, Duration = 180, GenreId = documentary.GenreId
         });
 
-        var saved = await new MovieRepository(Db).GetDetailsAsync(movie.Id);
+        var saved = await TestPersistence.Movies(Db).GetDetailsAsync(movie.Id);
         Assert.Equal(actorCount, saved!.Actors.Count);
         if (errorField is null)
         {
@@ -185,7 +185,7 @@ public class MovieLimitHttpTests : DatabaseFixture
         var movie = await CreateMovieAsync(movieKey: "m04");
         var documentary = await CreateMovieAsync(movieKey: "m03");
         await using var request = CreateContext();
-        await using var app = await V2ControllerTests.StartApp(new UnitOfWork(request));
+        await using var app = await V2ControllerTests.StartApp(TestPersistence.Work(request));
         using var client = app.GetTestClient();
         var genre = new { op = "replace", path = "/movie/genreId", value = documentary.GenreId };
         var budget = new { op = "replace", path = "/details/budgetAmount", value = amount };
@@ -195,7 +195,7 @@ public class MovieLimitHttpTests : DatabaseFixture
         using var response = await client.PatchAsync($"/api/v2/movies/{movie.Id}", body);
 
         Assert.Equal(expected, response.StatusCode);
-        var saved = await new MovieRepository(Db).GetDetailsAsync(movie.Id);
+        var saved = await TestPersistence.Movies(Db).GetDetailsAsync(movie.Id);
         var accepted = expected == HttpStatusCode.OK;
         Assert.Equal(accepted ? documentary.GenreId : movie.GenreId, saved!.GenreId);
         Assert.Equal(accepted ? amount : movie.Details!.Budget.Amount, saved.BudgetAmount);

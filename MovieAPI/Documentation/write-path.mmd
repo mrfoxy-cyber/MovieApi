@@ -41,8 +41,8 @@ sequenceDiagram
     M->>M: Check input<br/>and stage edits
     M-->>I: Successful result
     I->>U: SaveChangesAsync<br/>if edits are pending
-    U->>V: ValidateAsync on pending changes
-    V->>D: Read rows<br/>and limits
+    U->>D: Read rows and limits
+    U->>V: Validate pending changes<br/>in Services
     Note over U,V: Check the final genre, cast<br/>and budget together
     alt Rules pass
         rect rgb(236, 248, 243)

@@ -1,19 +1,37 @@
+using MovieAPI.Contracts.BusinessRules;
+using MovieAPI.Contracts.Repositories;
 using MovieAPI.Core.Errors;
 using MovieAPI.Core.Models;
 
-namespace MovieAPI.Core.Validation;
+namespace MovieAPI.Services.BusinessRules;
 
-public interface IMovieDetailFields
+/// <summary>Validate proposed movie fields and ownership of titles and details.</summary>
+internal static class MovieRules
 {
-    string? Synopsis { get; }
-    int? LanguageId { get; }
-    decimal? BudgetAmount { get; }
-    int? CurrencyId { get; }
-}
+    internal static void Validate(PendingChanges changes)
+    {
+        // BR-001 start
+        if (changes.StoredTitleMatch || changes.Titles.Distinct(StringComparer.OrdinalIgnoreCase).Count() != changes.Titles.Length)
+            throw new BusinessRuleConflictException(ErrorMessages.MovieTitleInUse, field: nameof(MovieMetadata.Title));
+        // BR-001 finish
 
-public static class MovieFieldRules
-{
-    public static void ValidateTitle(string title)
+        // BR-004 start
+        if (changes.StoredMovieLink || changes.DetailMovieIds.Distinct().Count() != changes.DetailMovieIds.Length)
+            throw new BusinessRuleConflictException(ErrorMessages.MovieAlreadyHasDetails);
+        // BR-004 finish
+    }
+
+    public static bool ValidateWrite(IMovieWrite movie, bool updateDetails)
+    {
+        if (movie.GenreId is null)
+            throw new BusinessRuleValidationException(ErrorMessages.GenreIdRequired, nameof(movie.GenreId));
+        if (!updateDetails || !HasDetails(movie)) return false;
+        if (ValidateDetails(movie) is { } error)
+            throw new BusinessRuleValidationException(error.Message, error.Field);
+        return true;
+    }
+
+    public static void ValidateTitle(string? title)
     {
         if (string.IsNullOrWhiteSpace(title))
             throw new BusinessRuleValidationException(ErrorMessages.MovieTitleRequired, nameof(MovieMetadata.Title));
@@ -48,17 +66,7 @@ public static class MovieFieldRules
         if (fields.BudgetAmount is null) return (nameof(fields.BudgetAmount), ErrorMessages.BudgetAmountRequired);
         if (string.IsNullOrWhiteSpace(fields.Synopsis)) return (nameof(fields.Synopsis), ErrorMessages.SynopsisRequired);
 
-        var error = BudgetAmountError(fields.BudgetAmount.Value);
+        var error = BudgetRules.BudgetAmountError(fields.BudgetAmount.Value);
         return error is null ? null : (nameof(fields.BudgetAmount), error);
     }
-
-    // BR-008 start
-    public static string? BudgetAmountError(decimal amount) => amount switch
-    {
-        < 0 => ErrorMessages.BudgetAmountNegative,
-        > 99_999_999_999_999.9999m => ErrorMessages.BudgetAmountTooLarge,
-        _ when decimal.Round(amount, 4) != amount => ErrorMessages.BudgetAmountTooPrecise,
-        _ => null
-    };
-    // BR-008 finish
 }

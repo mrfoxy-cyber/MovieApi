@@ -98,12 +98,14 @@ public sealed class GenerateBusinessRules : Task
         string group;
         if (ns == "MovieAPI.Services" || ns == "MovieAPI.Contracts.Services" || ns == "MovieAPI.BackgroundServices")
             group = "Services";
+        else if (ns == "MovieAPI.Services.BusinessRules" || ns == "MovieAPI.Contracts.BusinessRules")
+            group = "Business rules";
         else if (ns == "MovieAPI.Data.Repositories" || ns == "MovieAPI.Contracts.Repositories")
             group = "Repositories";
         else
             return null;
         if (type == "UnitOfWork" || type == "IUnitOfwork" || type == "UnitOfWorkAttribute" ||
-            type == "BusinessRuleValidator" || type == "ReviewRefresh" || type == "ServiceInterceptor")
+            type == "PendingChangesReader" || type == "ReviewRefresh" || type == "ServiceInterceptor")
             group = "Unit of work and validation";
 
         var key = path.Substring(separator + 1);

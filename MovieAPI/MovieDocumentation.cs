@@ -30,7 +30,7 @@ internal static class MovieDocumentation
         options.Document.AddDocumentTransformer((document, _, _) =>
         {
             document.Info.Title = "Movie API";
-            document.Info.Description = $"[Business rules and test plan]({RulesPath}) · [Write sequence diagram]({RulesPath}#write-path)" +
+            document.Info.Description = $"[Business rules and test plan]({RulesPath}) · [Architecture]({RulesPath}#architecture) · [Write sequence diagram]({RulesPath}#write-path)" +
                                         $" · [Review refresh diagram]({RulesPath}#review-refresh) · [Implementation documentation]({RulesPath}#implementation)";
             if (document.Info.Version == "2.0")
                 document.Info.Description = $"""
@@ -38,7 +38,7 @@ internal static class MovieDocumentation
 
                     <details>
                     <summary>How a movie PATCH works · Interception, unit of work and business rules</summary>
-                    <p>The interceptor starts a transaction before MovieService runs. The unit of work validates all pending edits together before saving. <a href="{WriteDiagram}">View full size</a></p>
+                    <p>MoviePatchMapper converts JSON Patch to typed replacements. The interceptor starts a transaction before MovieService runs. The unit of work validates all pending edits together before saving. <a href="{WriteDiagram}">View full size</a></p>
                     <a href="{WriteDiagram}"><img src="{WriteDiagram}" alt="Movie PATCH sequence showing commit on success and rollback on a business rule exception." /></a>
                     </details>
 
@@ -194,7 +194,7 @@ internal static class MovieDocumentation
 
     private static void DescribeMoviePatch(OpenApiMediaType patch)
     {
-        // The default JSON Patch schema also offers operations the movie service rejects.
+        // The default JSON Patch schema also offers operations the patch mapper rejects.
         patch.Schema = new OpenApiSchema
         {
             Type = JsonSchemaType.Array,

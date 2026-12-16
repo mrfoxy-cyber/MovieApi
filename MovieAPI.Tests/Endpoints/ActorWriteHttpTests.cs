@@ -18,7 +18,7 @@ public class ActorWriteHttpTests : DatabaseFixture
     public async Task CreateGeneratesTheActorIdAndUpdatesUseTheRouteId()
     {
         await using var context = CreateContext();
-        await using var app = await V2ControllerTests.StartApp(new UnitOfWork(context));
+        await using var app = await V2ControllerTests.StartApp(TestPersistence.Work(context));
         using var client = app.GetTestClient();
         using var created = await client.PostAsJsonAsync("/api/v2/actors/Create",
             new { name = "Alex", lastName = "Rivera", stageName = "Alex Rivers" });

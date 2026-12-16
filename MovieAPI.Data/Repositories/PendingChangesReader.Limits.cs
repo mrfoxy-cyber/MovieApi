@@ -4,7 +4,7 @@ using MovieAPI.Core.Models;
 
 namespace MovieAPI.Data.Repositories;
 
-internal sealed partial class BusinessRuleValidator
+internal sealed partial class PendingChangesReader
 {
     private sealed record MovieState(int GenreId, int? BudgetId, int CastSize);
     private sealed record BudgetState(decimal Amount, int CurrencyId);
@@ -14,7 +14,7 @@ internal sealed partial class BusinessRuleValidator
     /// Renaming a genre can make every movie using it a documentary. The query includes affected films
     /// even if the caller never loaded them. A change to the limits can require a catalog-wide check.
     /// </remarks>
-    private async Task ValidateDocumentariesAsync(PendingChanges changes, BusinessRuleSettings settings)
+    private async Task ReadMovieLimitsAsync(TrackedChanges changes)
     {
         var settingsChanged = changes.DocumentaryLimitsChanged;
         var metadata = changes.Movies;
@@ -35,7 +35,9 @@ internal sealed partial class BusinessRuleValidator
                 (budgetIds.Contains(m.Details.BudgetId) || currencyIds.Contains(m.Details.Budget.CurrencyId))));
         var movies = await affected.Select(m => new
         {
-            m.Id, m.GenreId, BudgetId = m.Details == null ? (int?)null : m.Details.BudgetId,
+            m.Id,
+            m.GenreId,
+            BudgetId = m.Details == null ? (int?)null : m.Details.BudgetId,
             CastSize = m.Actors.Count
         }).ToDictionaryAsync(m => m.Id, m => new MovieState(m.GenreId, m.BudgetId, m.CastSize));
 
@@ -49,33 +51,32 @@ internal sealed partial class BusinessRuleValidator
 
         var castChanges = credits.GroupBy(e => Id(e, "MovieId"))
             .ToDictionary(g => g.Key, g => g.Sum(e => e.State == EntityState.Added ? 1 : -1));
-        var documentaries = new List<MovieState>();
+        var withBudgets = new List<MovieState>();
         foreach (var (id, movie) in movies)
         {
-            if (!names.TryGetValue(movie.GenreId, out var genre) || !BusinessRuleSettings.IsDocumentary(genre))
+            if (!names.TryGetValue(movie.GenreId, out var genre))
                 continue;
             var added = castChanges.GetValueOrDefault(id);
             var changedRuleOrGenre = settingsChanged || genreIds.Contains(movie.GenreId);
-            settings.ValidateCast(genre, movie.CastSize, added, changedRuleOrGenre);
-            if (movie.BudgetId.HasValue) documentaries.Add(movie);
+            facts.Casts.Add(new(genre, movie.CastSize, added, changedRuleOrGenre));
+            if (movie.BudgetId.HasValue && rules.RequiresBudgetCheck(genre)) withBudgets.Add(movie);
         }
-        if (documentaries.Count == 0) return;
+        if (withBudgets.Count == 0) return;
 
-        var ids = documentaries.Select(m => m.BudgetId!.Value).Distinct().ToArray();
+        var ids = withBudgets.Select(m => m.BudgetId!.Value).Distinct().ToArray();
         var amounts = await GetBudgetsAsync(ids, budgets);
         var units = amounts.Values.Select(b => b.CurrencyId).Distinct().ToArray();
         var codes = await context.Set<Currencies>().AsNoTracking().Where(c => units.Contains(c.Id))
             .ToDictionaryAsync(c => c.Id, c => c.Name);
         foreach (var (id, name) in changes.CurrencyNames) codes[id] = name;
 
-        // BR-006 start
-        foreach (var movie in documentaries)
+        foreach (var movie in withBudgets)
         {
             if (!amounts.TryGetValue(movie.BudgetId!.Value, out var budget)) continue;
-            settings.ValidateGenreBudget(names[movie.GenreId], budget.Amount, codes[budget.CurrencyId],
-                settingsChanged || genreIds.Contains(movie.GenreId) || currencyIds.Contains(budget.CurrencyId));
+            if (!codes.TryGetValue(budget.CurrencyId, out var code)) continue; // Missing references are checked first.
+            facts.Budgets.Add(new(names[movie.GenreId], budget.Amount, code,
+                settingsChanged || genreIds.Contains(movie.GenreId) || currencyIds.Contains(budget.CurrencyId)));
         }
-        // BR-006 finish
     }
 
     private static void ApplyMovieChanges(Dictionary<int, MovieState> movies, List<EntityEntry> metadata, List<EntityEntry> details)

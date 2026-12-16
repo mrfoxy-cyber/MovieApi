@@ -1,4 +1,7 @@
+using MovieAPI.Contracts.BusinessRules;
 using MovieAPI.Contracts.Repositories;
+using MovieAPI.Data.Repositories;
+using MovieAPI.Services.BusinessRules;
 using MovieAPI.Contracts.Services;
 using MovieAPI.Core.Models;
 using MovieAPI.Data;
@@ -41,6 +44,16 @@ public class ArchitectureTests
             "Microsoft.Data.SqlClient", "System.Text.Json", "Asp.Versioning"];
         Assert.DoesNotContain(component.Assembly.GetReferencedAssemblies(),
             reference => frameworks.Any(prefix => reference.Name!.StartsWith(prefix, StringComparison.Ordinal)));
+    }
+
+    [Fact]
+    public void TheUnitOfWorkRequiresAValidatorThroughContracts()
+    {
+        Assert.Same(typeof(IMovieService).Assembly, typeof(IBusinessRuleValidator).Assembly);
+        Assert.Same(typeof(ServiceManager).Assembly, typeof(BusinessRuleValidator).Assembly);
+        Assert.All(typeof(UnitOfWork).GetConstructors(), constructor =>
+            Assert.Contains(constructor.GetParameters(), parameter =>
+                parameter.ParameterType == typeof(IBusinessRuleValidator) && !parameter.IsOptional));
     }
 
     [Fact]

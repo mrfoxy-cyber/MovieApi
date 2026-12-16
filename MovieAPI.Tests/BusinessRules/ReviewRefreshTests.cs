@@ -1,3 +1,5 @@
+using MovieAPI.Contracts.BusinessRules;
+using MovieAPI.Services.BusinessRules;
 using System.Data.Common;
 using System.Threading.Channels;
 using Microsoft.Data.SqlClient;
@@ -37,7 +39,7 @@ public class ReviewRefreshTests : DatabaseFixture
         await Db.Database.ExecuteSqlRawAsync("UPDATE dbo.BusinessRuleSettings SET MaxReviewsPerMovie = 4");
         var commands = new RefreshCommands();
         await using var request = CreateMeasuredContext(commands);
-        var work = new UnitOfWork(request);
+        var work = TestPersistence.Work(request);
         var movies = ServiceManager.Create(work).Movies;
 
         var title = new MoviePatch { Title = new("Changed title") };
@@ -74,7 +76,7 @@ public class ReviewRefreshTests : DatabaseFixture
         var movie = await CreateMovieAsync(reviewCount: 3);
         var commands = new RefreshCommands();
         await using var request = CreateMeasuredContext(commands);
-        var work = new UnitOfWork(request);
+        var work = TestPersistence.Work(request);
         await Assert.ThrowsAsync<OperationCanceledException>(() => work.ExecuteInTransactionAsync<bool>(async () =>
         {
             Assert.Equal(10, (await work.GetBusinessRuleSettingsAsync()).MaxReviewsPerMovie);
@@ -110,7 +112,7 @@ public class ReviewRefreshTests : DatabaseFixture
         await Db.Database.ExecuteSqlRawAsync("SELECT Id FROM dbo.MovieMetadata WITH (TABLOCKX, HOLDLOCK)");
         var commands = new RefreshCommands();
         await using var request = CreateMeasuredContext(commands);
-        var work = new UnitOfWork(request);
+        var work = TestPersistence.Work(request);
         Task? update = null;
         var attempts = 0;
 
@@ -149,7 +151,7 @@ public class ReviewRefreshTests : DatabaseFixture
     {
         var commands = new RefreshCommands();
         await using var request = CreateMeasuredContext(commands);
-        var work = new UnitOfWork(request);
+        var work = TestPersistence.Work(request);
         var year = DateTime.UtcNow.Year;
         var movie = new MovieFixtures().CreateMovie(reviewCount: 6);
         movie.Year = year - 21;
@@ -197,7 +199,7 @@ public class ReviewRefreshTests : DatabaseFixture
         older.Year = DateTime.UtcNow.Year - 21;
         recent.Year = DateTime.UtcNow.Year - 20;
         await Db.SaveChangesAsync();
-        var work = new UnitOfWork(Db);
+        var work = TestPersistence.Work(Db);
         await work.RefreshActiveReviewsAsync();
         Assert.Equal(5, await Db.CountReviewsAsync(older.Id));
         Assert.Equal(10, await Db.CountReviewsAsync(recent.Id));
@@ -229,7 +231,7 @@ public class ReviewRefreshTests : DatabaseFixture
         var year = DateTime.UtcNow.Year;
         movie.Year = year - 12;
         await Db.SaveChangesAsync();
-        var work = new UnitOfWork(Db);
+        var work = TestPersistence.Work(Db);
         var original = await work.GetBusinessRuleSettingsAsync();
         Assert.Equal(20, original.OlderMovieAgeThreshold);
         Assert.Equal(10, original.ReviewRefreshIntervalMinutes);
@@ -271,6 +273,7 @@ public class ReviewRefreshTests : DatabaseFixture
         var commands = new RefreshCommands();
         await using var services = new ServiceCollection()
             .AddScoped(_ => CreateMeasuredContext(commands))
+            .AddScoped<IBusinessRuleValidator, BusinessRuleValidator>()
             .AddScoped<IUnitOfwork, UnitOfWork>().BuildServiceProvider();
         using var worker = new ReviewRefreshService(services.GetRequiredService<IServiceScopeFactory>(),
             clock, NullLogger<ReviewRefreshService>.Instance);
