@@ -31,7 +31,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <None Update="Documentation/*.svg" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="Documentation/*.svg;Documentation/*.html;Documentation/*.css" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <Import Project="../tools/BusinessRules.targets" />

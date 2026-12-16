@@ -58,4 +58,13 @@ public sealed record MovieLimitPlan
     private bool Both => !GenreIds.IsEmpty || !MovieIds.IsEmpty;
     public bool CheckCast => Both || AllCasts || !IncreasedCasts.IsEmpty;
     public bool CheckBudget => Both || AllBudgets || !DetailsIds.IsEmpty || !BudgetIds.IsEmpty || !CurrencyIds.IsEmpty;
+
+    public IEnumerable<Expression<Func<MovieLimitFacts, bool>>> ActiveRules
+    {
+        get
+        {
+            if (CheckCast) yield return ExceedsCastLimit;
+            if (CheckBudget) yield return ExceedsBudgetLimit;
+        }
+    }
 }

@@ -5,6 +5,7 @@ using MovieAPI.Contracts.Validation;
 using MovieAPI.Core.Models;
 using MovieAPI.Core.Rules;
 using MovieAPI.Core.Snapshots;
+using MovieAPI.Data.Extensions;
 
 namespace MovieAPI.Data.Repositories;
 
@@ -31,7 +32,7 @@ internal sealed class MovieLimitCheck(MovieContext context, IBusinessRuleValidat
         var changedCurrencies = plan.CurrencyIds.Concat(plan.AddedCurrencies.Select(keys.Resolve<Currencies>)).ToHashSet();
         var errors = new HashSet<ValidationError>();
         var candidates = Candidates(plan, keys, increased)
-            .Where(ViolatesLimit(plan, settings))
+            .WhereAny(ProjectFacts(settings), plan.ActiveRules)
             .TagWith("Movie limit snapshots");
         await foreach (var row in candidates.AsAsyncEnumerable())
         {
@@ -49,74 +50,43 @@ internal sealed class MovieLimitCheck(MovieContext context, IBusinessRuleValidat
         errors.ThrowIfAny();
     }
 
-    // Bind both rules to the same SQL projection. EF inlines the expressions before translating WHERE.
-    private static Expression<Func<Candidate, bool>> ViolatesLimit(MovieLimitPlan plan, BusinessRuleSettings settings)
-    {
-        var maxActors = settings.MaxActorsPerDocumentary;
-        var maxBudget = settings.MaxDocumentaryBudget;
-        Expression<Func<Candidate, MovieLimitFacts>> facts = row => new MovieLimitFacts
+    private static Expression<Func<Candidate, MovieLimitFacts>> ProjectFacts(BusinessRuleSettings settings) =>
+        row => new MovieLimitFacts
         {
             // Ignore case but preserve character width. DATALENGTH includes trailing spaces in nvarchar.
             IsDocumentary = EF.Functions.Collate(row.Genre, "Latin1_General_100_CI_AS_KS_WS") == Genre.Documentary &&
                 EF.Functions.DataLength(row.Genre) == Genre.Documentary.Length * sizeof(char),
             CastSize = row.CastSize,
             Budget = row.Amount,
-            MaxActors = maxActors,
-            MaxBudget = maxBudget
+            MaxActors = settings.MaxActorsPerDocumentary,
+            MaxBudget = settings.MaxDocumentaryBudget
         };
-        var cast = Expression.Invoke(plan.ExceedsCastLimit, facts.Body);
-        var budget = Expression.Invoke(plan.ExceedsBudgetLimit, facts.Body);
-        Expression violation = plan switch
-        {
-            { CheckBudget: false } => cast,
-            { CheckCast: false } => budget,
-            _ => Expression.OrElse(cast, budget)
-        };
-        return Expression.Lambda<Func<Candidate, bool>>(violation, facts.Parameters);
-    }
 
     private IQueryable<Candidate> Candidates(MovieLimitPlan plan, TrackedChanges keys, HashSet<int> increased)
     {
-        var movies = context.MovieMetadata.AsNoTracking();
-
-        // Separate projections keep unrelated tables out of the SQL for single-rule edits.
-        if (!plan.CheckBudget)
-            return movies.Where(m => plan.AllCasts || increased.Contains(m.Id))
-                .Select(m => new Candidate
-                {
-                    MovieId = m.Id, GenreId = m.GenreId, Genre = m.Genre.Name, CastSize = m.Actors.Count
-                });
-
+        var movieIds = plan.MovieIds.ToArray();
+        var genreIds = plan.GenreIds.ToArray();
         var details = plan.DetailsIds.Select(keys.Resolve<MovieDetails>).ToArray();
         var budgets = plan.BudgetIds.Select(keys.Resolve<Budget>).ToArray();
         var currencies = plan.CurrencyIds.ToArray();
-        if (!plan.CheckCast)
-            return movies.Where(m => m.Details != null && (plan.AllBudgets || details.Contains(m.Details.Id) ||
-                    budgets.Contains(m.Details.BudgetId) || currencies.Contains(m.Details.Budget.CurrencyId)))
-                .Select(m => new Candidate
-                {
-                    MovieId = m.Id, GenreId = m.GenreId, Genre = m.Genre.Name,
-                    CurrencyId = m.Details!.Budget.CurrencyId, Amount = m.Details.Budget.Amount,
-                    Currency = m.Details.Budget.Currency.Name
-                });
 
-        // A mixed batch can touch the cast of one movie and the budget of another.
-        // Keep the scope of each rule per movie even though both share one query.
-        var genreIds = plan.GenreIds.ToArray();
-        var movieIds = plan.MovieIds.ToArray();
-        return from m in movies
+        // A save can touch the cast of one movie and the budget of another.
+        // Null measurements keep each rule scoped to the movies it affects.
+        return from m in context.MovieMetadata.AsNoTracking()
                let both = movieIds.Contains(m.Id) || genreIds.Contains(m.GenreId)
-               let cast = both || plan.AllCasts || increased.Contains(m.Id)
-               let budget = m.Details != null && (both || plan.AllBudgets || details.Contains(m.Details.Id) ||
-                   budgets.Contains(m.Details.BudgetId) || currencies.Contains(m.Details.Budget.CurrencyId))
+               let cast = plan.CheckCast && (both || plan.AllCasts || increased.Contains(m.Id))
+               let budget = plan.CheckBudget && m.Details != null &&
+                   (both || plan.AllBudgets || details.Contains(m.Details.Id) ||
+                    budgets.Contains(m.Details.BudgetId) || currencies.Contains(m.Details.Budget.CurrencyId))
                where cast || budget
                select new Candidate
                {
                    MovieId = m.Id, GenreId = m.GenreId, Genre = m.Genre.Name,
                    CastSize = cast ? m.Actors.Count : null,
-                   CurrencyId = budget ? m.Details!.Budget.CurrencyId : null,
-                   Amount = budget ? m.Details!.Budget.Amount : null,
-                   Currency = budget ? m.Details!.Budget.Currency.Name : null
+                   // Guard navigation access directly so EF drops the joins for cast-only saves.
+                   CurrencyId = plan.CheckBudget && budget ? m.Details!.Budget.CurrencyId : null,
+                   Amount = plan.CheckBudget && budget ? m.Details!.Budget.Amount : null,
+                   Currency = plan.CheckBudget && budget ? m.Details!.Budget.Currency.Name : null
                };
     }
 }

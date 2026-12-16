@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>How a write reaches commit · Movie API</title>
+  <link rel="stylesheet" href="guides.css">
+</head>
+<body>
+<header>
+  <p>Movie API <span>/</span> Developer guides</p>
+  <nav aria-label="Developer guides">
+    <a href="add-business-rule.html">Add a rule</a>
+    <a href="unit-of-work.html" aria-current="page">Unit of work</a>
+    <a href="change-frontier.html">Change frontier</a>
+    <a href="rule-expressions.html">Rule expressions</a>
+    <a href="review-visibility.html">Review visibility</a>
+  </nav>
+</header>
+<main>
+  <h1>How a write reaches commit</h1>
+  <p class="lead">A service can return success before SQL Server has assigned an ID. Follow a new review from the controller to the point where it is safe to send the response.</p>
+
+  <aside><strong>Start at the call site.</strong> Look for <code>services.Reviews.CreateReviewAsync</code> in <code>ReviewsV2Controller</code>. To trace the transaction, put your first breakpoint in <code>ServiceInterceptor.RunInTransactionAsync</code>. The service itself never calls save.</aside>
+
+  <h2>Why the attribute changes the call</h2>
+  <p><code>ServiceManager.Create</code> wraps each service that can write in a proxy. The controller calls the interface. The proxy maps that interface method to its implementation and checks for <code>[UnitOfWork]</code>. It caches the dispatch instructions while each request keeps its own service and unit of work.</p>
+  <pre><code>[UnitOfWork]
+public async Task&lt;ServiceResult&lt;ReviewDTO&gt;&gt; CreateReviewAsync(
+    int movieId, ReviewCreateDTO request)</code></pre>
+  <p>Unmarked reads go straight to the service. Calling the implementation directly, including a call from one method to another on the same instance, bypasses interception. Put the attribute on the implementation method and call through the wrapped interface.</p>
+
+  <h2>Follow a successful review</h2>
+  <ol>
+    <li><strong>Open the transaction.</strong> The interceptor calls <code>UnitOfWork.ExecuteWriteAsync</code>. A new transaction uses serializable isolation. The movie and reviewer lookups take place inside it.</li>
+    <li><strong>Stage the insert.</strong> <code>ReviewService</code> checks the movie, input and reviewer. <code>ReviewRepository.StageInsertAsync</code> adds a pending entity and supplies a function to build the response later.</li>
+    <li><strong>Choose whether to save.</strong> A failed service result skips the save. On success the interceptor checks <code>HasPendingChanges()</code>. A repeated, permitted assignment can succeed with zero changes.</li>
+    <li><strong>Validate and write.</strong> <code>SavePendingChangesAsync</code> builds the <a href="change-frontier.html">change frontier</a>. It checks written fields, plans the work, checks references, relationships and minimum budgets, then locks affected review movies. EF writes with <code>acceptAllChangesOnSuccess: false</code>.</li>
+    <li><strong>Check the saved state.</strong> When active, <a href="rule-expressions.html">movie limits</a> see the new rows. Data resolves temporary movie IDs for reviews, accepts EF changes and <a href="review-visibility.html">refreshes visibility</a>. The transaction is still open.</li>
+    <li><strong>Build the response and finish.</strong> The interceptor runs <code>CompleteAfterSaveAsync</code> even for a successful no-op. The deferred result can now use the generated review ID. If this operation owns the transaction, it commits only after completion succeeds.</li>
+  </ol>
+  <p>Compare the <a href="write-path.svg">movie PATCH sequence diagram</a>. A PATCH follows the same transaction steps and may need both saved limit checks.</p>
+
+  <h2>What happens when something fails?</h2>
+  <table>
+    <thead><tr><th>Observation</th><th>What to inspect</th></tr></thead>
+    <tbody>
+      <tr><td>The movie does not exist</td><td>The service returns a failed result before saving. The controller handles the missing target.</td></tr>
+      <tr><td>The write reached SQL and returned 400 or 409</td><td>A later check can still reject it. <code>ThrowIfAny</code> groups errors at that stage. A conflict takes precedence. The interceptor maps validation and conflict exceptions after rollback.</td></tr>
+      <tr><td>A response lookup failed after inserting rows</td><td>Deferred completion is inside the transaction. An exception there also undoes the inserts.</td></tr>
+      <tr><td>The method ran twice</td><td>On SQL Server deadlock 1205 an owning service operation can retry up to twice. It clears the tracker and rereads settings. Keep external effects such as sending email outside the replayable work.</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Who owns the transaction?</h2>
+  <p><strong>A standalone unit of work save</strong> validates staged edits and opens its own transaction when needed. It cannot replay the caller’s earlier steps, so it has no deadlock retries. It throws business exceptions directly. Calling EF’s <code>DbContext.SaveChangesAsync</code> directly bypasses this pipeline.</p>
+  <p><strong>A nested write</strong> joins the existing transaction. A savepoint lets it undo only its own changes. If savepoints are unavailable, a failure after writing can require rolling back the whole transaction. A rejected result before any save can leave the earlier writes intact. The outer caller controls the final commit.</p>
+  <p><strong>Unrelated pending edits</strong> cause <code>ExecuteWriteAsync</code> to create a separate tracking scope for the service and share an existing SQL transaction if there is one. This keeps the caller’s unsaved changes out of the service save.</p>
+
+  <h2>Verify a new write</h2>
+  <p>Start in <code>MovieAPI.Services/ServiceInterceptor.cs</code> and <code>MovieAPI.Data/Repositories/UnitOfWork.cs</code>. The architecture tests check the attribute and return type. The service tests cover failure after saving, retry and pending edits.</p>
+  <pre><code>dotnet test MovieAPI.Tests --filter "FullyQualifiedName~ArchitectureTests|FullyQualifiedName~ServiceInterceptorTests|FullyQualifiedName~ServiceWriteIntegrationTests"</code></pre>
+</main>
+<footer>
+  <a href="business-rules">Rule catalogue and tests</a>
+  <a href="change-frontier.html">Next · Change frontier →</a>
+</footer>
+</body>
+</html>

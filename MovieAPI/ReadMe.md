@@ -5,6 +5,20 @@ Run the .NET commands in this guide from the repository root.
 
 [Architecture](#architecture) | [Standard validation](#standard-validation) | [Error handling](#handling-validation-errors) | [Rule owners](#where-to-change-a-business-rule) | [Review visibility](#how-review-visibility-works) | [Routes](#routes) | [Responses](#response-names) | [Generated guide](#business-rules) | [Tests](#finding-tests)
 
+## Developer walkthroughs
+
+Open a page in [Documentation](Documentation) directly for offline reading.
+To follow links into the generated catalogue and its test scenarios, open the
+[developer guides](https://localhost:7262/docs/add-business-rule.html) through the running API in Development.
+
+| What do you want to understand? | Walkthrough | First place to look in the code |
+|---|---|---|
+| How do I add a rule and prove it works? | [Add a business rule](Documentation/add-business-rule.html) | [GenreRules](../MovieAPI.Services/BusinessRules/GenreRules.cs) and [coverage checks](../MovieAPI.Tests/MetaTests/Coverage/BusinessRuleCoverageTests.cs) |
+| Who saves a review and when can it roll back? | [Unit of work](Documentation/unit-of-work.html) | [ServiceInterceptor](../MovieAPI.Services/ServiceInterceptor.cs) and [UnitOfWork](../MovieAPI.Data/Repositories/UnitOfWork.cs) |
+| Why does a cast replacement skip the count? | [Change frontier](Documentation/change-frontier.html) | [ChangeFrontierBuilder](../MovieAPI.Data/Repositories/ChangeFrontierBuilder.cs) and [PlanValidation](../MovieAPI.Services/BusinessRules/BusinessRuleValidator.cs) |
+| How does one comparison run in SQL and C#? | [Rule expressions](Documentation/rule-expressions.html) | [MovieLimitPlan](../MovieAPI.Contracts/BusinessRules/ValidationPlan.cs) and [MovieLimitCheck](../MovieAPI.Data/Repositories/MovieLimitCheck.cs) |
+| Why did an archived review come back? | [Review visibility](Documentation/review-visibility.html) | [ReviewRules](../MovieAPI.Services/BusinessRules/ReviewRules.cs) and [ReviewRefresh](../MovieAPI.Data/Repositories/ReviewRefresh.cs) |
+
 ## Architecture
 
 | Project | Responsibility | Project dependencies |
@@ -22,8 +36,8 @@ and scheduled review refresh use the same registration with their own database c
 Data passes one immutable change frontier to [IValidationService](../MovieAPI.Contracts/Validation/IValidationService.cs)
 for field checks and [IBusinessRuleValidator](../MovieAPI.Contracts/BusinessRules/IBusinessRuleValidator.cs)
 for business rules.
-Services calls repository interfaces in Contracts. The two projects stay independent
-and EF tracking, queries and locks stay in Data.
+Services call repository interfaces in Contracts. Data implements those interfaces
+and handles EF tracking, queries and locks.
 
 For code that constructs Data classes directly, `UnitOfWork` takes a context,
 an `IValidationService`, an `IBusinessRuleValidator` and an optional clock.
@@ -241,9 +255,11 @@ After SQL assigns the keys, Data resolves temporary IDs without modifying the fr
 The [cast](../MovieAPI.Services/BusinessRules/ActorRules.cs) and
 [budget](../MovieAPI.Services/BusinessRules/BudgetRules.cs) rules each define one expression over
 [MovieLimitFacts](../MovieAPI.Core/Rules/MovieLimitFacts.cs). Services compiles each expression once
-for in-memory checks. The validation plan passes the same expressions to
-[MovieLimitCheck](../MovieAPI.Data/Repositories/MovieLimitCheck.cs), which binds the current
-limits and the relevant measurements to a SQL filter. A mixed save uses one query.
+for in-memory checks. `MovieLimitPlan.ActiveRules` selects which expressions apply to this save.
+[MovieLimitCheck](../MovieAPI.Data/Repositories/MovieLimitCheck.cs) projects the measurements
+and current limits into facts. [WhereAny](../MovieAPI.Data/Extensions/QueryableExtensions.c.cs)
+combines the selected rules with `OR` in one SQL query. A movie that violates both limits
+appears once and can produce both errors.
 The [integration tests](../MovieAPI.Tests/BusinessRules/MovieSnapshotIntegrationTests.cs)
 compare the IDs selected by SQL with the in-memory results, including exact limits,
 fractional overages, mixed case, character width and trailing spaces.
@@ -434,6 +450,12 @@ to the details route or use PATCH for a combined edit.
 
 ## Business rules
 
+The five [developer walkthroughs](#developer-walkthroughs) are standalone HTML files
+in [Documentation](Documentation) with a shared stylesheet. To add a page, link it in
+the guide navigation, register its filename in [MovieDocumentation](MovieDocumentation.cs)
+and add it to the [catalogue navigation](../tools/BusinessRules.xslt) and
+[Swagger tests](../MovieAPI.Tests/Endpoints/SwaggerTests.cs).
+
 In Development, open [Swagger UI](https://localhost:7262/swagger/) using the HTTPS
 launch profile. In v2, expand **How a movie PATCH works** to see how the interceptor,
 unit of work and both validators handle a successful write or a rollback. Both versions link to
@@ -517,6 +539,10 @@ An omitted status means no decision has been recorded.
 
 ### Adding a rule
 
+For a complete example, follow [How to add a business rule](Documentation/add-business-rule.html).
+It includes a failing test, the validator change and the matching catalogue entry.
+Use the checklist below when registering your own rule.
+
 1. Copy a `<businessRule>` entry in the XML file and give it a unique ID.
    List the layers in `enforcedBy` and the relevant methods or constraints in `source`.
    Describe the steps in `<implementation>` and explain the choice of layers and
@@ -548,7 +574,7 @@ An omitted status means no decision has been recorded.
 ```csharp
 // BR-003 start
 // A limit change affects all movies. A year change affects the edited movie.
-var plan = new ReviewRefreshPlan { AllMovies = changes.ReviewLimitsChanged };
+var plan = new ReviewRefreshPlan { AllMovies = changes.RefreshAllReviews };
 plan.MovieIds.UnionWith(changes.MoviesWithChangedYear);
 // BR-003 finish
 ```

@@ -91,6 +91,12 @@
           </header>
           <div class="layout">
             <nav aria-label="Business rules">
+              <small>Developer guides</small>
+              <a href="/docs/add-business-rule.html">How to add a business rule</a>
+              <a href="/docs/unit-of-work.html">Unit of work</a>
+              <a href="/docs/change-frontier.html">Change frontier</a>
+              <a href="/docs/rule-expressions.html">Rule expressions in SQL and C#</a>
+              <a href="/docs/review-visibility.html">Review visibility</a>
               <small>Implementation</small>
               <xsl:for-each select="design/topic">
                 <a href="#{@id}"><xsl:value-of select="@title" /></a>

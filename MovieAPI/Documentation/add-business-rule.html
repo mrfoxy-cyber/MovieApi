@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>How to add a business rule · Movie API</title>
+  <link rel="stylesheet" href="guides.css">
+</head>
+<body>
+<header>
+  <p>Movie API <span>/</span> Developer guides</p>
+  <nav aria-label="Developer guides">
+    <a href="add-business-rule.html" aria-current="page">Add a rule</a>
+    <a href="unit-of-work.html">Unit of work</a>
+    <a href="change-frontier.html">Change frontier</a>
+    <a href="rule-expressions.html">Rule expressions</a>
+    <a href="review-visibility.html">Review visibility</a>
+  </nav>
+</header>
+<main>
+  <h1>How to add a business rule</h1>
+  <p class="lead">Work through a proposed limit on genre deletions. Start with a failing test, reuse the facts the API already collects, then connect the rule to the generated catalogue.</p>
+
+  <aside><strong>Example only.</strong> Imagine the catalogue owner asks to block deletion of more than one genre per save. The API has no such limit today. This example uses <code>BR-012</code> as a placeholder. Check for an unused ID before adopting it.</aside>
+
+  <h2>1. Decide where the rule belongs</h2>
+  <p>Two separate requests can each delete one genre. The proposed limit applies when two deletions reach the same <code>SaveChangesAsync</code>. A controller sees only its own request. The unit of work sees the entire batch.</p>
+  <table>
+    <thead><tr><th>What does the decision need?</th><th>Where to start</th></tr></thead>
+    <tbody>
+      <tr><td>A field value, such as a positive duration</td><td><code>ValidationService</code> and the <a href="business-rules#fields">field checks</a></td></tr>
+      <tr><td>Pending edits or existing owners</td><td><code>ValidateRelationships</code> before EF writes. See <a href="business-rules#BR-010">genre deletion</a>.</td></tr>
+      <tr><td>A saved total after several edits</td><td><a href="rule-expressions.html">MovieLimitCheck</a> inside the transaction</td></tr>
+      <tr><td>A guarantee for direct SQL writers</td><td>Evaluate a database constraint or other database enforcement. See <a href="business-rules#database">current coverage</a>.</td></tr>
+    </tbody>
+  </table>
+
+  <h2>2. Write the failing test</h2>
+  <p>Use two unused genres so the existing rule against deleting a genre in use cannot explain the failure. In <code>MovieAPI.Tests/BusinessRules</code>, use the imports from <code>MovieTitleConflictIntegrationTests.cs</code> and add this fixture. Run it by class name first.</p>
+  <pre><code>[CriticalAsserts]
+[Trait("Priority", "Critical")]
+[Trait("Category", "Integration")]
+public class GenreBatchTests : DatabaseFixture
+{
+    [Fact]
+    [Trait("TestType", "Unit of work")]
+    [Trait("BusinessRule", "BR-012")]
+    [Trait("TestCase", "BR-012-T01")]
+    public async Task RejectTwoDeletionsButAllowOne()
+    {
+        var first = new Genre { Name = "Travel" };
+        var second = new Genre { Name = "History" };
+        Db.AddRange(first, second);
+        await Db.SaveChangesAsync();
+
+        await using var request = CreateContext();
+        var work = TestPersistence.Work(request);
+        request.RemoveRange(first, second);
+        var error = await Assert.ThrowsAsync&lt;BusinessRuleConflictException&gt;(
+            () =&gt; work.SaveChangesAsync());
+        Assert.Equal("Delete one genre per save.", error.Message);
+
+        await using var check = CreateContext();
+        Assert.True(await check.Genre.AnyAsync(g =&gt; g.Id == first.Id));
+        Assert.True(await check.Genre.AnyAsync(g =&gt; g.Id == second.Id));
+
+        check.Remove(first);
+        await TestPersistence.Work(check).SaveChangesAsync();
+        Assert.False(await check.Genre.AnyAsync(g =&gt; g.Id == first.Id));
+        Assert.True(await check.Genre.AnyAsync(g =&gt; g.Id == second.Id));
+    }
+}</code></pre>
+  <p>The first save creates the fixture. The second goes through the real unit of work. Reading through a fresh context proves that SQL Server retained both rows. The last save proves that the rule still allows a single deletion.</p>
+  <pre><code>dotnet test MovieAPI.Tests --filter "FullyQualifiedName~GenreBatchTests"</code></pre>
+
+  <h2>3. Reuse the facts already available</h2>
+  <p>Open the <a href="business-rules#frontier">frontier index</a> and find <code>Deleted.For&lt;Genre&gt;()</code>. In <code>BusinessRuleValidator.PlanValidation</code>, those IDs already populate <code>RelationshipPlan.DeletedGenres</code>. A nonempty set activates <code>CheckRelationships</code>. Counting it needs no new database query.</p>
+  <p>Add this method inside <code>MovieAPI.Services/BusinessRules/GenreRules.cs</code>, outside the existing rule markers.</p>
+  <pre><code>// BR-012 start
+internal static ConflictError? ValidateDeletionCount(RelationshipPlan changes) =&gt;
+    changes.DeletedGenres.Count &gt; 1
+        ? new ConflictError("Delete one genre per save.", "GenreId")
+        : null;
+// BR-012 finish</code></pre>
+  <p>In <code>BusinessRuleValidator.ValidateRelationships</code>, call it once before the loop over deleted genres. Keep the existing per-genre check for movies that still use a genre.</p>
+  <pre><code>if (GenreRules.ValidateDeletionCount(changes) is { } error)
+    yield return error;</code></pre>
+  <p>Run the test again. A direct unit of work save throws on conflict. For a tagged service write the interceptor maps the exception after rollback, and the controller can return HTTP 409. See <a href="unit-of-work.html">the transaction walkthrough</a>.</p>
+
+  <h2>4. Connect the rule to the generated guide</h2>
+  <p>Add a sibling of <code>BR-010</code> in <code>MovieAPI.Core/Documentation/BusinessRules.xml</code>. The input names must match the frontier path and plan property exactly. Both rules use the same mapping.</p>
+  <pre><code>&lt;businessRule id="BR-012" title="Genre deletion batch size"
+    enforcedBy="Services, unit of work"
+    source="GenreRules.ValidateDeletionCount"&gt;
+  &lt;input path="Deleted.For&amp;lt;Genre&amp;gt;()" target="DeletedGenres" /&gt;
+  &lt;summary&gt;Delete at most one genre per save.&lt;/summary&gt;
+  &lt;original reference="Example policy"&gt;Reject bulk genre deletion.&lt;/original&gt;
+  &lt;assumption&gt;Separate saves are independent.&lt;/assumption&gt;
+  &lt;interpretation&gt;Count distinct deleted genre IDs.&lt;/interpretation&gt;
+  &lt;implementation&gt;Check DeletedGenres.Count before writing.&lt;/implementation&gt;
+  &lt;enforcementRationale&gt;Only the batch sees all deletions.&lt;/enforcementRationale&gt;
+  &lt;enforcementScope&gt;Unit of work saves only. Direct SQL and direct
+    DbContext saves bypass this check.&lt;/enforcementScope&gt;
+  &lt;strategy&gt;Check both sides of the one-genre boundary.&lt;/strategy&gt;
+  &lt;requiredTests type="Unit of work"&gt;
+    &lt;test id="BR-012-T01"&gt;Reject two deletions, retain both rows,
+      then allow one deletion.&lt;/test&gt;
+  &lt;/requiredTests&gt;
+&lt;/businessRule&gt;</code></pre>
+  <p>Add the compiler include beside the existing one above the class in <code>MovieAPI.Core/Models/Genre.cs</code>. The build reads the compiled Core XML. A catalogue entry alone cannot make the page appear.</p>
+  <pre><code>/// &lt;include file="../Documentation/BusinessRules.xml" path="/businessRules/businessRule[@id='BR-012']" /&gt;</code></pre>
+
+  <h2>5. Check behavior and coverage separately</h2>
+  <p>Run these commands from the repository root with Windows LocalDB available. The first runs the rule and its neighbor. The second checks the whole catalogue. The third rebuilds the API guide.</p>
+  <pre><code>dotnet test MovieAPI.Tests --filter "BusinessRule=BR-012|BusinessRule=BR-010"
+dotnet test MovieAPI.Tests --filter "FullyQualifiedName~BusinessRuleCoverageTests"
+dotnet build MovieAPI/MovieAPI.Exercise5.csproj</code></pre>
+  <ul>
+    <li><strong>Missing rule?</strong> Check the model include and the ID in the source XML. Reopen the <a href="business-rules">catalogue</a> after rebuilding.</li>
+    <li><strong>Missing code?</strong> Put each start and finish marker on its own line. Keep blocks separate. Use <code>--</code> in SQL files.</li>
+    <li><strong>Missing scenario?</strong> Match the case ID, parent rule and test type exactly. Keep each literal trait on its own line. Each rule needs a Critical test on a <code>DatabaseFixture</code> with <code>[CriticalAsserts]</code>.</li>
+  </ul>
+  <aside><strong>When the data is missing</strong> · Follow the <a href="change-frontier.html">change frontier</a> before adding a new field. If the check needs a saved total, follow the <a href="rule-expressions.html">cast limit example</a> instead.</aside>
+</main>
+<footer>
+  <a href="business-rules">Rule catalogue and tests</a>
+  <a href="unit-of-work.html">Next · Unit of work →</a>
+</footer>
+</body>
+</html>

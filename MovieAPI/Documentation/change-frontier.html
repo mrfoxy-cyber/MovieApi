@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>How the API decides what to check · Movie API</title>
+  <link rel="stylesheet" href="guides.css">
+</head>
+<body>
+<header>
+  <p>Movie API <span>/</span> Developer guides</p>
+  <nav aria-label="Developer guides">
+    <a href="add-business-rule.html">Add a rule</a>
+    <a href="unit-of-work.html">Unit of work</a>
+    <a href="change-frontier.html" aria-current="page">Change frontier</a>
+    <a href="rule-expressions.html">Rule expressions</a>
+    <a href="review-visibility.html">Review visibility</a>
+  </nav>
+</header>
+<main>
+  <h1>How the API decides what to check</h1>
+  <p class="lead">A change frontier is a list of the relevant edits in one save. The validation plan turns that list into questions about the database. Follow a cast change through both.</p>
+
+  <aside><strong>Try this prediction.</strong> A documentary has ten actors, the configured maximum. You replace actor 4 with actor 17 in one save. Do you need to count the entire cast? The change in size is zero. You still need to check whether actor 17 already has a credit.</aside>
+
+  <h2>Three views of one replacement</h2>
+  <table>
+    <thead><tr><th>Where to look</th><th>What you should see for movie 42</th></tr></thead>
+    <tbody>
+      <tr><td>EF change tracker</td><td>One added <code>MovieActor</code> link and one deleted link. Other tracked movies may be unchanged.</td></tr>
+      <tr><td><code>ChangeFrontier</code> in Core</td><td><code>AddedCredits</code> contains <code>(42, 17)</code>. <code>RemovedCredits</code> contains <code>(42, 4)</code>. These are values, so later EF changes cannot rewrite them.</td></tr>
+      <tr><td><code>ValidationPlan</code> in Contracts</td><td><code>Relationships.Membership</code> requests the new credit check. <code>Limits.IncreasedCasts</code> is empty because the two edits cancel.</td></tr>
+    </tbody>
+  </table>
+  <p>Now remove the deletion from this example. <code>ActorRules.FindIncreasedCasts</code> returns movie 42. The <a href="rule-expressions.html">saved cast check</a> sees eleven actors and rejects the assignment. Changing the movie’s genre in the same save can also activate both limits, even when the cast size is unchanged.</p>
+
+  <h2>Follow the values in the debugger</h2>
+  <ol>
+    <li><strong>Capture.</strong> In <code>MovieAPI.Data/Repositories/TrackedChanges.cs</code>, inspect the added, modified and deleted entries passed to <code>ChangeFrontierBuilder.Capture</code>. Cast links use their two keys. Ordinary entities use their type and ID.</li>
+    <li><strong>Finish collecting.</strong> <code>ChangeFrontierBuilder.Build</code> knows about all insertions and removals. A new review can refer to a new movie even if EF visited the review first. References to principals inserted in the same save require no lookup. A principal deleted in the same save cannot satisfy a reference.</li>
+    <li><strong>Validate and plan.</strong> In <code>UnitOfWork.SavePendingChangesAsync</code>, <code>ValidateFields</code> checks the written values. <code>BusinessRuleValidator.PlanValidation</code> uses that same frontier to select checks and IDs. It runs without a database connection.</li>
+    <li><strong>Read stored facts.</strong> <code>PendingChangesReader</code> loads missing references, relationship facts or previous review values when requested. A rule can now compare what was stored with what this save proposes.</li>
+    <li><strong>Resolve generated keys.</strong> After EF writes, <code>TrackedChanges.Resolve&lt;T&gt;</code> reads the generated value through a key handle held in Data. The frontier keeps its original temporary ID. Use the resolved ID for saved movie queries and review refresh.</li>
+  </ol>
+
+  <h2>What does a missing value mean?</h2>
+  <p>Suppose a detached budget update changes only the currency. A <code>BudgetEdit</code> for budget 9 might look like this.</p>
+  <pre><code>new BudgetEdit(BudgetId: 9, Amount: null, CurrencyId: 3)</code></pre>
+  <p>Here <code>null</code> means the amount column was omitted. The plan includes budget 9 in <code>Limits.BudgetIds</code>. It adds nothing to <code>Amounts</code> for minimum validation. The stored amount still exists. Filling the omitted value with zero could reject a perfectly valid edit.</p>
+
+  <h2>When a rule runs too often or never runs</h2>
+  <ul>
+    <li><strong>Missing edit.</strong> Inspect EF’s <code>IsModified</code> flags, the builder’s <code>Writes</code> check and the collection returned by <code>Build</code>. Match <code>Added.For&lt;T&gt;()</code> and <code>Deleted.For&lt;T&gt;()</code> to the correct entity type.</li>
+    <li><strong>Missing check.</strong> Compare the frontier with <code>PlanValidation</code>, then inspect the relevant guard such as <code>CheckRelationships</code> or <code>ActiveRules</code>. Each retry captures a fresh frontier.</li>
+    <li><strong>Unexpected catalogue scan.</strong> Check for a settings edit. Changing the cast limit sets <code>AllCasts</code>. A single credit normally affects only its movie.</li>
+  </ul>
+  <p>When adding an input, trace it from capture through the plan to the reader. Document that path in the <a href="business-rules#frontier">frontier index</a> through the rule XML. The XML describes the mapping. The C# code controls which checks run.</p>
+  <pre><code>dotnet test MovieAPI.Tests --filter "FullyQualifiedName~ChangeFrontierTests|FullyQualifiedName~MovieSnapshotIntegrationTests"</code></pre>
+</main>
+<footer>
+  <a href="business-rules">Rule catalogue and tests</a>
+  <a href="rule-expressions.html">Next · Rule expressions →</a>
+</footer>
+</body>
+</html>

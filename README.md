@@ -16,6 +16,11 @@ In Development, the API serves the [business rules and test plan](https://localh
 
 ## Find your way around
 
+Start with [How to add a business rule](MovieAPI/Documentation/add-business-rule.html).
+Open the HTML file locally or use the [developer guides in Swagger](https://localhost:7262/docs/add-business-rule.html)
+while the API runs in Development. The [guide index](MovieAPI/ReadMe.md#developer-walkthroughs)
+links each walkthrough to its source files.
+
 | Task | Start here |
 |---|---|
 | Follow a write from HTTP to SQL Server | [Architecture](MovieAPI/ReadMe.md#architecture) and the [PATCH sequence](MovieAPI/Documentation/write-path.svg) |
@@ -28,6 +33,15 @@ In Development, the API serves the [business rules and test plan](https://localh
 | Choose a test, fixture or dataset | [Testing guide](MovieAPI/ReadMe.md#finding-tests) |
 
 ## Run tests
+
+To try the [complete movie workflow](MovieAPI.Tests/Endpoints/MovieLifecycleTests.cs),
+run this test on Windows with LocalDB. It starts the API in a test host, creates a movie,
+adds details, two actors and two reviews, checks the rating report, and verifies edits
+and deletions. The fixture creates and removes its own database.
+
+```powershell
+dotnet test MovieAPI.Tests -c Release --filter "FullyQualifiedName~MovieLifecycleTests"
+```
 
 The full suite creates and removes isolated SQL Server LocalDB databases on Windows. The second command selects tests outside the integration category.
 

@@ -48,6 +48,7 @@ public class SwaggerTests : DatabaseFixture
             Assert.Equal($"{version}.0", info.GetProperty("version").GetString());
             var description = info.GetProperty("description").GetString();
             Assert.Contains("](/docs/business-rules)", description);
+            Assert.Contains("](/docs/add-business-rule.html)", description);
             Assert.Contains("/docs/business-rules#architecture", description);
             Assert.Contains("/docs/business-rules#fields", description);
             Assert.Contains("/docs/business-rules#errors", description);
@@ -118,6 +119,7 @@ public class SwaggerTests : DatabaseFixture
         // Request both versions before either document has been initialized.
         var documents = await Task.WhenAll(GetPathsAsync(2), GetPathsAsync(3));
         var guide = await client.GetStringAsync("/docs/business-rules");
+        await VerifyDeveloperGuidesAsync(client, guide);
         Assert.Contains("id=\"architecture\"", guide);
         Assert.Contains("id=\"fields\"", guide);
         Assert.Contains("id=\"errors\"", guide);
@@ -178,6 +180,30 @@ public class SwaggerTests : DatabaseFixture
         using var unsupported = await client.SendAsync(request);
         Assert.Equal(HttpStatusCode.NotAcceptable, unsupported.StatusCode);
         Assert.Equal("application/problem+json", unsupported.Content.Headers.ContentType?.MediaType);
+    }
+
+    private static async Task VerifyDeveloperGuidesAsync(HttpClient client, string catalogue)
+    {
+        string[] pages = ["add-business-rule", "unit-of-work", "change-frontier", "rule-expressions", "review-visibility"];
+        foreach (var page in pages)
+        {
+            var path = $"/docs/{page}.html";
+            Assert.Contains($"href=\"{path}\"", catalogue);
+            using var response = await client.GetAsync(path);
+            response.EnsureSuccessStatusCode();
+            Assert.Equal("text/html", response.Content.Headers.ContentType?.MediaType);
+            var html = await response.Content.ReadAsStringAsync();
+            Assert.Contains($"href=\"{page}.html\" aria-current=\"page\"", html);
+            Assert.Contains("href=\"guides.css\"", html);
+            foreach (var other in pages)
+                Assert.Contains($"href=\"{other}.html\"", html);
+            foreach (Match link in Regex.Matches(html, "href=\"business-rules#([^\"]+)\""))
+                Assert.Contains($"id=\"{link.Groups[1].Value}\"", catalogue);
+        }
+
+        using var styles = await client.GetAsync("/docs/guides.css");
+        styles.EnsureSuccessStatusCode();
+        Assert.Equal("text/css", styles.Content.Headers.ContentType?.MediaType);
     }
 
     private static async Task VerifyDiagramAsync(HttpClient client, string guide, string name, params string[] labels)

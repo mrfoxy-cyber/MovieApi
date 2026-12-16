@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Why a review disappears or returns · Movie API</title>
+  <link rel="stylesheet" href="guides.css">
+</head>
+<body>
+<header>
+  <p>Movie API <span>/</span> Developer guides</p>
+  <nav aria-label="Developer guides">
+    <a href="add-business-rule.html">Add a rule</a>
+    <a href="unit-of-work.html">Unit of work</a>
+    <a href="change-frontier.html">Change frontier</a>
+    <a href="rule-expressions.html">Rule expressions</a>
+    <a href="review-visibility.html" aria-current="page">Review visibility</a>
+  </nav>
+</header>
+<main>
+  <h1>Why a review disappears or returns</h1>
+  <p class="lead">A review can leave the active list while its rating still counts. Follow the same movie through a new review, a deletion and a change of year.</p>
+
+  <h2>Follow one movie</h2>
+  <p>Use a movie released in 2006 and the default settings. Its ten original reviews have IDs 1 through 10 in creation order. The clock uses the UTC year.</p>
+  <table>
+    <thead><tr><th>Event</th><th>Active reviews after refresh</th><th>Ratings in reports</th></tr></thead>
+    <tbody>
+      <tr><td>During 2026 the movie is exactly 20 years old.</td><td>1 through 10</td><td>10</td></tr>
+      <tr><td>Review 11 arrives. The oldest becomes archived.</td><td>2 through 11</td><td>11</td></tr>
+      <tr><td>Review 11 is deleted. Review 1 fills the opening.</td><td>1 through 10</td><td>10</td></tr>
+      <tr><td>The first refresh in 2027 uses the older movie limit.</td><td>6 through 10</td><td>10</td></tr>
+    </tbody>
+  </table>
+  <p><code>ReviewRules.GetReviewLimit</code> uses a strict comparison. A movie enters the older group when its release year is less than the current UTC year minus the threshold. Check the actual settings row with ID 1 before relying on the defaults.</p>
+
+  <h2>Which path started the refresh?</h2>
+  <p><strong>A write</strong> can change a review, a movie’s release year or a configured limit. Before saving, <code>PendingChangesReader.ReadReviewChangesAsync</code> recovers previous movie IDs and archive states. <code>ReviewRules.Plan</code> includes both ends of a move. Data locks the selected existing movie IDs in ascending order. After the write, <code>UnitOfWork.AfterSaveAsync</code> uses the saved years and any new settings inside the transaction.</p>
+  <p><strong>The scheduled worker</strong> handles the passage of time and can reconcile edits made directly in SQL. <code>ReviewRefreshService</code> opens a fresh scope at startup and after each wait. If automatic refresh is paused, it still reads the schedule when it wakes. A manual refresh or a relevant save can still update visibility.</p>
+  <p>Follow both branches in the <a href="review-refresh.svg">refresh sequence diagram</a>. A read can show a limit notice while a refresh is pending. Reading a movie does not archive reviews.</p>
+
+  <h2>Where C# hands off to SQL</h2>
+  <p><code>ReviewRefresh.BuildLimitsAsync</code> calculates a limit per affected movie with reviews. The SQL procedure receives a JSON array like this one.</p>
+  <pre><code>[{"MovieId":42,"ActiveLimit":5},{"MovieId":81,"ActiveLimit":10}]</code></pre>
+  <ol>
+    <li><code>MovieAPI.Data/Sql/Procedures/RefreshActiveReviews.sql</code> ranks all retained reviews within each movie by creation time descending, then ID descending. An undated review comes after dated reviews.</li>
+    <li>The procedure archives rows beyond the limit and restores eligible rows within it. It returns only changed IDs, movie IDs and archive timestamps. An unchanged archived review keeps its timestamp.</li>
+    <li><code>ReviewRules.ValidateRefresh</code> checks whether any protected destination gained a newly archived review. A move or manual reactivation cannot force another review out. A conflict rolls back the operation. A new review can displace an old one.</li>
+    <li>After validation, <code>ReviewRefresh.ApplyAsync</code> copies the changed timestamps into EF’s original and current values for tracked rows. This prevents a later save from repeating the SQL update.</li>
+  </ol>
+
+  <h2>Diagnose a surprising result</h2>
+  <ul>
+    <li><strong>A review disappeared from the list.</strong> Look up its ID. <code>REVIEW_ARCHIVED</code> and <code>REVIEW_NOT_FOUND</code> both return 404. The former still contributes a rating to reports.</li>
+    <li><strong>A transfer fails while a new review succeeds.</strong> Inspect <code>ProtectedMovies</code> and <code>moviesWithNewArchives</code>. A conflict on the destination also rolls back the change at the source.</li>
+    <li><strong>The new year changed the limit but the visible count is stale.</strong> Check the worker’s enabled flag, interval and last failure. Schedule changes take effect at the next wake-up or restart.</li>
+  </ul>
+  <p>See <a href="business-rules#BR-003">BR-003 and its test cases</a> or run the review tests from the repository root.</p>
+  <pre><code>dotnet test MovieAPI.Tests --filter "BusinessRule=BR-003|FullyQualifiedName~ReviewRefreshTests"</code></pre>
+</main>
+<footer>
+  <a href="business-rules">Rule catalogue and tests</a>
+  <a href="add-business-rule.html">Next · Add a rule →</a>
+</footer>
+</body>
+</html>

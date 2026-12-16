@@ -169,7 +169,7 @@ namespace MovieAPI.Data.Repositories
             var saved = await _context.SaveChangesAsync(acceptAllChangesOnSuccess: false);
             _saveVersion++;
             if (changes.SettingsChanged) _transactionSettings = null;
-            if (plan.Limits.CheckCast || plan.Limits.CheckBudget)
+            if (plan.Limits.ActiveRules.Any())
             {
                 var settings = await GetBusinessRuleSettingsAsync();
                 await new MovieLimitCheck(_context, _rules).ValidateAsync(plan.Limits, changes, settings);

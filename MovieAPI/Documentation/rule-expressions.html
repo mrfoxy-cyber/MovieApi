@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>One rule in SQL and C# · Movie API</title>
+  <link rel="stylesheet" href="guides.css">
+</head>
+<body>
+<header>
+  <p>Movie API <span>/</span> Developer guides</p>
+  <nav aria-label="Developer guides">
+    <a href="add-business-rule.html">Add a rule</a>
+    <a href="unit-of-work.html">Unit of work</a>
+    <a href="change-frontier.html">Change frontier</a>
+    <a href="rule-expressions.html" aria-current="page">Rule expressions</a>
+    <a href="review-visibility.html">Review visibility</a>
+  </nav>
+</header>
+<main>
+  <h1>One rule in SQL and C#</h1>
+  <p class="lead">The cast limit has two jobs. SQL Server finds the movies that break it. C# decides which error to return. Both use the same comparison.</p>
+
+  <h2>Read the expression from the inside out</h2>
+  <p>Start in <code>MovieAPI.Services/BusinessRules/ActorRules.cs</code>. Read the second line first. A documentary breaks the rule when its cast is larger than the configured maximum. Exactly ten passes when the maximum is ten.</p>
+  <pre><code>internal static readonly Expression&lt;Func&lt;MovieLimitFacts, bool&gt;&gt; ExceedsCastLimit =
+    movie =&gt; movie.IsDocumentary &amp;&amp; movie.CastSize &gt; movie.MaxActors;
+
+private static readonly Func&lt;MovieLimitFacts, bool&gt; CastLimitExceeded =
+    ExceedsCastLimit.Compile();</code></pre>
+  <p><code>Func&lt;MovieLimitFacts, bool&gt;</code> is a function that answers yes or no for one set of values. <code>Expression&lt;…&gt;</code> describes the comparison as a tree EF can inspect. <code>Compile()</code> turns that tree into a callable function once for the in-memory check.</p>
+  <aside><strong>Keep the expression intact until EF translates it.</strong> Passing a compiled delegate to LINQ can move filtering into memory. In this path the database should return only violating rows, even when an edited setting affects the entire catalogue.</aside>
+
+  <h2>Follow a mixed save</h2>
+  <p>Movie 42 gains a credit. Movie 81 changes its budget. Both checks are active for the save, but each movie needs only its own check. In <code>MovieAPI.Data/Repositories/MovieLimitCheck.cs</code> the query reads as follows.</p>
+  <pre><code>var candidates = Candidates(plan, keys, increased)
+    .WhereAny(ProjectFacts(settings), plan.ActiveRules)
+    .TagWith("Movie limit snapshots");</code></pre>
+  <table>
+    <thead><tr><th>Part</th><th>Decision</th></tr></thead>
+    <tbody>
+      <tr><td><code>Candidates</code></td><td>Which rows and measurements matter? For this example 42 receives a cast count and a null budget. Movie 81 receives a budget and a null count. An unrelated old violation cannot block this save.</td></tr>
+      <tr><td><code>ProjectFacts</code></td><td>What values does each rule see? It binds the measurements, configured limits and documentary classification. A null measurement makes its greater-than comparison false.</td></tr>
+      <tr><td><code>ActiveRules</code></td><td>Which comparisons apply anywhere in this save? The plan yields the cast expression, the budget expression or both. The unit of work skips this query when none apply.</td></tr>
+      <tr><td><code>WhereAny</code></td><td>Which rows violate at least one active rule? The helper binds each expression to the same projection and combines the results with SQL <code>OR</code>. A row can match twice and still appear once.</td></tr>
+    </tbody>
+  </table>
+  <p>Data streams each match into a <code>MovieLimitSnapshot</code>. Services evaluates the appropriate compiled rules to choose the field and message. A cast increase can produce a 409 conflict on <code>Actors</code>. Changing the movie’s genre to Documentary can instead produce a 400 validation error on <code>GenreId</code>.</p>
+
+  <h2>What would a third rule require?</h2>
+  <p>Imagine a documentary duration limit in seconds. This is a design exercise. The existing limit plan handles cast and budget only.</p>
+  <ol>
+    <li><strong>Identify triggers.</strong> A duration edit, a change to Documentary, a genre rename and a changed threshold can all matter. The current <code>Durations</code> collection contains values without movie IDs. A targeted saved query would need the IDs too.</li>
+    <li><strong>Supply the data.</strong> Add the required scalar facts and populate them in both SQL and C#. If the threshold is stored, account for the setting, migration and the scope of a settings change.</li>
+    <li><strong>Define the comparison once.</strong> Follow <code>ActorRules</code>. Pass the expression through <code>PlanValidation</code>, expose it through <code>ActiveRules</code> and keep the generic <code>WhereAny</code> helper unchanged.</li>
+    <li><strong>Update the affected rows.</strong> Inspect <code>Candidates</code>. Its current filter is <code>where cast || budget</code>. Include movies affected only by duration and project their duration when the check applies. Keep unrelated measurements null.</li>
+    <li><strong>Report and test the violation.</strong> Extend the saved snapshot and validator as needed. Check an exact boundary, a violation, an unrelated edit and a mixed save. Complete the <a href="add-business-rule.html">catalogue and test steps</a>.</li>
+  </ol>
+
+  <h2>When SQL and C# disagree</h2>
+  <p>Check how each side builds <code>IsDocumentary</code>. C# uses <code>OrdinalIgnoreCase</code>. SQL uses a case-insensitive, width-sensitive collation plus a byte-length check for trailing spaces. These are separate translations of the input. Run the parity tests after changing either one.</p>
+  <pre><code>dotnet test MovieAPI.Tests --filter "FullyQualifiedName~SqlAndInMemoryLimitsSelectTheSameMovies|FullyQualifiedName~ValidationOrderIntegrationTests|FullyQualifiedName~QueryableExtensionsTests"</code></pre>
+  <p>The first test compares selected IDs. The second group checks SQL scope, including that a budget-only change skips actor tables. The last tests exercise the helper with zero and three predicates.</p>
+</main>
+<footer>
+  <a href="business-rules">Rule catalogue and tests</a>
+  <a href="review-visibility.html">Next · Review visibility →</a>
+</footer>
+</body>
+</html>

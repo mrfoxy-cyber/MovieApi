@@ -1,0 +1,34 @@
+* { box-sizing: border-box }
+body { margin: 0; color: #152e3b; background: #f6f8f8; font: 1rem/1.65 system-ui, sans-serif }
+header, main, footer { max-width: 52rem; margin: auto; padding: 1.5rem clamp(1rem, 5vw, 3rem) }
+header p { color: #16665e; font-weight: 700; margin: 0 0 .75rem }
+header span { color: #71928f; margin: 0 .4rem }
+nav, footer { display: flex; flex-wrap: wrap; gap: .4rem 1rem; font-size: .92rem }
+nav a { text-decoration: none; padding: .2rem 0; border-bottom: 3px solid transparent }
+nav [aria-current] { border-color: #198478; font-weight: 700 }
+footer { justify-content: space-between; padding-bottom: 3rem }
+a { color: #08655f; text-underline-offset: .2em }
+a:hover, a:focus-visible { text-decoration: underline }
+main { background: white; border: 1px solid #d5e0df; border-radius: .8rem; overflow-wrap: anywhere }
+h1, h2 { line-height: 1.2; letter-spacing: -.025em }
+h1 { margin: .6rem 0; font-size: clamp(2rem, 5vw, 2.7rem) }
+h2 { font-size: 1.35rem; margin: 2rem 0 .6rem; padding-top: 1.2rem; border-top: 1px solid #d5e0df }
+.lead { font-size: 1.15rem; color: #405866 }
+aside { background: #eaf6f3; border-left: .25rem solid #198478; padding: .8rem 1rem; margin: 1rem 0 }
+code { color: #09665b; font: .9em/1.55 ui-monospace, Consolas, monospace }
+pre { background: #152e3b; border-radius: .4rem; overflow-x: auto; padding: 1rem }
+pre code { color: #eff9f7 }
+ol, ul { padding-left: 1.35rem }
+li { margin: .6rem 0 }
+li::marker { color: #09665b; font-weight: 700 }
+table { width: 100%; border-collapse: collapse; font-size: .94rem }
+th, td { padding: .6rem; text-align: left; vertical-align: top; border-bottom: 1px solid #d5e0df }
+thead { background: #eaf6f3 }
+@media print {
+  header, footer { display: none }
+  main { border: none; padding: 0 }
+  pre { white-space: pre-wrap; overflow-wrap: anywhere }
+  pre, pre code { color: black; background: white }
+  h2 { break-after: avoid }
+  pre, tr, aside { break-inside: avoid }
+}
