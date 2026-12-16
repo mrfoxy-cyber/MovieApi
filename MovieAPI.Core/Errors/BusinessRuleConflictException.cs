@@ -5,6 +5,7 @@ public class BusinessRuleConflictException(string message, Exception? innerExcep
     : Exception(message, innerException)
 {
     public string? Field { get; } = field;
+    public IReadOnlyDictionary<string, string[]>? Errors { get; init; }
 }
 
 public sealed class ActorHasMoviesException(int actorId)

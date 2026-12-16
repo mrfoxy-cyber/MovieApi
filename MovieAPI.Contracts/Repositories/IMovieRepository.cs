@@ -7,10 +7,13 @@ namespace MovieAPI.Contracts.Repositories
     /// <summary>Reads movie projections and stages changes for the unit of work to save.</summary>
     public interface IMovieRepository
     {
-        Task<MovieDTO?> GetForCastAssignmentAsync(int id);
+        /// <summary>Lock the movie and check the credit. Null means the movie does not exist.</summary>
+        Task<bool?> GetForCastAssignmentAsync(int movieId, int actorId);
         Task<bool> AnyAsync(int id);
         Task<PagedResult<MovieSummaryDTO>> GetFilteredAsync(string? genre, int? year, string? actor, string? title, PagingParameters paging);
         Task<MovieDTO?> GetSummaryAsync(int id);
+        Task<int> CountActiveReviewsAsync(int id);
+        Task LoadRelatedDataAsync(IReadOnlyList<MovieDTO> movies);
         Task<MovieDTO?> GetWithActorsAsync(int id);
         Task<MovieDTO?> GetDetailsAsync(int id);
         Task<Languages?> GetLanguageAsync(int id);

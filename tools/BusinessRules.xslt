@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <xsl:stylesheet version="1.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
   <xsl:output method="html" encoding="utf-8" doctype-system="about:legacy-compat" />
+  <xsl:key name="by-edit" match="businessRule/input" use="@path" />
   <xsl:template match="/businessRules">
     <html lang="en">
       <head>
@@ -94,15 +95,43 @@
                 <a href="#{@id}"><xsl:value-of select="@title" /></a>
               </xsl:for-each>
               <small>Rules and tests</small>
+              <a href="#frontier">Rules by frontier property</a>
               <xsl:for-each select="businessRule">
                 <a href="#{@id}"><code><xsl:value-of select="@id" /></code><span><xsl:value-of select="@title" /></span></a>
               </xsl:for-each>
             </nav>
-            <div><xsl:apply-templates select="design/topic | businessRule" /></div>
+            <div>
+              <xsl:apply-templates select="design/topic" />
+              <xsl:call-template name="frontier" />
+              <xsl:apply-templates select="businessRule" />
+            </div>
           </div>
         </main>
       </body>
     </html>
+  </xsl:template>
+  <xsl:template name="frontier">
+    <article id="frontier">
+      <h2>Rules by frontier property</h2>
+      <p>Follow a pending edit to the rules that read it. An edit can trigger a check, narrow it or affect the error returned.</p>
+      <table id="frontier-index">
+        <thead><tr><th>Frontier property</th><th>Rules using this property</th></tr></thead>
+        <tbody>
+          <xsl:for-each select="businessRule/input[generate-id() = generate-id(key('by-edit', @path)[1])]">
+            <xsl:sort select="@path" />
+            <tr>
+              <th scope="row"><code><xsl:value-of select="@path" /></code></th>
+              <td>
+                <xsl:for-each select="key('by-edit', @path)/parent::businessRule">
+                  <div><a href="#{@id}-inputs"><xsl:value-of select="concat(@id, ' ', @title)" /></a></div>
+                </xsl:for-each>
+              </td>
+            </tr>
+          </xsl:for-each>
+        </tbody>
+      </table>
+      <footer><a href="#top">Back to index</a></footer>
+    </article>
   </xsl:template>
   <xsl:template match="design/topic">
     <article class="topic" id="{@id}">
@@ -227,6 +256,29 @@
         <dt>Enforcement scope</dt><dd><xsl:value-of select="enforcementScope" /></dd>
         <dt>Test strategy</dt><dd><xsl:value-of select="strategy" /></dd>
       </dl>
+      <xsl:if test="input">
+        <h3>Frontier dependencies</h3>
+        <p class="source">These expressions read pending edits for this save. A shared expression runs once and supplies all the listed rules.</p>
+        <table id="{@id}-inputs">
+          <thead><tr><th>Frontier property</th><th>Planning expression</th><th>Plan field</th><th>Expression shared with</th></tr></thead>
+          <tbody>
+            <xsl:for-each select="input">
+              <xsl:sort select="@path" />
+              <tr>
+                <th scope="row"><code><xsl:value-of select="@path" /></code></th>
+                <td><code><xsl:value-of select="@name" /></code></td>
+                <td><code><xsl:value-of select="@target" /></code></td>
+                <td>
+                  <xsl:for-each select="shared">
+                    <xsl:if test="position() &gt; 1">, </xsl:if>
+                    <a href="#{.}"><xsl:value-of select="." /></a>
+                  </xsl:for-each>
+                </td>
+              </tr>
+            </xsl:for-each>
+          </tbody>
+        </table>
+      </xsl:if>
       <xsl:if test="snippet">
         <h3>Implementation in the source code</h3>
         <xsl:for-each select="snippet">

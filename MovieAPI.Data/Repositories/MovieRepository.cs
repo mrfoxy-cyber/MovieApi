@@ -32,16 +32,11 @@ namespace MovieAPI.Data.Repositories
         /// the second assignment waits until the first finishes. The SQL Server lock hint trades concurrency
         /// on that movie for a stable decision. The validator still checks all credits in the pending save.
         /// </remarks>
-        public async Task<MovieDTO?> GetForCastAssignmentAsync(int id)
-        {
-            var metadata = await _context.MovieMetadata
-                .FromSql($"SELECT * FROM [MovieMetadata] WITH (UPDLOCK) WHERE [Id] = {id}")
-                .AsSplitQuery()
-                .Include(movie => movie.Genre)
-                .Include(movie => movie.Actors)
+        public Task<bool?> GetForCastAssignmentAsync(int movieId, int actorId) =>
+            _context.MovieMetadata
+                .FromSql($"SELECT * FROM [MovieMetadata] WITH (UPDLOCK) WHERE [Id] = {movieId}")
+                .Select(m => (bool?)m.Actors.Any(a => a.Id == actorId))
                 .SingleOrDefaultAsync();
-            return metadata is null ? null : await GetDetailsAsync(id);
-        }
 
         async Task<bool> IMovieRepository.AnyAsync(int id)
         {
@@ -69,6 +64,9 @@ namespace MovieAPI.Data.Repositories
         /// <summary>Read the scalar fields first so a missing movie needs no cast or review queries.</summary>
         public Task<MovieDTO?> GetSummaryAsync(int id) =>
             MovieSummaries.SingleOrDefaultAsync(movie => movie.Id == id);
+
+        public Task<int> CountActiveReviewsAsync(int id) =>
+            _context.ActiveReviews.CountAsync(review => review.MovieId == id);
 
         /// <summary>Combine the requested filters before counting and paging in movie ID order.</summary>
         /// <remarks>
@@ -157,7 +155,7 @@ namespace MovieAPI.Data.Repositories
         /// Two batched queries return nine related rows in that example and avoid a pair of queries per film.
         /// Outside a transaction the collections can reflect different moments if a writer commits between reads.
         /// </remarks>
-        internal async Task LoadRelatedDataAsync(IReadOnlyList<MovieDTO> movies)
+        public async Task LoadRelatedDataAsync(IReadOnlyList<MovieDTO> movies)
         {
             if (movies.Count == 0) return;
             var movieIds = movies.Select(movie => movie.Id).ToArray();
@@ -218,7 +216,7 @@ namespace MovieAPI.Data.Repositories
         /// <remarks>Validating first keeps a rejected input from leaving a partial edit in the shared change tracker.</remarks>
         private void ApplyFields(MovieMetadata metadata, IMovieWrite proposed, bool updateDetails)
         {
-            _validation.ValidateMovieWrite(proposed, updateDetails, out var hasDetails).ThrowIfInvalid();
+            _validation.ValidateMovieWrite(proposed, updateDetails, out var hasDetails).ThrowIfAny();
 
             metadata.Title = proposed.Title;
             metadata.Year = proposed.Year;

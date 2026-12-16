@@ -38,7 +38,7 @@ internal static class MovieDocumentation
 
                     <details>
                     <summary>How a movie PATCH works · Interception, unit of work and business rules</summary>
-                    <p>MoviePatchMapper converts JSON Patch to typed replacements. The interceptor starts a transaction before MovieService runs. ValidationService checks the written fields. BusinessRuleValidator checks pending edits together. If it returns an error, the unit of work stops the write and rolls back. <a href="{WriteDiagram}">View full size</a></p>
+                    <p>MoviePatchMapper converts JSON Patch to typed replacements. The interceptor starts a transaction before MovieService runs. ValidationService checks the written fields. After EF writes the changes, BusinessRuleValidator checks the saved cast and budget. The unit of work reports both limit errors together and rolls back a rejected write. <a href="{WriteDiagram}">View full size</a></p>
                     <a href="{WriteDiagram}"><img src="{WriteDiagram}" alt="Movie PATCH sequence showing commit on success and rollback on a business rule exception." /></a>
                     </details>
 

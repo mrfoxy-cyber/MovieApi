@@ -227,7 +227,7 @@ public class FieldValidationIntegrationTests : DatabaseFixture
         var work = TestPersistence.Work(request);
         var input = new MovieDTO { Id = movie.Id, Title = "Changed", GenreId = movie.GenreId, Synopsis = "Partial" };
         var error = await Assert.ThrowsAsync<BusinessRuleValidationException>(() => work.Movies.StageUpdateAsync(input));
-        Assert.Equal("LanguageId", error.Field);
+        Assert.Equal(["BudgetAmount", "CurrencyId", "LanguageId"], error.Errors!.Keys.Order());
         Assert.False(work.HasPendingChanges());
     }
 

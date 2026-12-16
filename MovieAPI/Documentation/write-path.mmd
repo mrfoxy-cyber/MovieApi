@@ -26,7 +26,7 @@ config:
 ---
 sequenceDiagram
     accTitle: How Movie API saves a movie PATCH
-    accDescr: ServiceInterceptor runs MovieService in a serializable transaction. ValidationService checks the input and written fields. Data combines stored rows with pending edits. BusinessRuleValidator in Services checks the proposed state. The save and any review refresh commit together. The validator returns an error to the unit of work, which raises the write exception and rolls back.
+    accDescr: ServiceInterceptor runs MovieService in a serializable transaction. ValidationService checks the input and written fields. After the initial checks, EF writes the changes. BusinessRuleValidator checks the saved cast size and budget together. The unit of work returns all limit errors and rolls back on failure. Otherwise it refreshes reviews as needed and commits.
     participant C as Controller
     participant I as ServiceInterceptor
     participant U as UnitOfWork
@@ -41,13 +41,13 @@ sequenceDiagram
     M->>M: ValidationService<br/>then stage edits
     M-->>I: Successful result
     I->>U: SaveChangesAsync<br/>if edits are pending
-    U->>D: Read rows and limits
-    U->>V: Apply business rules<br/>to pending changes
-    Note over U,V: Check the final genre, cast<br/>and budget together
+    U->>D: After checks, write and read snapshots
+    U->>V: Validate saved movies<br/>before commit
+    Note over U,V: Report cast and budget<br/>errors together
     alt Rules pass
         rect rgb(236, 248, 243)
-            V-->>U: Checks pass, plan refresh
-            U->>D: EF Core saves the changes
+            V-->>U: Movie limits pass
+            U->>D: Read review settings if needed
             U->>D: AfterSaveAsync refreshes reviews if needed
             U-->>I: Saved entry count
             I->>I: Complete result
@@ -56,7 +56,7 @@ sequenceDiagram
         end
     else A business rule fails
         rect rgb(255, 244, 233)
-            V-->>U: Return error or conflict
+            V-->>U: Return errors or conflicts
             U->>D: Roll back
             U-->>I: Propagate exception
             I-->>C: Error → 400 or 409

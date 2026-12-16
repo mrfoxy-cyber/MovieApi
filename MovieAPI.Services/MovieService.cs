@@ -28,7 +28,7 @@ internal sealed class MovieService(IUnitOfwork unitOfWork, TimeProvider clock) :
     public async Task<MovieDTO?> GetMovieByIdAsync(int id)
     {
         var movie = await unitOfWork.Movies.GetDetailsAsync(id);
-        if (movie is not null) await SetReviewLimitNoticeAsync(movie);
+        if (movie is not null) await SetReviewLimitNoticeAsync(movie, movie.Reviews.Count);
         return movie;
     }
 
@@ -37,20 +37,20 @@ internal sealed class MovieService(IUnitOfwork unitOfWork, TimeProvider clock) :
     /// A calendar change can move a movie into a lower limit before the scheduled refresh runs.
     /// An empty review list cannot exceed the limit, so it needs no settings lookup.
     /// </remarks>
-    private async Task SetReviewLimitNoticeAsync(MovieDTO movie)
+    private async Task SetReviewLimitNoticeAsync(MovieDTO movie, int count)
     {
-        if (movie.Reviews.Count == 0) return;
+        if (count == 0) return;
         var settings = await unitOfWork.GetBusinessRuleSettingsAsync();
         var limit = settings.GetReviewLimit(movie.Year, clock.GetUtcNow().Year);
-        movie.ReviewLimitNotice = movie.Reviews.Count > limit
-            ? ErrorMessages.ReviewLimitExceeded(movie.Reviews.Count, limit)
+        movie.ReviewLimitNotice = count > limit
+            ? ErrorMessages.ReviewLimitExceeded(count, limit)
             : null;
     }
 
     /// <summary>Both v2 lookup variants include the cast. Sharing the lookup keeps reviews and limit notices consistent as well.</summary>
     public Task<MovieDTO?> GetMovieWithActorsAsync(int id) => GetMovieByIdAsync(id);
 
-    /// <summary>Validate the complete detail request and confirm the parent movie exists before staging a budget.</summary>
+    /// <summary>Confirm the parent movie exists, then validate the details before staging a budget.</summary>
     /// <remarks>
     /// A successful result carries a creation flag so the controller can return 201 for new details
     /// and 204 for a replacement. A false flag still represents a write that the interceptor must save.
@@ -58,10 +58,12 @@ internal sealed class MovieService(IUnitOfwork unitOfWork, TimeProvider clock) :
     [UnitOfWork]
     public async Task<ServiceResult<bool>> PutMovieDetailsAsync(int id, MovieDetailsUpdateDTO request)
     {
-        var inputError = ValidationService.ValidateInput(request) ?? BudgetValidation.ValidateAmount(request.BudgetAmount);
-        if (inputError is not null) return ServiceResult<bool>.Failure(inputError);
         if (!await unitOfWork.Movies.AnyAsync(id))
             return ServiceResult<bool>.Failure(ServiceError.NotFound, ErrorMessages.MovieNotFound);
+
+        var errors = ValidationService.ValidateInput(request);
+        if (BudgetValidation.ValidateAmount(request.BudgetAmount) is { } amount) errors.Add(amount);
+        if (errors.Count != 0) return ServiceResult<bool>.InvalidInput(errors);
 
         var created = await unitOfWork.Movies.StagePutDetailsAsync(id,
             new MovieDetailsWrite(request.Synopsis, request.LanguageId, request.BudgetAmount, request.CurrencyId));
@@ -80,9 +82,6 @@ internal sealed class MovieService(IUnitOfwork unitOfWork, TimeProvider clock) :
     [UnitOfWork]
     public async Task<ServiceResult<MovieDTO>> CreateMovieAsync(MovieCreateDTO request)
     {
-        var inputError = ValidationService.ValidateInput(request);
-        if (inputError is not null) return ServiceResult<MovieDTO>.Failure(inputError);
-
         var proposed = new MovieDTO
         {
             Title = request.Title!,
@@ -96,8 +95,8 @@ internal sealed class MovieService(IUnitOfwork unitOfWork, TimeProvider clock) :
             BudgetAmount = request.BudgetAmount,
             CurrencyId = request.CurrencyId
         };
-        var error = await PrepareMovieAsync(proposed);
-        if (error is not null) return ServiceResult<MovieDTO>.Failure(error);
+        var errors = await PrepareMovieAsync(proposed, ValidationService.ValidateInput(request));
+        if (errors.Count != 0) return ServiceResult<MovieDTO>.InvalidInput(errors);
         var assignedId = unitOfWork.Movies.StageInsert(proposed);
         return ServiceResult<MovieDTO>.SuccessAfterSave(() =>
         {
@@ -115,7 +114,7 @@ internal sealed class MovieService(IUnitOfwork unitOfWork, TimeProvider clock) :
     [UnitOfWork]
     public async Task<ServiceResult<MovieDTO>> UpdateMovieAsync(int id, MovieUpdateDTO request)
     {
-        var current = await unitOfWork.Movies.GetDetailsAsync(id);
+        var current = await unitOfWork.Movies.GetSummaryAsync(id);
         if (current is null) return MissingMovie();
         var proposed = current.Copy();
         proposed.Title = request.Title!;
@@ -124,7 +123,7 @@ internal sealed class MovieService(IUnitOfwork unitOfWork, TimeProvider clock) :
         proposed.Country = request.Country;
         proposed.GenreId = request.GenreId;
         proposed.Genre = request.Genre;
-        return await PrepareAndStageUpdateAsync(proposed, current);
+        return await PrepareAndStageUpdateAsync(proposed, current, includeRelatedData: false);
     }
 
     /// <summary>MovieService applies typed replacements to a copy, resolves references and stages the edits through the movie repository.</summary>
@@ -132,7 +131,7 @@ internal sealed class MovieService(IUnitOfwork unitOfWork, TimeProvider clock) :
     [UnitOfWork]
     public async Task<ServiceResult<MovieDTO>> PatchMovieAsync(int id, MoviePatch patch)
     {
-        var current = await unitOfWork.Movies.GetDetailsAsync(id);
+        var current = await unitOfWork.Movies.GetSummaryAsync(id);
         if (current is null) return MissingMovie();
         if (patch.ChangesDetails && !MovieDetailsValidation.HasDetails(current))
             return ServiceResult<MovieDTO>.Failure(ServiceError.Validation, "This movie has no details yet.", "Details");
@@ -153,42 +152,38 @@ internal sealed class MovieService(IUnitOfwork unitOfWork, TimeProvider clock) :
         if (patch.GenreId != null) proposed.GenreId = patch.GenreId.Value;
         if (patch.Genre == null && proposed.GenreId != current.GenreId) proposed.Genre = null;
         if (patch.GenreId == null && proposed.Genre != current.Genre) proposed.GenreId = null;
-        return await PrepareAndStageUpdateAsync(proposed, current, patch.ChangesDetails);
+        return await PrepareAndStageUpdateAsync(proposed, current, includeRelatedData: true, detailsRequested: patch.ChangesDetails);
     }
 
     /// <summary>Run PUT and PATCH through the same checks once each has assembled its proposed movie.</summary>
     /// <remarks>
-    /// When a film with active reviews changes year, the unit of work may archive or restore reviews.
-    /// A callback reads the resulting list before commit. The extra query lets the response describe
-    /// the actual change instead of predicting it from the old list.
+    /// Only PATCH returns cast and review lists. Load them after validation and review refresh.
+    /// PUT needs only a count for the notice. A year change also needs the count before refresh.
     /// </remarks>
     private async Task<ServiceResult<MovieDTO>> PrepareAndStageUpdateAsync(
-        MovieDTO proposed, MovieDTO current, bool detailsRequested = false)
+        MovieDTO proposed, MovieDTO current, bool includeRelatedData, bool detailsRequested = false)
     {
-        var inputError = ValidationService.ValidateInput(proposed);
-        if (inputError is not null) return ServiceResult<MovieDTO>.Failure(inputError);
-
-        var error = await PrepareMovieAsync(proposed, current, detailsRequested);
-        if (error is not null) return ServiceResult<MovieDTO>.Failure(error);
+        var errors = await PrepareMovieAsync(proposed, ValidationService.ValidateInput(proposed), current, detailsRequested);
+        if (errors.Count != 0) return ServiceResult<MovieDTO>.InvalidInput(errors);
+        int? before = proposed.Year != current.Year ? await unitOfWork.Movies.CountActiveReviewsAsync(current.Id) : null;
         await unitOfWork.Movies.StageUpdateAsync(proposed, updateDetails: detailsRequested);
-        if (proposed.Year != current.Year && current.Reviews.Count > 0)
+        return ServiceResult<MovieDTO>.SuccessAfterSave(async _ =>
         {
-            return ServiceResult<MovieDTO>.SuccessAfterSave(async _ =>
+            if (includeRelatedData) await unitOfWork.Movies.LoadRelatedDataAsync([proposed]);
+            var count = includeRelatedData ? proposed.Reviews.Count : await unitOfWork.Movies.CountActiveReviewsAsync(proposed.Id);
+            if (before is int previous)
             {
-                var saved = await unitOfWork.Movies.GetDetailsAsync(proposed.Id)
-                    ?? throw new InvalidOperationException(ErrorMessages.MovieDisappearedDuringTransaction);
-                var change = saved.Reviews.Count - current.Reviews.Count;
-                saved.ReviewLimitNotice = change switch
+                var change = count - previous;
+                proposed.ReviewLimitNotice = change switch
                 {
-                    < 0 => ErrorMessages.ReviewsArchived(-change, saved.Reviews.Count),
-                    > 0 => ErrorMessages.ReviewsRestored(change, saved.Reviews.Count),
+                    < 0 => ErrorMessages.ReviewsArchived(-change, count),
+                    > 0 => ErrorMessages.ReviewsRestored(change, count),
                     _ => null
                 };
-                return saved;
-            });
-        }
-        await SetReviewLimitNoticeAsync(proposed);
-        return ServiceResult<MovieDTO>.Success(proposed);
+            }
+            else await SetReviewLimitNoticeAsync(proposed, count);
+            return proposed;
+        });
     }
 
     /// <summary>Resolve the proposed genre and validate the optional detail fields as one group.</summary>
@@ -197,51 +192,45 @@ internal sealed class MovieService(IUnitOfwork unitOfWork, TimeProvider clock) :
     /// either ID requires a lookup. Tracking whether the patch targeted details makes an attempt to
     /// clear every field distinguishable from a request that omitted details entirely.
     /// </remarks>
-    private async Task<ValidationError?> PrepareMovieAsync(
-        MovieDTO proposed, MovieDTO? current = null, bool detailsRequested = false)
+    private async Task<List<ValidationError>> PrepareMovieAsync(
+        MovieDTO proposed, List<ValidationError> errors, MovieDTO? current = null, bool detailsRequested = false)
     {
+        if (GenreValidation.ValidateSelection(proposed) is { } selection) errors.Add(selection);
+        var checkDetails = detailsRequested || (current is null && MovieDetailsValidation.HasDetails(proposed));
+        if (checkDetails) errors.AddRange(MovieDetailsValidation.ValidateDetails(proposed));
+        if (errors.Count != 0) return errors;
+
         // BR-011 start
-        var selectionError = GenreValidation.ValidateSelection(proposed);
-        if (selectionError is not null) return selectionError;
 
         if (current is null || proposed.GenreId != current.GenreId || proposed.Genre != current.Genre)
         {
             var genre = proposed.GenreId is int genreId
                 ? await unitOfWork.Genres.GetGenreAsync(genreId)
                 : await unitOfWork.Genres.GetGenreByNameAsync(proposed.Genre!);
-            var genreError = GenreRules.ValidateGenre(proposed, genre);
-            if (genreError is not null) return genreError;
-            proposed.GenreId = genre!.Id;
-            proposed.Genre = genre.Name;
+            if (GenreRules.ValidateGenre(proposed.GenreId, proposed.Genre, genre) is { } genreError) errors.Add(genreError);
+            else if (genre is not null)
+            {
+                proposed.GenreId = genre.Id;
+                proposed.Genre = genre.Name;
+            }
         }
         // BR-011 finish
 
-        // A PATCH that explicitly clears every detail still needs a field error.
-        if (!detailsRequested && !MovieDetailsValidation.HasDetails(proposed)) return null;
-        if (MovieDetailsValidation.ValidateDetails(proposed) is { } error)
-            return error;
+        if (!checkDetails) return errors;
 
-        // Resolve display names only for changed IDs. BeforeSaveAsync checks the stored relationships.
-        if (current is not null && proposed.LanguageId == current.LanguageId)
-            proposed.Language = current.Language;
-        else
+        if (current is null || proposed.LanguageId != current.LanguageId)
         {
             var language = await unitOfWork.Movies.GetLanguageAsync(proposed.LanguageId!.Value);
-            if (language is null)
-                return new ValidationError(ErrorMessages.LanguageNotFound, nameof(proposed.LanguageId));
-            proposed.Language = language.Name;
+            if (language is null) errors.Add(new(ErrorMessages.LanguageNotFound, nameof(proposed.LanguageId)));
+            else proposed.Language = language.Name;
         }
-
-        if (current is not null && proposed.CurrencyId == current.CurrencyId)
-            proposed.Currency = current.Currency;
-        else
+        if (current is null || proposed.CurrencyId != current.CurrencyId)
         {
             var currency = await unitOfWork.Movies.GetCurrencyAsync(proposed.CurrencyId!.Value);
-            if (currency is null)
-                return new ValidationError(ErrorMessages.CurrencyNotFound, nameof(proposed.CurrencyId));
-            proposed.Currency = currency.Name;
+            if (currency is null) errors.Add(new(ErrorMessages.CurrencyNotFound, nameof(proposed.CurrencyId)));
+            else proposed.Currency = currency.Name;
         }
-        return null;
+        return errors;
     }
 
     private static ServiceResult<MovieDTO> MissingMovie() =>

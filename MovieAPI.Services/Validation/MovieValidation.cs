@@ -8,15 +8,15 @@ namespace MovieAPI.Services.Validation;
 /// <summary>Validate movie fields, including the different release year ranges for inserts and edits.</summary>
 internal static class MovieValidation
 {
-    internal static ValidationError? ValidateWrite(IMovieWrite movie, bool updateDetails, out bool writeDetails)
+    internal static IReadOnlyList<ValidationError> ValidateWrite(IMovieWrite movie, bool updateDetails, out bool writeDetails)
     {
-        writeDetails = false;
+        var errors = new List<ValidationError>();
         if (movie.GenreId is null)
-            return new ValidationError(ErrorMessages.GenreIdRequired, nameof(movie.GenreId));
-        if (!updateDetails || !MovieDetailsValidation.HasDetails(movie)) return null;
-        if (MovieDetailsValidation.ValidateDetails(movie) is { } error) return error;
-        writeDetails = true;
-        return null;
+            errors.Add(new ValidationError(ErrorMessages.GenreIdRequired, nameof(movie.GenreId)));
+        var requested = updateDetails && MovieDetailsValidation.HasDetails(movie);
+        if (requested) errors.AddRange(MovieDetailsValidation.ValidateDetails(movie));
+        writeDetails = requested && errors.Count == 0;
+        return errors;
     }
 
     internal static ValidationError? ValidateTitle(string? title)

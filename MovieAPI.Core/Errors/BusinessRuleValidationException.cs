@@ -4,4 +4,5 @@ namespace MovieAPI.Core.Errors;
 public sealed class BusinessRuleValidationException(string message, string field) : Exception(message)
 {
     public string Field { get; } = field;
+    public IReadOnlyDictionary<string, string[]>? Errors { get; init; }
 }

@@ -3,6 +3,7 @@ using MovieAPI.Contracts.Repositories;
 using MovieAPI.Contracts.DTOs;
 using MovieAPI.Contracts.Pagination;
 using MovieAPI.Contracts.ServiceResults;
+using MovieAPI.Services.Validation;
 
 using MovieAPI.Core.Errors;
 
@@ -44,6 +45,9 @@ internal sealed class ReviewService(IUnitOfwork unitOfWork) : IReviewService
     {
         if (!await unitOfWork.Movies.AnyAsync(movieId))
             return ServiceResult<ReviewDTO>.Failure(ServiceError.NotFound, ErrorMessages.MovieNotFound);
+
+        var errors = ValidationService.ValidateInput(request);
+        if (errors.Count != 0) return ServiceResult<ReviewDTO>.InvalidInput(errors);
 
         var reviewer = await unitOfWork.Persons.GetPersonAsync(request.ReviewerId);
         if (reviewer is null)

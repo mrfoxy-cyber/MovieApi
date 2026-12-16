@@ -39,7 +39,7 @@ public class MoviePatchTests
         {
             Movies = RepositoryStub.For<IMovieRepository>((method, _) =>
             {
-                Assert.Equal(nameof(IMovieRepository.GetDetailsAsync), method);
+                Assert.Equal(nameof(IMovieRepository.GetSummaryAsync), method);
                 return Task.FromResult<MovieDTO?>(null);
             })
         };
@@ -71,7 +71,7 @@ public class MoviePatchTests
         {
             Movies = RepositoryStub.For<IMovieRepository>((method, _) =>
             {
-                Assert.Equal(nameof(IMovieRepository.GetDetailsAsync), method);
+                Assert.Equal(nameof(IMovieRepository.GetSummaryAsync), method);
                 return Task.FromResult<MovieDTO?>(movie);
             })
         };

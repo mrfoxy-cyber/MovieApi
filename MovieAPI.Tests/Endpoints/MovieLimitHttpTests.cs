@@ -131,6 +131,30 @@ public class MovieLimitHttpTests : DatabaseFixture
         Assert.NotNull(await Db.Genre.AsNoTracking().SingleOrDefaultAsync(g => g.Id == movie.GenreId));
     }
 
+    [Fact]
+    [Trait("BusinessRule", "BR-005")]
+    [Trait("TestCase", "BR-005-T10")]
+    [Trait("BusinessRule", "BR-006")]
+    [Trait("TestCase", "BR-006-T16")]
+    public async Task GenreRenameReturnsBothLimitConflictsAndLeavesGenreUnchanged()
+    {
+        var movie = await CreateMovieAsync(movieKey: "m07");
+        movie.Details!.Budget.Amount = 1_000_001m;
+        await Db.SaveChangesAsync();
+        await using var request = CreateContext();
+        await using var app = await V2ControllerTests.StartApp(TestPersistence.Work(request));
+        using var client = app.GetTestClient();
+
+        using var response = await client.PutAsJsonAsync($"/api/v2/genres/{movie.GenreId}", new { name = "Documentary" });
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        var body = await response.Content.ReadFromJsonAsync<JsonElement>();
+        var errors = body.GetProperty("errors");
+        Assert.Single(errors.GetProperty("Actors").EnumerateArray());
+        Assert.Single(errors.GetProperty("BudgetAmount").EnumerateArray());
+        Assert.Equal("Drama", await Db.Genre.Select(g => g.Name).SingleAsync());
+    }
+
     [Theory]
     [Trait("BusinessRule", "BR-005")]
     [Trait("TestCase", "BR-005-T03")]
@@ -139,6 +163,7 @@ public class MovieLimitHttpTests : DatabaseFixture
     [InlineData(10, 1_000_000, null)]
     [InlineData(10, 1_000_001, "BudgetAmount")]
     [InlineData(11, 1_000_000, "GenreId")]
+    [InlineData(11, 1_000_001, "GenreId")]
     public async Task PutEnforcesInclusiveDocumentaryLimits(int actorCount, int amount, string? errorField)
     {
         var movie = await CreateMovieAsync(movieKey: "m07");
@@ -168,7 +193,10 @@ public class MovieLimitHttpTests : DatabaseFixture
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         var body = await response.Content.ReadFromJsonAsync<JsonElement>();
-        Assert.True(body.GetProperty("errors").TryGetProperty(errorField, out _));
+        var errors = body.GetProperty("errors");
+        Assert.True(errors.TryGetProperty(errorField, out _));
+        Assert.Equal(actorCount > 10, errors.TryGetProperty("GenreId", out _));
+        Assert.Equal(amount > 1_000_000, errors.TryGetProperty("BudgetAmount", out _));
         Assert.Equal((movie.GenreId, movie.Title, movie.Year, movie.Duration, movie.Details.Budget.Amount),
             (saved.GenreId, saved.Title, saved.Year, saved.Duration, saved.BudgetAmount));
     }

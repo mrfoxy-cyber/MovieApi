@@ -41,18 +41,17 @@ internal sealed class ActorService(IUnitOfwork unitOfWork) : IActorService
     [UnitOfWork]
     public async Task<ServiceResult<bool>> AddActorToMovieAsync(int movieId, int actorId, bool allowExistingAssignment)
     {
-        var movie = await unitOfWork.Movies.GetForCastAssignmentAsync(movieId);
-        if (movie is null)
+        var membership = await unitOfWork.Movies.GetForCastAssignmentAsync(movieId, actorId);
+        if (membership is null)
             return ServiceResult<bool>.Failure(ServiceError.NotFound, ErrorMessages.MovieNotFound);
 
-        var actor = await unitOfWork.Actors.GetActorAsync(actorId);
-        if (actor is null)
-            return ServiceResult<bool>.Failure(ServiceError.NotFound, ErrorMessages.ActorNotFound);
-
-        if (ActorRules.CheckAssignment(movie.Actors, actorId) is { } duplicate)
+        if (ActorRules.CheckAssignment(membership.Value) is { } duplicate)
             return allowExistingAssignment
                 ? ServiceResult<bool>.Success(true)
                 : ServiceResult<bool>.Failure(duplicate);
+
+        if (!await unitOfWork.Actors.AnyAsync(actorId))
+            return ServiceResult<bool>.Failure(ServiceError.NotFound, ErrorMessages.ActorNotFound);
 
         await unitOfWork.Actors.StageActorAssignmentToMovieAsync(actorId, movieId);
         return ServiceResult<bool>.Success(true);

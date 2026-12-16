@@ -35,7 +35,7 @@ namespace MovieAPI
             {
                 options.ReturnHttpNotAcceptable = true;
                 options.Filters.Add(new ProducesResponseTypeAttribute(typeof(ProblemDetails), StatusCodes.Status406NotAcceptable));
-            }).AddMovieJson();
+            }).AddMovieJson().AddMovieWriteValidation();
             var versioning = builder.Services.AddApiVersioning(options =>
             {
                 options.DefaultApiVersion = new ApiVersion(2, 0);

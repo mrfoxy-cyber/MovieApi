@@ -23,6 +23,78 @@ namespace MovieAPI.Tests.Endpoints;
 
 public class V2ControllerTests
 {
+    [Fact]
+    [Trait("Priority", "Critical")]
+    public async Task MovieCreationReturnsAnnotationAndDetailErrorsTogetherBeforeLookingUpReferences()
+    {
+        var work = new TestUnitOfWork();
+        await using var app = await StartApp(work);
+        using var client = app.GetTestClient();
+        using var response = await client.PostAsJsonAsync("/api/v2/movies", new
+        {
+            title = " ", year = -1, duration = 120, synopsis = "Story", budgetAmount = -1
+        });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var json = await response.Content.ReadFromJsonAsync<JsonElement>();
+        var errors = json.GetProperty("errors").EnumerateObject().ToArray();
+        Assert.Equal(["BudgetAmount", "CurrencyId", "Genre", "LanguageId", "Title", "Year"],
+            errors.Select(e => e.Name).Order());
+        Assert.All(errors, e => Assert.Single(e.Value.EnumerateArray()));
+        Assert.Equal(0, work.SaveCalls);
+    }
+
+    private static TestUnitOfWork ExistingTargets() => new()
+    {
+        Movies = RepositoryStub.For<IMovieRepository>((method, _) =>
+        {
+            if (method == nameof(IMovieRepository.GetSummaryAsync))
+                return Task.FromResult<MovieDTO?>(new() { Id = 7, Title = "Original", GenreId = 1, Year = 2024, Duration = 120 });
+            Assert.Equal(nameof(IMovieRepository.AnyAsync), method);
+            return Task.FromResult(true);
+        }),
+        Genres = RepositoryStub.For<IGenreRepository>((_, _) => Task.FromResult<GenreDTO?>(new() { Name = "Drama" })),
+        Actors = RepositoryStub.For<IActorRepository>((_, _) => Task.FromResult<ActorDTO?>(new() { Name = "A", LastName = "B" })),
+        Persons = RepositoryStub.For<IPersonRepository>((_, _) => Task.FromResult<PersonDTO?>(new() { Name = "A", LastName = "B" }))
+    };
+
+    [Theory]
+    [Trait("Priority", "Critical")]
+    [InlineData("PUT", "movies/99")]
+    [InlineData("PUT", "movies/99/details")]
+    [InlineData("POST", "movies/99/reviews")]
+    [InlineData("PUT", "genres/99")]
+    [InlineData("PUT", "actors/99")]
+    [InlineData("PUT", "persons/99")]
+    public async Task MissingTargetWinsOverInvalidFields(string method, string route)
+    {
+        var work = new TestUnitOfWork
+        {
+            Movies = RepositoryStub.For<IMovieRepository>((name, _) =>
+            {
+                if (name == nameof(IMovieRepository.GetSummaryAsync)) return Task.FromResult<MovieDTO?>(null);
+                Assert.Equal(nameof(IMovieRepository.AnyAsync), name);
+                return Task.FromResult(false);
+            }),
+            Actors = RepositoryStub.For<IActorRepository>((_, _) => Task.FromResult<ActorDTO?>(null)),
+            Persons = RepositoryStub.For<IPersonRepository>((_, _) => Task.FromResult<PersonDTO?>(null)),
+            Genres = RepositoryStub.For<IGenreRepository>((_, _) => Task.FromResult<GenreDTO?>(null))
+        };
+        await using var app = await StartApp(work);
+        using var client = app.GetTestClient();
+        using var request = new HttpRequestMessage(new HttpMethod(method), $"/api/v2/{route}")
+        {
+            Content = JsonContent.Create(new
+            {
+                title = " ", year = -1, name = " ", lastName = "", rating = 9,
+                synopsis = "", languageId = 0, budgetAmount = -1, currencyId = 0
+            })
+        };
+        using var response = await client.SendAsync(request);
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.Equal(0, work.SaveCalls);
+    }
+
     [Theory]
     [Trait("Priority", "Critical")]
     [InlineData("POST", "movies", "Title")]
@@ -31,7 +103,7 @@ public class V2ControllerTests
     [InlineData("PUT", "genres/7", "Name")]
     public async Task RequiredTextRejectsNullAndEmptyBeforeSaving(string method, string route, string field)
     {
-        var work = new TestUnitOfWork();
+        var work = ExistingTargets();
         await using var app = await StartApp(work);
         using var client = app.GetTestClient();
         foreach (var value in new string?[] { null, "", "   " })
@@ -60,7 +132,7 @@ public class V2ControllerTests
     [InlineData("movies/7/reviews", "Comment", 2000)]
     public async Task OversizedTextReturnsAFieldErrorWithoutSaving(string route, string field, int limit)
     {
-        var work = new TestUnitOfWork();
+        var work = ExistingTargets();
         await using var app = await StartApp(work);
         using var client = app.GetTestClient();
         var input = new Dictionary<string, object?>
@@ -87,7 +159,7 @@ public class V2ControllerTests
         {
             Movies = RepositoryStub.For<IMovieRepository>((method, _) =>
             {
-                Assert.Equal(nameof(IMovieRepository.GetDetailsAsync), method);
+                Assert.Equal(nameof(IMovieRepository.GetSummaryAsync), method);
                 return Task.FromResult<MovieDTO?>(movie);
             })
         };
@@ -115,7 +187,7 @@ public class V2ControllerTests
     [InlineData("PUT", "/api/v2/persons/3", "LastName")]
     public async Task PersonAndActorRequestsRequireBothNames(string method, string path, string field)
     {
-        var work = new TestUnitOfWork();
+        var work = ExistingTargets();
         await using var app = await StartApp(work);
         using var client = app.GetTestClient();
         var body = new Dictionary<string, object?> { ["Name"] = "Alex", ["LastName"] = "Rivera" };
@@ -277,7 +349,7 @@ public class V2ControllerTests
             Movies = RepositoryStub.For<IMovieRepository>((name, args) =>
             {
                 if (name == nameof(IMovieRepository.StageUpdateAsync)) { movie = (MovieDTO)args![0]!; return Task.CompletedTask; }
-                Assert.Equal(nameof(IMovieRepository.GetDetailsAsync), name);
+                Assert.Equal(nameof(IMovieRepository.GetSummaryAsync), name);
                 return Task.FromResult<MovieDTO?>(movie);
             })
         };
@@ -493,7 +565,9 @@ public class V2ControllerTests
             Movies = RepositoryStub.For<IMovieRepository>((name, args) =>
             {
                 if (name == nameof(IMovieRepository.StageUpdateAsync)) { movie = (MovieDTO)args![0]!; return Task.CompletedTask; }
-                Assert.Equal(nameof(IMovieRepository.GetDetailsAsync), name);
+                if (name == nameof(IMovieRepository.LoadRelatedDataAsync)) return Task.CompletedTask;
+                if (name == nameof(IMovieRepository.CountActiveReviewsAsync)) return Task.FromResult(0);
+                Assert.Equal(nameof(IMovieRepository.GetSummaryAsync), name);
                 Assert.Equal(7, args![0]);
                 return Task.FromResult<MovieDTO?>(movie);
             })
@@ -540,7 +614,9 @@ public class V2ControllerTests
             Movies = RepositoryStub.For<IMovieRepository>((method, args) =>
             {
                 if (method == nameof(IMovieRepository.StageUpdateAsync)) { movie = (MovieDTO)args![0]!; return Task.CompletedTask; }
-                Assert.Equal(nameof(IMovieRepository.GetDetailsAsync), method);
+                if (method == nameof(IMovieRepository.LoadRelatedDataAsync)) return Task.CompletedTask;
+                if (method == nameof(IMovieRepository.CountActiveReviewsAsync)) return Task.FromResult(0);
+                Assert.Equal(nameof(IMovieRepository.GetSummaryAsync), method);
                 Assert.Equal(movie.Id, args![0]);
                 return Task.FromResult<MovieDTO?>(movie);
             })
@@ -574,7 +650,9 @@ public class V2ControllerTests
             Movies = RepositoryStub.For<IMovieRepository>((method, args) => method switch
             {
                 nameof(IMovieRepository.StageUpdateAsync) => Task.FromResult(movie = (MovieDTO)args![0]!),
-                nameof(IMovieRepository.GetDetailsAsync) => Task.FromResult<MovieDTO?>(movie),
+                nameof(IMovieRepository.LoadRelatedDataAsync) => Task.CompletedTask,
+                nameof(IMovieRepository.CountActiveReviewsAsync) => Task.FromResult(0),
+                nameof(IMovieRepository.GetSummaryAsync) => Task.FromResult<MovieDTO?>(movie),
                 nameof(IMovieRepository.GetLanguageAsync) => Task.FromResult<Languages?>(new Languages { Id = 3, Name = "Swedish" }),
                 nameof(IMovieRepository.GetCurrencyAsync) => Task.FromResult<Currencies?>(new Currencies { Id = 4, Name = "SEK" }),
                 _ => throw new InvalidOperationException(method)
@@ -637,7 +715,8 @@ public class V2ControllerTests
             Movies = RepositoryStub.For<IMovieRepository>((method, args) =>
             {
                 if (method == nameof(IMovieRepository.StageUpdateAsync)) { movie = (MovieDTO)args![0]!; return Task.CompletedTask; }
-                if (method == nameof(IMovieRepository.GetDetailsAsync)) return Task.FromResult<MovieDTO?>(movie);
+                if (method == nameof(IMovieRepository.LoadRelatedDataAsync)) return Task.CompletedTask;
+                if (method == nameof(IMovieRepository.GetSummaryAsync)) return Task.FromResult<MovieDTO?>(movie);
                 Assert.Equal(nameof(IMovieRepository.GetLanguageAsync), method);
                 var requested = Assert.IsType<int>(args![0]);
                 lookups.Add(requested);
@@ -684,7 +763,8 @@ public class V2ControllerTests
             {
                 switch (name)
                 {
-                    case nameof(IMovieRepository.GetDetailsAsync):
+                    case nameof(IMovieRepository.CountActiveReviewsAsync): return Task.FromResult(current.Reviews.Count);
+                    case nameof(IMovieRepository.GetSummaryAsync):
                         return Task.FromResult<MovieDTO?>(current);
                     case nameof(IMovieRepository.GetLanguageAsync):
                         Assert.Equal(2, args![0]);
@@ -837,7 +917,7 @@ public class V2ControllerTests
         builder.Services.AddScoped<IGenreService>(sp => sp.GetRequiredService<IServiceManager>().Genres);
         builder.Services.AddScoped<IServiceManager>(sp => ServiceManager.Create(sp.GetRequiredService<IUnitOfwork>()));
         builder.Services.AddControllers(options => options.Filters.Add(new ResponseContractFilter()))
-            .AddMovieJson()
+            .AddMovieJson().AddMovieWriteValidation()
             .AddApplicationPart(typeof(MoviesV2Controller).Assembly);
         builder.Services.AddApiVersioning(options =>
         {

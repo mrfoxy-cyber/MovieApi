@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
 using MovieAPI.Contracts.BusinessRules;
 using MovieAPI.Core.Models;
 
@@ -17,6 +18,16 @@ internal sealed class ReviewRefresh(MovieContext context, IBusinessRuleValidator
 {
     private sealed record ArchiveChange(int Id, int MovieId, DateTimeOffset? ArchivedAtUtc);
 
+    public async Task LockMoviesAsync(ReviewRefreshPlan plan)
+    {
+        // Acquire locks in stable order before inserting or deleting reviews.
+        foreach (var movieId in plan.MovieIds.Where(id => id > 0).Order())
+            await context.Database.SqlQuery<int>($"""
+                SELECT Id AS [Value] FROM dbo.MovieMetadata WITH (UPDLOCK, HOLDLOCK)
+                WHERE Id = {movieId}
+                """).SingleAsync();
+    }
+
     /// <summary>Reconcile active slots and reject a transfer or manual reactivation that would displace a review at a protected destination.</summary>
     /// <remarks>
     /// The stored procedure runs inside the caller's transaction, so a conflict rolls back the edit and
@@ -26,37 +37,55 @@ internal sealed class ReviewRefresh(MovieContext context, IBusinessRuleValidator
     public async Task ApplyAsync(ReviewRefreshPlan plan, BusinessRuleSettings settings,
         CancellationToken cancellationToken = default)
     {
+        var limits = await BuildLimitsAsync(plan, settings, cancellationToken);
+        if (limits is null) return;
+
+        // A catalog refresh can change many more reviews than this context has loaded.
+        // Keep only tracked timestamps and possible conflicts until validation succeeds.
+        var tracked = context.Review.Local;
+        var updates = new List<(EntityEntry<Review> Entry, DateTimeOffset? ArchivedAtUtc)>();
+        var archived = new HashSet<int>();
+        var changes = context.Database.SqlQuery<ArchiveChange>(
+            $"EXEC dbo.RefreshActiveReviews @Limits = {limits}").AsAsyncEnumerable();
+        await foreach (var change in changes.WithCancellation(cancellationToken))
+        {
+            if (change.ArchivedAtUtc != null && plan.ProtectedMovies.Contains(change.MovieId))
+                archived.Add(change.MovieId);
+            if (tracked.FindEntry(change.Id) is { } entry)
+                updates.Add((entry, change.ArchivedAtUtc));
+        }
+        rules.ValidateRefresh(plan, archived).ThrowIfInvalid();
+
+        foreach (var (entry, timestamp) in updates)
+        {
+            var archive = entry.Property(r => r.ArchivedAtUtc);
+            archive.CurrentValue = archive.OriginalValue = timestamp;
+            archive.IsModified = false;
+        }
+    }
+
+    private async Task<string?> BuildLimitsAsync(ReviewRefreshPlan plan, BusinessRuleSettings settings,
+        CancellationToken cancellationToken)
+    {
         var query = context.MovieMetadata.Where(m => m.Reviews.Any());
         if (!plan.AllMovies)
             query = query.Where(m => plan.MovieIds.Contains(m.Id));
 
-        var movies = await query.Select(m => new { m.Id, m.Year }).ToListAsync(cancellationToken);
-        if (movies.Count == 0) return;
-
         var year = clock.GetUtcNow().Year;
-        var limits = JsonSerializer.Serialize(movies.Select(m => new
+        var movies = query.Select(m => new { m.Id, m.Year }).AsAsyncEnumerable();
+        using var buffer = new MemoryStream();
+        using var json = new Utf8JsonWriter(buffer);
+        json.WriteStartArray();
+        var any = false;
+        await foreach (var m in movies.WithCancellation(cancellationToken))
         {
-            MovieId = m.Id,
-            ActiveLimit = rules.GetReviewLimit(settings, m.Year, year)
-        }));
-        var changes = await context.Database.SqlQuery<ArchiveChange>(
-            $"EXEC dbo.RefreshActiveReviews @Limits = {limits}").ToListAsync(cancellationToken);
-
-        // A transfer or manual reactivation must not displace an active review.
-        // Data turns the returned conflict into an exception before either change can commit.
-        rules.ValidateRefresh(plan, changes.Where(c => c.ArchivedAtUtc != null).Select(c => c.MovieId))
-            .ThrowIfInvalid();
-
-        // SQL writes bypass EF. Keep tracked reviews in sync for later work in this scope.
-        if (changes.Count == 0) return;
-        var byId = changes.ToDictionary(c => c.Id);
-        foreach (var entry in context.ChangeTracker.Entries<Review>().ToArray())
-        {
-            if (!byId.TryGetValue(entry.Entity.Id, out var change)) continue;
-            var archive = entry.Property(r => r.ArchivedAtUtc);
-            archive.CurrentValue = archive.OriginalValue = change.ArchivedAtUtc;
-            archive.IsModified = false;
+            any = true;
+            JsonSerializer.Serialize(json, new { MovieId = m.Id, ActiveLimit = rules.GetReviewLimit(settings, m.Year, year) });
         }
+        if (!any) return null;
+        json.WriteEndArray();
+        json.Flush();
+        return System.Text.Encoding.UTF8.GetString(buffer.GetBuffer(), 0, (int)buffer.Length);
     }
 }
 // BR-003 finish

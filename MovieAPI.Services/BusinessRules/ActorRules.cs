@@ -1,8 +1,11 @@
+using System.Collections.Immutable;
+using System.Linq.Expressions;
+using MovieAPI.Core.Changes;
 using MovieAPI.Contracts.BusinessRules;
-using MovieAPI.Contracts.DTOs;
 using MovieAPI.Contracts.Validation;
 using MovieAPI.Core.Errors;
 using MovieAPI.Core.Models;
+using MovieAPI.Core.Rules;
 
 namespace MovieAPI.Services.BusinessRules;
 
@@ -10,35 +13,66 @@ namespace MovieAPI.Services.BusinessRules;
 public static class ActorRules
 {
     // BR-002 start
-    // BR-002 notes: A repeated assignment can succeed without inserting another row.
-    internal static ConflictError? CheckAssignment(IEnumerable<ActorDTO> cast, int actorId) =>
-        cast.Any(actor => actor.Id == actorId) ? new ConflictError(ErrorMessages.ActorAlreadyAssigned) : null;
+    internal static readonly RuleInput<ImmutableArray<Credit>> MembershipChecks =
+        new(["BR-002"], f => f.AddedCredits.Where(c => c.MovieId > 0 && c.ActorId > 0).ToImmutableArray());
 
-    internal static ConflictError? ValidateMembership(PendingChanges changes)
-    {
-        if (changes.StoredCredits.Any(changes.AddedCredits.Contains))
-            return new ConflictError(ErrorMessages.ActorAlreadyAssigned);
-        return null;
-    }
+    // BR-002 notes: A repeated assignment can succeed without inserting another row.
+    internal static ConflictError? CheckAssignment(bool alreadyAssigned) =>
+        alreadyAssigned ? new ConflictError(ErrorMessages.ActorAlreadyAssigned, nameof(Credit.ActorId)) : null;
     // BR-002 finish
 
     // BR-009 start
-    internal static ConflictError? ValidateDeletion(Deletion actor)
+    internal static readonly RuleInput<ImmutableHashSet<int>> DeletedActors =
+        new(["BR-009"], f => f.Deleted.For<Actor>());
+
+    internal static readonly RuleInput<ImmutableArray<Credit>> AddedCredits =
+        new(["BR-009"], f => f.AddedCredits);
+
+    internal static readonly RuleInput<ImmutableArray<Credit>> RemovedCredits =
+        new(["BR-009"], f => f.RemovedCredits);
+
+    internal static ConflictError? ValidateDeletion(int actorId, RelationshipPlan changes, RelationshipFacts stored)
     {
-        if (actor.HasAddedLinks || actor.HasRemainingLinks)
-            return new ActorInUseError(actor.Id);
+        if (changes.AddedCredits.Any(c => c.ActorId == actorId) || stored.ActorsWithMovies.Contains(actorId))
+            return new ActorInUseError(actorId);
         return null;
     }
     // BR-009 finish
 
     // BR-005 start
-    public static ValidationError? ValidateCast(this BusinessRuleSettings settings, string genre, int storedCount, int change, bool ruleOrGenreChanged)
+    internal static readonly Expression<Func<MovieLimitFacts, bool>> ExceedsCastLimit =
+        movie => movie.IsDocumentary && movie.CastSize > movie.MaxActors;
+
+    private static readonly Func<MovieLimitFacts, bool> CastLimitExceeded = ExceedsCastLimit.Compile();
+
+    internal static readonly RuleInput<bool> CastLimitChanged =
+        new(["BR-005"], f => f.Settings.MaxActorsPerDocumentary.HasValue);
+
+    internal static readonly RuleInput<ImmutableArray<int>> IncreasedCasts =
+        new(["BR-005"], f => FindIncreasedCasts(f.AddedCredits, f.RemovedCredits));
+
+    private static ImmutableArray<int> FindIncreasedCasts(ImmutableArray<Credit> added, ImmutableArray<Credit> removed)
+    {
+        if (added.IsEmpty) return [];
+        var counts = new Dictionary<int, int>();
+        foreach (var credit in added)
+            counts[credit.MovieId] = counts.GetValueOrDefault(credit.MovieId) + 1;
+        foreach (var credit in removed)
+            if (counts.ContainsKey(credit.MovieId)) counts[credit.MovieId]--;
+        return [.. counts.Where(pair => pair.Value > 0).Select(pair => pair.Key)];
+    }
+
+    public static ValidationError? ValidateCast(this BusinessRuleSettings settings, string genre, int castSize, bool castIncreased, bool ruleOrGenreChanged)
     {
         var limit = settings.MaxActorsPerDocumentary;
-        if (!GenreRules.IsDocumentary(genre) || storedCount + change <= limit) return null;
-        if (change > 0) return new ConflictError(ErrorMessages.GenreActorLimitReached(genre, limit));
+        var facts = new MovieLimitFacts
+        {
+            IsDocumentary = GenreRules.IsDocumentary(genre), CastSize = castSize, MaxActors = limit
+        };
+        if (!CastLimitExceeded(facts)) return null;
+        if (castIncreased) return new ConflictError(ErrorMessages.GenreActorLimitReached(genre, limit), nameof(MovieMetadata.Actors));
         var message = ErrorMessages.DocumentaryActorLimitReached(limit);
-        if (ruleOrGenreChanged) return new ConflictError(message);
+        if (ruleOrGenreChanged) return new ConflictError(message, nameof(MovieMetadata.Actors));
         return new ValidationError(message, nameof(MovieMetadata.GenreId));
     }
     // BR-005 finish

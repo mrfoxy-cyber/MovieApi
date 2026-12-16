@@ -2,6 +2,7 @@
 using System.Data;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 
 using MovieAPI.Contracts.BusinessRules;
 using MovieAPI.Contracts.Validation;
@@ -79,37 +80,96 @@ namespace MovieAPI.Data.Repositories
         public Task<int> SaveChangesAsync() =>
             // A standalone save has already staged its changes. Only the full service
             // operation can replay them safely after a deadlock.
-            RunInTransactionAsync(SavePendingChangesAsync, maxDeadlockRetries: 0);
+            _context.Database.CurrentTransaction is { } transaction
+                ? SaveInExistingTransactionAsync(transaction)
+                : RunInTransactionAsync(SavePendingChangesAsync, maxDeadlockRetries: 0);
 
-        /// <summary>PendingChangesReader asks ValidationService to check written fields before looking up related rows. BusinessRuleValidator checks the combined references, duplicates and deletions, then compares the final cast and budget with the limits for the proposed genre.</summary>
-        /// <remarks>EF Core writes the rows and SQL Server checks keys, constraints and the budget minimum. AfterSaveAsync uses the save plan to refresh affected reviews. An exception rolls back both the edits and the refresh.</remarks>
+        /// <summary>Protect a caller's earlier work if validation rejects a successful SQL write.</summary>
+        /// <remarks>EF's automatic savepoint only covers SaveChanges itself. With MARS, SQL Server
+        /// cannot use EF savepoints, so a failure must abort the transaction.</remarks>
+        private async Task<int> SaveInExistingTransactionAsync(IDbContextTransaction transaction)
+        {
+            const string savepoint = "BeforeMovieApiSave";
+            if (transaction.SupportsSavepoints)
+                await transaction.CreateSavepointAsync(savepoint);
+
+            try
+            {
+                return await SavePendingChangesAsync();
+            }
+            catch
+            {
+                _context.ChangeTracker.Clear();
+                _transactionSettings = null;
+                // SQL Server may already have rolled back a deadlock victim.
+                if (transaction.GetDbTransaction().Connection is not null)
+                {
+                    if (transaction.SupportsSavepoints)
+                        await transaction.RollbackToSavepointAsync(savepoint);
+                    else
+                        await transaction.RollbackAsync();
+                }
+                throw;
+            }
+        }
+
+        /// <summary>Validate pending fields and relationships, write the changes, then check immutable movie snapshots and refresh reviews before commit.</summary>
+        /// <remarks>BusinessRuleValidator selects the required facts from an immutable change frontier.
+        /// Resolve temporary IDs after the write while EF still has the generated keys.</remarks>
         private async Task<int> SavePendingChangesAsync()
         {
-            var reader = new PendingChangesReader(_context, _validation, _rules);
-            var plan = await BeforeSaveAsync(reader);
-            var saved = await _context.SaveChangesAsync();
-            reader.ResolveGeneratedKeys(plan);
-            await AfterSaveAsync(plan, reader.SettingsChanged);
+            var changes = new TrackedChanges(_context.ChangeTracker);
+            var frontier = changes.Frontier;
+            _validation.ValidateFields(frontier).ThrowIfAny();
+            var plan = _rules.PlanValidation(frontier);
+            var reviews = await BeforeSaveAsync(plan);
+            var saved = await _context.SaveChangesAsync(acceptAllChangesOnSuccess: false);
+            if (changes.SettingsChanged) _transactionSettings = null;
+            if (plan.Limits.CheckCast || plan.Limits.CheckBudget)
+            {
+                var settings = await GetBusinessRuleSettingsAsync();
+                await new MovieLimitCheck(_context, _rules).ValidateAsync(plan.Limits, changes, settings);
+            }
+
+            changes.ResolveGeneratedKeys(reviews);
+            _context.ChangeTracker.AcceptAllChanges();
+            await AfterSaveAsync(reviews);
             return saved;
         }
 
-        /// <summary>Stop the save on the first returned error. Only a valid batch receives a review plan and locks its affected movies.</summary>
-        private async Task<ReviewRefreshPlan> BeforeSaveAsync(PendingChangesReader reader)
+        /// <summary>Collect all errors at each stage. Only load the next stage after its prerequisites pass.</summary>
+        private async Task<ReviewRefreshPlan> BeforeSaveAsync(ValidationPlan plan)
         {
-            var changes = await reader.ReadAsync(GetBusinessRuleSettingsAsync);
-            _rules.Validate(changes).ThrowIfInvalid();
-            var plan = _rules.PlanReviewRefresh(changes);
-            await reader.LockMoviesAsync(plan);
-            return plan;
+            var reader = new PendingChangesReader(_context, plan);
+            if (!plan.References.IsEmpty)
+            {
+                var missing = await reader.ReadMissingReferencesAsync();
+                missing.Select(_rules.MissingReference).ThrowIfAny();
+            }
+
+            if (plan.CheckRelationships)
+            {
+                var relationships = await reader.ReadRelationshipsAsync();
+                _rules.ValidateRelationships(plan.Relationships, relationships).ThrowIfAny();
+            }
+
+            if (!plan.Amounts.IsEmpty)
+            {
+                var minimum = plan.MinimumBudget ?? (await GetBusinessRuleSettingsAsync()).MinMovieBudget;
+                plan.Amounts.Select(amount => _rules.ValidateMinimumBudget(minimum, amount)).ThrowIfAny();
+            }
+
+            if (!plan.CheckReviews) return new ReviewRefreshPlan();
+            var reviews = _rules.PlanReviewRefresh(plan, await reader.ReadReviewChangesAsync());
+            await _reviewRefresh.LockMoviesAsync(reviews);
+            return reviews;
         }
 
         // BR-003 start
         /// <summary>Refresh visibility after SQL has assigned keys and stored any year corrections, while the transaction is still open.</summary>
         /// <remarks>A settings change can alter the limit used by this very save. Clear the cached row before calculating the new limits.</remarks>
-        private async Task AfterSaveAsync(ReviewRefreshPlan plan, bool settingsChanged)
+        private async Task AfterSaveAsync(ReviewRefreshPlan plan)
         {
-            // A partial settings edit requires the complete saved row on the next read.
-            if (settingsChanged) _transactionSettings = null;
             if (!plan.RequiresRefresh) return;
 
             var settings = await GetBusinessRuleSettingsAsync();

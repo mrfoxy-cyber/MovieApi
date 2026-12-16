@@ -78,6 +78,7 @@ namespace MovieAPI.Presentation.Controllers
         /// <response code="400">The actor details are invalid.</response>
         /// <response code="404">No actor has this ID.</response>
         /// <response code="415">The request body has an unsupported media type.</response>
+        [TypeFilter<WriteTargetFilter>(Order = int.MinValue)]
         [HttpPut("{id:int}")]
         [ProducesResponseType<ActorChangeResponse>(StatusCodes.Status200OK)]
         [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]

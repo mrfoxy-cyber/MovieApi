@@ -76,12 +76,12 @@ public class ServiceInterceptor<TService> : DispatchProxy where TService : class
         }
         catch (BusinessRuleValidationException ex) when (outcome is not null)
         {
-            return (TResult)outcome.AsFailure(ServiceError.Validation, ex.Message, ex.Field);
+            return (TResult)outcome.AsFailure(ServiceError.Validation, ex.Message, ex.Field, ex.Errors);
         }
         catch (BusinessRuleConflictException ex) when (outcome is not null)
         {
             // The unit of work has rolled back before the controller receives a conflict.
-            return (TResult)outcome.AsFailure(ServiceError.Conflict, ex.Message, ex.Field);
+            return (TResult)outcome.AsFailure(ServiceError.Conflict, ex.Message, ex.Field, ex.Errors);
         }
     }
 

@@ -46,6 +46,7 @@ public class PersonsV2Controller(IServiceManager services) : ControllerBase
     /// <response code="400">The personal details are invalid.</response>
     /// <response code="404">No person has this ID.</response>
     /// <response code="415">The request body has an unsupported media type.</response>
+    [TypeFilter<WriteTargetFilter>(Order = int.MinValue)]
     [HttpPut("{id:int}")]
     [ProducesResponseType<PersonDTO>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]

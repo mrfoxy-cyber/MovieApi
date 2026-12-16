@@ -9,7 +9,7 @@ Run the .NET commands in this guide from the repository root.
 
 | Project | Responsibility | Project dependencies |
 |---|---|---|
-| MovieAPI.Core | Domain models, settings and basic entity invariants | None |
+| MovieAPI.Core | Domain models, settings, immutable rule snapshots and entity invariants | None |
 | MovieAPI.Contracts | Application models, service and repository interfaces, validation inputs and results | Core |
 | MovieAPI.Services | Use cases, standard validation, business policies and transaction coordination | Contracts, Core |
 | MovieAPI.Data | EF Core mapping, queries, transactions, migrations and SQL procedures | Contracts, Core |
@@ -19,8 +19,9 @@ Run the .NET commands in this guide from the repository root.
 [Program](Program.cs) calls [AddMovieUnitOfWork](UnitOfWorkRegistration.cs) to register
 the unit of work and both validators. The integration tests for development seeding
 and scheduled review refresh use the same registration with their own database contexts.
-Data checks individual inputs through [IValidationService](../MovieAPI.Contracts/Validation/IValidationService.cs)
-and checks the proposed state through [IBusinessRuleValidator](../MovieAPI.Contracts/BusinessRules/IBusinessRuleValidator.cs).
+Data passes one immutable change frontier to [IValidationService](../MovieAPI.Contracts/Validation/IValidationService.cs)
+for field checks and [IBusinessRuleValidator](../MovieAPI.Contracts/BusinessRules/IBusinessRuleValidator.cs)
+for business rules.
 Services calls repository interfaces in Contracts. The two projects stay independent
 and EF tracking, queries and locks stay in Data.
 
@@ -50,20 +51,21 @@ These checks can run on the submitted values without loading stored rows or busi
 | Review | [ReviewValidation](../MovieAPI.Services/Validation/ReviewValidation.cs) accepts the defined rating values from 1 through 5. |
 
 [ValidationService](../MovieAPI.Services/Validation/ValidationService.cs) checks annotations for
-movie service calls, including a proposed movie assembled by PATCH. Genre creation and
+movie and review service calls, including a proposed movie assembled by PATCH.
+`AddMovieWriteValidation` defers these DTO checks to the services so required fields
+and incomplete details can appear together in one response. Genre creation and
 renaming use `ValidateGenreName` before staging a change. A rename checks that the
 target exists first.
 
 The unit of work also checks fields written by callers that bypass the API.
-[PendingChangesReader](../MovieAPI.Data/Repositories/PendingChangesReader.Fields.cs)
-passes [field values](../MovieAPI.Contracts/Validation/FieldWrite.cs) to `ValidateField`
+[TrackedChanges](../MovieAPI.Data/Repositories/TrackedChanges.cs)
+captures the [written values](../MovieAPI.Core/Changes/ChangeFrontier.cs) for `ValidateFields`
 before loading related rows. A partial write checks only the fields it changes.
 For example, correcting a last name leaves the first name alone.
 
 ## Handling validation errors
 
-Both validators return `null` on success or the first
-[ValidationError](../MovieAPI.Contracts/Validation/ValidationError.cs) on failure.
+Each failed check returns a [ValidationError](../MovieAPI.Contracts/Validation/ValidationError.cs).
 The error carries a message and an optional field. A `ConflictError` identifies a
 conflict, and `ActorInUseError` also carries the actor ID. Callers use these types
 to decide how to respond.
@@ -89,16 +91,21 @@ save completes throws `InvalidOperationException`. A successful result can retur
 
 ### During a write
 
-[UnitOfWork](../MovieAPI.Data/Repositories/UnitOfWork.cs) checks the complete save
-before planning a review refresh. A valid batch proceeds to locking and persistence.
+[UnitOfWork](../MovieAPI.Data/Repositories/UnitOfWork.cs) collects the distinct errors
+from the first failing stage. Later stages depend on earlier checks passing.
 
-```csharp
-_rules.Validate(changes).ThrowIfInvalid();
-var plan = _rules.PlanReviewRefresh(changes);
-```
+| Stage | Inputs and outcome |
+|---|---|
+| 1. Route target | For a bound request, a missing resource returns 404 before field checks. MVC handles unreadable bodies. |
+| 2. Fields | Check request annotations and complete detail groups. Direct saves check the written fields before any lookup. |
+| 3. References | Resolve the genre and check requested keys. Same-save inserts can satisfy references. |
+| 4. Relationships | Check titles, cast membership and blocked deletions. One query checks both movie and budget ownership. |
+| 5. Minimum and review plan | Check the configured minimum for written amounts, then plan the refresh and lock affected movies. |
+| 6. Saved limits | Write inside the transaction. Check cast and budget together against the saved movie. |
+| 7. Reviews | Reconcile active reviews, verify protected destinations and complete the response before commit. |
 
-[ThrowIfInvalid](../MovieAPI.Data/Repositories/ValidationErrorExtensions.cs) belongs
-to Data. It translates returned errors into the existing exceptions so direct
+[ThrowIfAny and ThrowIfInvalid](../MovieAPI.Data/Repositories/ValidationErrorExtensions.cs)
+translate returned errors into the existing exceptions so direct
 repository and unit of work callers keep their error handling. The same check runs
 after SQL ranks reviews. A rejected transfer rolls back the edit and the archive
 timestamps together.
@@ -117,14 +124,15 @@ retain their existing behavior.
 
 When calling a validator directly in C#, check the returned value. `ValidateMovieWrite`
 now supplies its detail decision through `out bool writeDetails`. Use that flag only
-after success. `IBusinessRuleValidator.Validate` and `PlanReviewRefresh` are separate
-calls. The HTTP routes and JSON error shapes are unchanged by this refactor.
+after success. A response with multiple failures includes an `errors` object keyed by field.
+The [validation order tests](../MovieAPI.Tests/BusinessRules/ValidationOrderIntegrationTests.cs)
+check the returned fields and the database queries that each stage needs.
 
 The [field integration tests](../MovieAPI.Tests/BusinessRules/FieldValidationIntegrationTests.cs)
 compare a blank name rejected by a service with the same error during a direct save.
 [Validator tests](../MovieAPI.Tests/Validation/ValidationServiceTests.cs) and
 [business rule tests](../MovieAPI.Tests/BusinessRules/BusinessRuleValidatorTests.cs)
-assert returned errors and the order in which checks run.
+assert the errors returned by each rule.
 
 ## Where to change a business rule
 
@@ -142,6 +150,61 @@ checks one save using the facts supplied by Data. The API registers it through
 | BR-006, BR-007 and BR-008 | [BudgetRules](../MovieAPI.Services/BusinessRules/BudgetRules.cs) checks budget ownership, the configured minimum and the documentary maximum. |
 | BR-010 and BR-011 | [GenreRules](../MovieAPI.Services/BusinessRules/GenreRules.cs) checks resolved genre identity and deletion. BusinessRuleValidator also checks stored references. |
 
+### The change frontier
+
+Controllers bind the request. Services check its target and input, then repositories
+stage edits. At save time the unit of work uses [TrackedChanges](../MovieAPI.Data/Repositories/TrackedChanges.cs)
+to build a single immutable [change frontier](../MovieAPI.Core/Changes/ChangeFrontier.cs)
+from EF. The same path covers a request, a batch across repositories and a direct unit
+of work save. Each retry builds a fresh frontier.
+
+[ChangeFrontierBuilder](../MovieAPI.Data/Repositories/ChangeFrontierBuilder.cs) visits each
+changed entry once. EF supplies the keys, foreign keys, length limits and modified flags.
+The builder maps written fields to typed edits and resolves references after it has seen
+every addition and deletion. This works even when EF tracks a review before its new movie.
+Only Data keeps temporary key handles for the checks that run after the write.
+
+For example, a title edit carries the movie ID and proposed title. The field validator
+checks the title text. The business layer checks for repeated titles in the same save
+and asks SQL whether another owner exists. Both checks use the same edit.
+The frontier also indexes additions and deletions by entity type, so
+`changes.Added.For<MovieMetadata>()` distinguishes a new movie from an existing
+movie with a corrected year.
+
+[BusinessRuleValidator.PlanValidation](../MovieAPI.Services/BusinessRules/BusinessRuleValidator.cs)
+combines the decisions from the actor, budget, genre and review rules. The
+[validation plan](../MovieAPI.Contracts/BusinessRules/ValidationPlan.cs) shares the frontier,
+identifies which checks to run and records which movies and lookups each rule covers.
+
+The [index by frontier property](https://localhost:7262/docs/business-rules#frontier)
+links each edit to every rule that reads it. Each rule's **Frontier dependencies** table comes from the
+[RuleInput expressions](../MovieAPI.Services/BusinessRules/RuleInput.cs) used by
+the planner. Each expression compiles once and runs once per save attempt.
+For example, the title, actor deletion and genre deletion checks share the IDs of
+deleted movies. The database reader and the validator both use the same
+`RelationshipPlan` to decide which links survive the save.
+
+The tables show which edits a calculation reads. Some edits narrow a check or change
+the error it returns. A removed credit can offset an addition, and a new genre can
+affect how a conflict is reported without triggering a catalog scan. Stored facts,
+scheduled review refreshes and SQL constraints are described separately.
+
+| Edit | Facts needed for validation |
+|---|---|
+| Title | Other owners of the proposed title |
+| Synopsis | No stored facts after field checks |
+| Release year | Review limits and affected movie IDs |
+| Credit added | Exact membership and the cast limit if the cast grows |
+| Budget amount | Minimum, documentary ceiling and currency for an over-budget movie |
+| Genre on an existing movie | Genre existence and both documentary limits |
+| Documentary limit setting | Only the changed rule expands to the entire catalog |
+
+These are validation reads. A successful PATCH also loads cast and active reviews for
+the response. A title edit does not recheck an unrelated budget violation created by
+direct SQL. A save that edits two movies keeps the scope of each rule separate.
+See the [planning tests](../MovieAPI.Tests/BusinessRules/ChangeFrontierTests.cs)
+and [SQL checks](../MovieAPI.Tests/BusinessRules/ValidationOrderIntegrationTests.cs).
+
 ### How the checks work together
 
 A proposed budget of `9.99999` fails standard validation because it has five decimal
@@ -149,14 +212,36 @@ places. A budget of `9.99` fits the column. If `MinMovieBudget` is `10.00`, the 
 rule rejects it. Changing that minimum affects the policy while the format stays the same.
 
 [PendingChangesReader](../MovieAPI.Data/Repositories/PendingChangesReader.cs)
-combines tracked edits with stored rows. It passes only written fields and plain values to Services.
+reads the requested facts from SQL without revisiting EF entries. Existence checks
+return flags or IDs. Review edits need a [before and after snapshot](../MovieAPI.Core/Snapshots/ReviewChangeSnapshot.cs)
+because a detached edit may omit its previous movie and archive status.
 The unit of work validates those values, locks the affected movies and saves inside one transaction.
-After SQL assigns the keys, the unit of work applies the refresh plan. SQL Server ranks reviews by
+After SQL assigns the keys, Data resolves temporary IDs without modifying the frontier.
+
+The [cast](../MovieAPI.Services/BusinessRules/ActorRules.cs) and
+[budget](../MovieAPI.Services/BusinessRules/BudgetRules.cs) rules each define one expression over
+[MovieLimitFacts](../MovieAPI.Core/Rules/MovieLimitFacts.cs). Services compiles each expression once
+for in-memory checks. The validation plan passes the same expressions to
+[MovieLimitCheck](../MovieAPI.Data/Repositories/MovieLimitCheck.cs), which binds the current
+limits and the relevant measurements to a SQL filter. A mixed save uses one query.
+The [integration tests](../MovieAPI.Tests/BusinessRules/MovieSnapshotIntegrationTests.cs)
+compare the IDs selected by SQL with the in-memory results, including exact limits,
+fractional overages, mixed case, character width and trailing spaces.
+
+Data streams the remaining [immutable snapshots](../MovieAPI.Core/Snapshots/MovieLimitSnapshot.cs)
+to Services. A movie edit can return both `GenreId` and `BudgetAmount` errors in one 400 response.
+When any check reports a conflict, the response is 409. Repeated messages are grouped by field.
+The query holds no tracked movie graph. Memory use scales with staged edits and distinct errors.
+
+The unit of work then applies the refresh plan. SQL Server ranks reviews by
 creation time and ID and updates archive timestamps in bulk. Services checks the result before commit.
 A failed check rolls back both the edits and the refresh.
+For caller-owned transactions a savepoint preserves earlier work where supported. With SQL Server
+Multiple Active Result Sets (MARS) enabled, a failed save rolls back the entire transaction.
 
 To change a limit or a conflict decision, start with a test against the validator using
-[PendingChanges](../MovieAPI.Contracts/BusinessRules/PendingChanges.cs). To change how Data finds affected
+[immutable snapshots](../MovieAPI.Core/Snapshots) and the
+[pending change groups](../MovieAPI.Contracts/BusinessRules/PendingChanges.cs). To change how Data finds affected
 rows or locks them, add a LocalDB integration test as well.
 
 [Architecture tests](../MovieAPI.Tests/MetaTests/ArchitectureTests.cs) check the compiled
@@ -191,8 +276,10 @@ limit and leaves the stored rows alone.
 
 **Why keep the procedure.** The application owns the SQL source and installs it by
 migration. Ranking in SQL keeps review history in the database. Only the changed
-IDs, movie IDs and archive timestamps return to Data. A full refresh can still
-sort and lock many rows. See the [refresh diagram](Documentation/review-refresh.svg)
+IDs, movie IDs and archive timestamps return to Data. The refresh streams those
+changes and retains only tracked updates and potential conflicts. The JSON input
+batch grows with the number of selected movies with reviews. A full refresh can
+still sort and lock many rows. See the [refresh diagram](Documentation/review-refresh.svg)
 and [worked example](https://localhost:7262/docs/business-rules#review-policy).
 
 **Changing providers.** Keep the C# policies and interfaces. Reimplement ranking,
@@ -360,6 +447,20 @@ ambiguous references fail the build. The compiler includes the shared `<design>`
 topics through `BusinessRuleSettings` and the rules through Core models. Building the API
 combines these with marked code and tagged tests in one HTML page beside the assembly.
 
+To change the scope of a rule, update the relevant static readonly `RuleInput<T>`
+and its consuming rule IDs. Select the specific edits, typed keys or settings in
+the expression and pass only those values to helpers. Bind a new input once with
+`.Evaluate(changes)` in `BusinessRuleValidator.Plan`, including its nested
+`Relationships` and `Limits` initializers. Use the resulting plan fields for lookups
+and validation. When several rules share one calculation, list their IDs on that
+input and reuse its result.
+
+The [build tool](../tools/RuleInputs/Program.cs) reads these expressions directly.
+The guide build rejects missing or unknown rule IDs, unused inputs, duplicate
+bindings and helpers that receive the whole frontier. Keep the requirements in
+the XML and test each edit through the unit of work. The guide can only show
+dependencies the code actually reads.
+
 The [PATCH sequence](Documentation/write-path.mmd) and
 [review refresh flowchart](Documentation/review-refresh.mmd) use pre-rendered SVGs
 so Swagger works offline. After editing a diagram, regenerate its SVG from this
@@ -397,6 +498,7 @@ An omitted status means no decision has been recorded.
    Use `<enforcementScope>` to describe which writes and databases the guarantee covers
    and where it ends. Keep assumptions
    about future requirements in `<assumption>`.
+   Associate the rule ID with its executable inputs as described above.
    Group scenarios under `<requiredTests type="…">`. Give each scenario a stable ID
    using the rule ID and a suffix such as `-T01`. Keep existing IDs when reordering.
 

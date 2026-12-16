@@ -61,7 +61,8 @@ public class ServiceBehaviorTests
             PendingChanges = true,
             Movies = RepositoryStub.For<IMovieRepository>((method, args) =>
             {
-                if (method == nameof(IMovieRepository.GetDetailsAsync)) return Task.FromResult<MovieDTO?>(current);
+                if (method == nameof(IMovieRepository.LoadRelatedDataAsync)) return Task.CompletedTask;
+                if (method == nameof(IMovieRepository.GetSummaryAsync)) return Task.FromResult<MovieDTO?>(current);
                 Assert.Equal(nameof(IMovieRepository.StageUpdateAsync), method);
                 staged = Assert.IsType<MovieDTO>(args![0]);
                 return Task.CompletedTask;
@@ -122,7 +123,7 @@ public class ServiceBehaviorTests
         {
             Movies = RepositoryStub.For<IMovieRepository>((method, _) =>
             {
-                Assert.Equal(nameof(IMovieRepository.GetDetailsAsync), method);
+                Assert.Equal(nameof(IMovieRepository.GetSummaryAsync), method);
                 return Task.FromResult<MovieDTO?>(movie);
             })
         };
@@ -335,7 +336,7 @@ public class ServiceBehaviorTests
         {
             Movies = RepositoryStub.For<IMovieRepository>((name, _) =>
             {
-                Assert.Equal(nameof(IMovieRepository.GetDetailsAsync), name);
+                Assert.Equal(nameof(IMovieRepository.GetSummaryAsync), name);
                 return Task.FromResult<MovieDTO?>(movie);
             })
         };
@@ -433,17 +434,14 @@ public class ServiceBehaviorTests
         };
         var work = new TestUnitOfWork
         {
-            Movies = RepositoryStub.For<IMovieRepository>((_, _) =>
-                Task.FromResult<MovieDTO?>(new MovieDTO
-                {
-                    Id = movie.Id, Title = movie.Title,
-                    Actors = [new ActorDTO { Id = actor.Id, Name = "Alex", LastName = "Rivera" }]
-                })),
-            Actors = RepositoryStub.For<IActorRepository>((name, _) =>
+            Movies = RepositoryStub.For<IMovieRepository>((method, args) =>
             {
-                Assert.Equal(nameof(IActorRepository.GetActorAsync), name);
-                return Task.FromResult<ActorDTO?>(new ActorDTO { Id = actor.Id, Name = "Alex", LastName = "Rivera" });
-            })
+                Assert.Equal(nameof(IMovieRepository.GetForCastAssignmentAsync), method);
+                Assert.Equal(movie.Id, args![0]);
+                Assert.Equal(actor.Id, args[1]);
+                return Task.FromResult<bool?>(true);
+            }),
+            Actors = RepositoryStub.Unexpected<IActorRepository>()
         };
         IActorService service = ServiceManager.Create(work).Actors;
 

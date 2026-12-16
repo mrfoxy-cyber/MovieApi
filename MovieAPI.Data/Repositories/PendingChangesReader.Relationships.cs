@@ -1,81 +1,86 @@
+using System.Collections.Immutable;
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.ChangeTracking;
+using MovieAPI.Contracts.BusinessRules;
 using MovieAPI.Core.Models;
 
 namespace MovieAPI.Data.Repositories;
 
 internal sealed partial class PendingChangesReader
 {
-    /// <summary>Check duplicates within this save and against unchanged movies. Excluding replaced titles lets a film keep its own title during an edit.</summary>
-    private async Task ReadTitlesAsync(List<EntityEntry> movies)
-    {
-        var titles = movies.Where(e => Writes(e, nameof(MovieMetadata.Title)))
-            .Select(e => ((MovieMetadata)e.Entity).Title).ToArray();
-        if (titles.Length == 0) return;
+    private readonly RelationshipPlan changes = plan.Relationships;
 
-        // A movie can keep its own title, including a change in capitalization.
-        var replaced = movies.Where(e => e.State == EntityState.Deleted || Writes(e, nameof(MovieMetadata.Title)))
-            .Select(e => Id(e)).ToArray();
-        facts.Titles = titles;
-        facts.StoredTitleMatch = await context.MovieMetadata.AnyAsync(m => !replaced.Contains(m.Id) && titles.Contains(m.Title));
+    public async Task<RelationshipFacts> ReadRelationshipsAsync()
+    {
+        var (movieHasDetails, budgetHasOwner) = await ReadDetailsAsync();
+        return new RelationshipFacts
+        {
+            MovieHasDetails = movieHasDetails,
+            BudgetHasOwner = budgetHasOwner,
+            TitleExists = !changes.Titles.IsEmpty && await ReadTitlesAsync(),
+            CreditExists = !changes.Membership.IsEmpty && await ReadCastMembershipAsync(),
+            ActorsWithMovies = await ReadActorDeletionsAsync(),
+            GenresWithMovies = await ReadGenreDeletionsAsync()
+        };
     }
 
-    /// <summary>Check both ends of a details row so a movie cannot acquire two sets of details and two films cannot share a budget.</summary>
-    private async Task ReadDetailsAsync(List<EntityEntry> details)
+    private Task<bool> ReadTitlesAsync()
     {
-        var links = details.Where(e => Writes(e, nameof(MovieDetails.MovieId)) ||
-            Writes(e, nameof(MovieDetails.BudgetId))).ToArray();
-        if (links.Length == 0) return;
-
-        var replaced = links.Concat(details.Where(e => e.State == EntityState.Deleted)).Select(e => Id(e)).ToArray();
-        var existing = context.Set<MovieDetails>().Where(d => !replaced.Contains(d.Id));
-
-        var movies = links.Select(e => Id(e, nameof(MovieDetails.MovieId))).ToArray();
-        facts.DetailMovieIds = movies;
-        facts.StoredMovieLink = await existing.AnyAsync(d => movies.Contains(d.MovieId));
-
-        var budgets = links.Select(e => Id(e, nameof(MovieDetails.BudgetId))).ToArray();
-        facts.DetailBudgetIds = budgets;
-        facts.StoredBudgetLink = await existing.AnyAsync(d => budgets.Contains(d.BudgetId));
+        var titles = changes.Titles.Select(e => e.Title).ToArray();
+        var replaced = changes.Titles.Select(e => e.MovieId).Concat(changes.DeletedMovies).ToArray();
+        return context.MovieMetadata.AnyAsync(m => !replaced.Contains(m.Id) && titles.Contains(m.Title));
     }
 
-    /// <summary>Compare exact movie and actor pairs. Matching the two ID lists separately could mistake a credit on another film for a duplicate.</summary>
-    private async Task ReadCastMembershipAsync(List<EntityEntry> credits)
+    /// <summary>One read checks both owners. A partial edit replaces only the key it writes.</summary>
+    private async Task<(bool Movie, bool Budget)> ReadDetailsAsync()
     {
-        var added = credits.Where(e => e.State == EntityState.Added)
-            .Select(e => (MovieId: Id(e, "MovieId"), ActorId: Id(e, "ActorId"))).ToHashSet();
-        if (added.Count == 0) return;
+        if (changes.Details.IsEmpty) return default;
+        var movies = changes.Details.Select(d => d.MovieId).OfType<int>().Where(id => id > 0).ToArray();
+        var budgets = changes.Details.Select(d => d.BudgetId).OfType<int>().Where(id => id > 0).ToArray();
+        if (movies.Length == 0 && budgets.Length == 0) return default;
 
-        var movies = added.Select(c => c.MovieId).Distinct().ToArray();
-        var actors = added.Select(c => c.ActorId).Distinct().ToArray();
-        var existing = await context.MovieMetadata.Where(m => movies.Contains(m.Id))
-            .SelectMany(m => m.Actors.Where(a => actors.Contains(a.Id)),
-                (m, a) => new { MovieId = m.Id, ActorId = a.Id }).ToListAsync();
-        facts.AddedCredits.UnionWith(added);
-        facts.StoredCredits.AddRange(existing.Select(c => (c.MovieId, c.ActorId)));
+        var deleted = changes.DeletedDetails;
+        var moved = changes.Details.Where(d => d.MovieId.HasValue).Select(d => d.DetailsId).Concat(deleted).ToArray();
+        var reassigned = changes.Details.Where(d => d.BudgetId.HasValue).Select(d => d.DetailsId).Concat(deleted).ToArray();
+        var owners = await context.Set<MovieDetails>().Select(d => new
+            {
+                Movie = movies.Contains(d.MovieId) && !moved.Contains(d.Id),
+                Budget = budgets.Contains(d.BudgetId) && !reassigned.Contains(d.Id)
+            })
+            .Where(d => d.Movie || d.Budget).Distinct().ToArrayAsync();
+        return (owners.Any(d => d.Movie), owners.Any(d => d.Budget));
     }
 
-    /// <summary>Find the pending and stored links that would survive each deletion.</summary>
-    /// <remarks>A stored reference may disappear when a movie moves or is deleted in the same operation. New links in the change tracker can also prevent a deletion that looks safe in SQL alone.</remarks>
-    private async Task ReadDeletionsAsync(TrackedChanges changes)
+    /// <summary>Check exact credit pairs in SQL. One match suffices for the duplicate-credit error.</summary>
+    private Task<bool> ReadCastMembershipAsync()
     {
+        var pairs = JsonSerializer.Serialize(changes.Membership);
+        return context.Database.SqlQuery<int>($"""
+            SELECT 1 AS [Value] FROM OPENJSON({pairs}) WITH (MovieId int, ActorId int) p
+            JOIN dbo.MovieActor c ON c.MovieId = p.MovieId AND c.ActorId = p.ActorId
+            """).AnyAsync();
+    }
+
+    private async Task<ImmutableArray<int>> ReadActorDeletionsAsync()
+    {
+        var actors = ImmutableArray.CreateBuilder<int>();
         foreach (var actorId in changes.DeletedActors)
         {
-            var credits = changes.Credits.Where(e => Id(e, "ActorId") == actorId).ToArray();
-            var removed = credits.Where(e => e.State == EntityState.Deleted).Select(e => Id(e, "MovieId"))
-                .Concat(changes.Movies.Where(e => e.State == EntityState.Deleted).Select(e => Id(e))).ToArray();
-            facts.DeletedActors.Add(new(actorId, credits.Any(e => e.State == EntityState.Added),
-                await context.MovieMetadata.AnyAsync(m => !removed.Contains(m.Id) && m.Actors.Any(a => a.Id == actorId))));
+            var removed = changes.RemovedCredits.Where(c => c.ActorId == actorId).Select(c => c.MovieId)
+                .Concat(changes.DeletedMovies).ToArray();
+            if (await context.MovieMetadata.AnyAsync(m => !removed.Contains(m.Id) && m.Actors.Any(a => a.Id == actorId)))
+                actors.Add(actorId);
         }
+        return actors.ToImmutable();
+    }
 
-        foreach (var genreId in changes.DeletedGenres)
-        {
-            var moved = changes.Movies.Where(e => e.State == EntityState.Deleted || Writes(e, nameof(MovieMetadata.GenreId)))
-                .ToArray();
-            var replaced = moved.Select(e => Id(e)).ToArray();
-            facts.DeletedGenres.Add(new(genreId,
-                moved.Any(e => e.State != EntityState.Deleted && Id(e, "GenreId") == genreId),
-                await context.MovieMetadata.AnyAsync(m => m.GenreId == genreId && !replaced.Contains(m.Id))));
-        }
+    private async Task<ImmutableArray<int>> ReadGenreDeletionsAsync()
+    {
+        var ids = changes.DeletedGenres;
+        if (ids.IsEmpty) return [];
+        var replaced = changes.Genres.Select(g => g.MovieId).Concat(changes.DeletedMovies).ToArray();
+        var genres = ids.ToArray();
+        return [.. await context.MovieMetadata.Where(m => genres.Contains(m.GenreId) && !replaced.Contains(m.Id))
+            .Select(m => m.GenreId).Distinct().ToArrayAsync()];
     }
 }

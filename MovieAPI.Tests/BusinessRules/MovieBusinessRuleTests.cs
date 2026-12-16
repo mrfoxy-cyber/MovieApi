@@ -14,24 +14,24 @@ public class MovieBusinessRuleTests
     public void CastLimitDistinguishesAssignmentsFromMovieEditsAndPolicyChanges()
     {
         var settings = new BusinessRuleSettings { MaxActorsPerDocumentary = 2 };
-        Assert.Null(settings.ValidateCast("Drama", 3, 1, false));
-        Assert.Null(settings.ValidateCast("Documentary", 1, 1, false));
-        Assert.Null(settings.ValidateCast("Documentary", 3, -1, false));
-        var assignment = Assert.IsType<ConflictError>(settings.ValidateCast("Documentary", 2, 1, false));
+        Assert.Null(settings.ValidateCast("Drama", 4, true, false));
+        Assert.Null(settings.ValidateCast("Documentary", 2, true, false));
+        Assert.Null(settings.ValidateCast("Documentary", 2, false, false));
+        var assignment = Assert.IsType<ConflictError>(settings.ValidateCast("Documentary", 3, true, false));
         Assert.Equal(ErrorMessages.GenreActorLimitReached("Documentary", 2), assignment.Message);
-        var edit = Assert.IsType<ValidationError>(settings.ValidateCast("documentary", 3, 0, false));
+        var edit = Assert.IsType<ValidationError>(settings.ValidateCast("documentary", 3, false, false));
         Assert.Equal("GenreId", edit.Field);
-        Assert.IsType<ConflictError>(settings.ValidateCast("Documentary", 3, 0, true));
+        Assert.IsType<ConflictError>(settings.ValidateCast("Documentary", 3, false, true));
     }
 
     [Fact]
     public void BudgetLimitsAreInclusiveAndPreserveFailureKinds()
     {
         var settings = new BusinessRuleSettings { MinMovieBudget = 10, MaxDocumentaryBudget = 100 };
-        Assert.Null(settings.ValidateMinimumBudget(10));
+        Assert.Null(BudgetRules.ValidateMinimumBudget(settings.MinMovieBudget, 10));
         Assert.Null(settings.ValidateGenreBudget("Documentary", 100, "EUR", false));
         Assert.Null(settings.ValidateGenreBudget("Comedy", 101, "EUR", false));
-        Assert.IsType<ValidationError>(settings.ValidateMinimumBudget(9.9999m));
+        Assert.IsType<ValidationError>(BudgetRules.ValidateMinimumBudget(settings.MinMovieBudget, 9.9999m));
         var edit = Assert.IsType<ValidationError>(settings.ValidateGenreBudget("Documentary", 100.0001m, "EUR", false));
         Assert.Equal("BudgetAmount", edit.Field);
         Assert.Equal(ErrorMessages.DocumentaryBudgetLimitExceeded("EUR", 100), edit.Message);

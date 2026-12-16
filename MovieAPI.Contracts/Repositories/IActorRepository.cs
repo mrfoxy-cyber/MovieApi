@@ -6,6 +6,7 @@ namespace MovieAPI.Contracts.Repositories;
 public interface IActorRepository
 {
     Task<ActorDTO?> GetActorAsync(int actorId);
+    Task<bool> AnyAsync(int actorId);
     Task<PagedResult<ActorDTO>> GetAllActorsAsync(PagingParameters paging);
     Task<PagedResult<ActorDTO>> GetActorsByMovieIdAsync(int movieId, PagingParameters paging);
     Task<PagedResult<ActorDTO>> GetActorsByBirthYearAsync(int birthYear, PagingParameters paging);

@@ -6,4 +6,5 @@
   <Project Path="../MovieAPI.Services/MovieAPI.Services.csproj" Id="b4a8974d-bef9-42a4-9206-0eb3be4a1b72" />
   <Project Path="MovieAPI.Exercise5.csproj" />
   <Project Path="../MovieAPI.Tests/MovieAPI.Tests.csproj" />
+  <Project Path="../tools/RuleInputs/RuleInputs.csproj" />
 </Solution>

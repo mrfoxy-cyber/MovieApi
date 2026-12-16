@@ -12,6 +12,18 @@ public abstract class ServiceControllerBase : ControllerBase
     /// <returns>A validation problem (400), a missing resource (404) or a conflict (409).</returns>
     protected ActionResult ToErrorResult<T>(ServiceResult<T> result)
     {
+        if (result.Errors is { } errors)
+        {
+            if (result.Error == ServiceError.Conflict)
+                return Problem(statusCode: 409, title: ApiMessages.ConflictTitle, detail: result.Message,
+                    extensions: new Dictionary<string, object?> { ["errors"] = errors });
+
+            foreach (var (field, messages) in errors)
+                foreach (var message in messages)
+                    ModelState.AddModelError(field, message);
+            return ValidationProblem(ModelState);
+        }
+
         if (result.Error == ServiceError.Validation)
         {
             ModelState.AddModelError(result.Field ?? string.Empty, result.Message!);

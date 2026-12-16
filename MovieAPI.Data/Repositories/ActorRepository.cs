@@ -21,6 +21,9 @@ public class ActorRepository(MovieContext context) : IActorRepository
     public Task<ActorDTO?> GetActorAsync(int actorId) =>
         context.ActorView.SingleOrDefaultAsync(actor => actor.Id == actorId);
 
+    public Task<bool> AnyAsync(int actorId) =>
+        context.Actor.AnyAsync(actor => actor.Id == actorId);
+
     /// <summary>Order by the unique actor ID so actors with identical names have a stable position across pages.</summary>
     public Task<PagedResult<ActorDTO>> GetAllActorsAsync(PagingParameters paging) =>
         context.ActorView.OrderBy(actor => actor.Id).ToPagedResultAsync(paging);
@@ -108,15 +111,13 @@ public class ActorRepository(MovieContext context) : IActorRepository
         context.Actor.Remove(actor);
     }
 
-    /// <summary>Link existing rows through the tracked movie collection so EF stages a cast entry for validation.</summary>
-    /// <remarks>Loading the actor's current credits costs more as the filmography grows, but allows a local duplicate check before adding the link.</remarks>
-    public async Task StageActorAssignmentToMovieAsync(int actorId, int movieId)
+    /// <summary>Stage only the credit. The unit of work verifies both keys and exact pair membership.</summary>
+    public Task StageActorAssignmentToMovieAsync(int actorId, int movieId)
     {
-        var actor = await context.Actor.Include(item => item.Movies)
-            .SingleAsync(item => item.Id == actorId);
-        var movie = await context.MovieMetadata.SingleAsync(item => item.Id == movieId);
-        if (!actor.Movies.Any(assigned => assigned.Id == movieId))
-            actor.Movies.Add(movie);
+        var credits = context.Set<Dictionary<string, object>>("MovieActor");
+        if (!credits.Local.Any(c => (int)c["MovieId"] == movieId && (int)c["ActorId"] == actorId))
+            credits.Add(new() { ["MovieId"] = movieId, ["ActorId"] = actorId });
+        return Task.CompletedTask;
     }
 
     private static ActorDTO ToDto(Actor actor) => new()

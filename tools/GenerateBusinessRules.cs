@@ -10,6 +10,7 @@ using Microsoft.Build.Utilities;
 public sealed class GenerateBusinessRules : Task
 {
     [Required] public string Definitions { get; set; }
+    [Required] public string RuleInputs { get; set; }
     [Required] public ITaskItem[] ImplementationDocs { get; set; }
     [Required] public ITaskItem[] Sources { get; set; }
     public ITaskItem[] TestSources { get; set; } = new ITaskItem[0];
@@ -36,6 +37,18 @@ public sealed class GenerateBusinessRules : Task
 
             catalogue.Add(id, rule);
         }
+
+        foreach (var input in XDocument.Load(RuleInputs).Root.Elements("input"))
+        {
+            var id = (string)input.Attribute("rule");
+            if (catalogue.TryGetValue(id, out var rule))
+                rule.Add(input);
+            else
+                Log.LogError($"Unknown business rule '{id}' on {input.Attribute("name").Value}.");
+        }
+
+        foreach (var rule in catalogue.Where(entry => !entry.Value.Elements("input").Any()))
+            Log.LogError($"Business rule '{rule.Key}' has no executable frontier input in the validation plan.");
 
         foreach (var source in TestSources.OrderBy(item => item.ItemSpec, StringComparer.Ordinal))
             ReadTestLinks(source.GetMetadata("FullPath"));
@@ -107,7 +120,8 @@ public sealed class GenerateBusinessRules : Task
         else
             return null;
         if (type == "UnitOfWork" || type == "IUnitOfwork" || type == "UnitOfWorkAttribute" ||
-            type == "PendingChangesReader" || type == "ReviewRefresh" || type == "ServiceInterceptor")
+            type == "PendingChangesReader" || type == "TrackedChanges" || type == "MovieLimitCheck" ||
+            type == "ReviewRefresh" || type == "ServiceInterceptor")
             group = "Unit of work";
 
         var key = path.Substring(separator + 1);

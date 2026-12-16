@@ -1,5 +1,8 @@
+using System.Linq.Expressions;
 using System.Reflection;
 using System.Xml.Linq;
+using MovieAPI.Contracts.BusinessRules;
+using MovieAPI.Core.Changes;
 using MovieAPI.Core.Models;
 using MovieAPI.Tests.Fixtures;
 using Xunit;
@@ -20,6 +23,97 @@ public class BusinessRuleCoverageTests
                 $"Place BusinessRule traits on individual tests in {test.DeclaringType!.Name}.");
             Assert.Empty(Traits(test.DeclaringType!, "TestCase"));
         }
+    }
+
+    [Fact]
+    public void EveryRuleHasExecutableInputsAndSharedExpressionsLinkBackToAllConsumers()
+    {
+        var inputs = GuideInputs();
+        foreach (var group in inputs.GroupBy(row => row.Input))
+        {
+            var consumers = group.Select(row => row.Rule).Distinct().Order().ToArray();
+            Assert.Single(group.Select(row => row.Target).Distinct());
+            foreach (var row in group)
+            {
+                Assert.Equal(consumers.Where(rule => rule != row.Rule), row.Shared.Order());
+                Assert.Equal(consumers, group.Where(other => other.Path == row.Path).Select(other => other.Rule).Order());
+            }
+        }
+
+        var fields = new[] { typeof(ValidationPlan), typeof(RelationshipPlan), typeof(MovieLimitPlan) }
+            .SelectMany(type => type.GetProperties())
+            .Where(p => p.SetMethod != null && p.PropertyType != typeof(RelationshipPlan) &&
+                p.PropertyType != typeof(MovieLimitPlan) && p.PropertyType != typeof(ChangeFrontier) &&
+                !typeof(LambdaExpression).IsAssignableFrom(p.PropertyType));
+        Assert.Equal(fields.Select(p => p.Name).Order(), inputs.Select(row => row.Target).Distinct().Order());
+    }
+
+    [Fact]
+    public void FrontierIndexLinksEachEditToEveryConsumingRuleOnce()
+    {
+        var index = TableRows("frontier-index").ToDictionary(row => row.Element("th")!.Value,
+            row => row.Descendants("a").Select(a => a.Attribute("href")!.Value).ToArray());
+        var inputs = GuideInputs().GroupBy(row => row.Path).ToArray();
+        Assert.Equal(inputs.Length, index.Count);
+        foreach (var group in inputs)
+            Assert.Equal(group.Select(row => $"#{row.Rule}-inputs").Distinct().Order(), index[group.Key]);
+    }
+
+    [Fact]
+    public void GeneratedGuideShowsTheInputsOfEachDocumentaryLimit()
+    {
+        var inputs = GuideInputs();
+        var cast = inputs.Where(row => row.Rule == "BR-005").ToDictionary(row => row.Path);
+        var budget = inputs.Where(row => row.Rule == "BR-006").ToDictionary(row => row.Path);
+        Assert.Equal("ActorRules.IncreasedCasts", cast["AddedCredits"].Input);
+        Assert.Equal("IncreasedCasts", cast["AddedCredits"].Target);
+        Assert.Equal(cast["AddedCredits"].Input, cast["RemovedCredits"].Input);
+        Assert.Equal("AllCasts", cast["Settings.MaxActorsPerDocumentary"].Target);
+        Assert.Equal("AllBudgets", budget["Settings.MaxDocumentaryBudget"].Target);
+        Assert.DoesNotContain("Budgets", cast.Keys);
+        Assert.DoesNotContain("AddedCredits", budget.Keys);
+        Assert.Equal("DetailsIds", budget["Details"].Target);
+        Assert.Equal("BudgetIds", budget["Budgets"].Target);
+        Assert.Equal("CurrencyIds", budget["RenamedCurrencies"].Target);
+        foreach (var path in new[] { "Added.For<MovieMetadata>()", "Genres", "RenamedGenres" })
+        {
+            Assert.Contains("BR-006", cast[path].Shared);
+            Assert.Contains("BR-005", budget[path].Shared);
+            Assert.Equal(cast[path].Input, budget[path].Input);
+            Assert.Equal(path == "RenamedGenres" ? "GenreIds" : "MovieIds", cast[path].Target);
+        }
+    }
+
+    private sealed record GuideInput(string Rule, string Path, string Input, string Target, string[] Shared);
+    private static readonly string Guide = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "BusinessRules.html"));
+
+    private static IEnumerable<XElement> TableRows(string id)
+    {
+        var start = Guide.IndexOf($"<table id=\"{id}\">", StringComparison.Ordinal);
+        Assert.True(start >= 0, $"Missing table {id}.");
+        var end = Guide.IndexOf("</table>", start, StringComparison.Ordinal);
+        return XElement.Parse(Guide[start..(end + "</table>".Length)]).Element("tbody")!.Elements("tr");
+    }
+
+    private static List<GuideInput> GuideInputs()
+    {
+        var inputs = new List<GuideInput>();
+        foreach (var rule in SourceRules().Select(r => r.Attribute("id")!.Value))
+        {
+            var rows = TableRows($"{rule}-inputs");
+            Assert.NotEmpty(rows);
+            foreach (var row in rows)
+            {
+                var cells = row.Elements("td").ToArray();
+                var shared = cells[2].Elements("a").Select(a =>
+                {
+                    Assert.Equal("#" + a.Value, (string?)a.Attribute("href"));
+                    return a.Value;
+                }).ToArray();
+                inputs.Add(new(rule, row.Element("th")!.Value, cells[0].Value, cells[1].Value, shared));
+            }
+        }
+        return inputs;
     }
 
     [Fact]

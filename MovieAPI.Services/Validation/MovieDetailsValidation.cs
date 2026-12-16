@@ -16,13 +16,12 @@ internal static class MovieDetailsValidation
         fields.BudgetAmount is not null || fields.CurrencyId is not null;
 
     // A movie can have no details. Once requested, all four values are needed for staging.
-    internal static ValidationError? ValidateDetails(IMovieDetailFields fields)
+    internal static IEnumerable<ValidationError> ValidateDetails(IMovieDetailFields fields)
     {
-        if (fields.LanguageId is null) return new ValidationError(ErrorMessages.LanguageIdRequired, nameof(fields.LanguageId));
-        if (fields.CurrencyId is null) return new ValidationError(ErrorMessages.CurrencyIdRequired, nameof(fields.CurrencyId));
-        if (fields.BudgetAmount is null) return new ValidationError(ErrorMessages.BudgetAmountRequired, nameof(fields.BudgetAmount));
-        if (ValidateSynopsis(fields.Synopsis) is { } synopsisError) return synopsisError;
-
-        return BudgetValidation.ValidateAmount(fields.BudgetAmount.Value);
+        if (fields.LanguageId is null) yield return new ValidationError(ErrorMessages.LanguageIdRequired, nameof(fields.LanguageId));
+        if (fields.CurrencyId is null) yield return new ValidationError(ErrorMessages.CurrencyIdRequired, nameof(fields.CurrencyId));
+        if (fields.BudgetAmount is null) yield return new ValidationError(ErrorMessages.BudgetAmountRequired, nameof(fields.BudgetAmount));
+        else if (BudgetValidation.ValidateAmount(fields.BudgetAmount.Value) is { } amountError) yield return amountError;
+        if (ValidateSynopsis(fields.Synopsis) is { } synopsisError) yield return synopsisError;
     }
 }
