@@ -1,12 +1,11 @@
 using Microsoft.EntityFrameworkCore;
-using MovieAPI.Contracts.Repositories;
 using MovieAPI.Contracts.DTOs;
-using MovieAPI.Core.Models;
 using MovieAPI.Contracts.Pagination;
-using MovieAPI.Data.Extensions;
-
+using MovieAPI.Contracts.Repositories;
+using MovieAPI.Contracts.Validation;
 using MovieAPI.Core.Errors;
-using MovieAPI.Contracts.BusinessRules;
+using MovieAPI.Core.Models;
+using MovieAPI.Data.Extensions;
 
 namespace MovieAPI.Data.Repositories
 {
@@ -19,13 +18,12 @@ namespace MovieAPI.Data.Repositories
     public class MovieRepository : IMovieRepository
     {
         private readonly MovieContext _context;
+        private readonly IValidationService _validation;
 
-        private readonly IBusinessRuleValidator _rules;
-
-        public MovieRepository(MovieContext context, IBusinessRuleValidator rules)
+        public MovieRepository(MovieContext context, IValidationService validation)
         {
             _context = context;
-            _rules = rules;
+            _validation = validation;
         }
 
         /// <summary>Take an update lock on the movie before checking its current cast.</summary>
@@ -220,7 +218,7 @@ namespace MovieAPI.Data.Repositories
         /// <remarks>Validating first keeps a rejected input from leaving a partial edit in the shared change tracker.</remarks>
         private void ApplyFields(MovieMetadata metadata, IMovieWrite proposed, bool updateDetails)
         {
-            var hasDetails = _rules.ValidateMovieWrite(proposed, updateDetails);
+            _validation.ValidateMovieWrite(proposed, updateDetails, out var hasDetails).ThrowIfInvalid();
 
             metadata.Title = proposed.Title;
             metadata.Year = proposed.Year;

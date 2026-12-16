@@ -20,6 +20,31 @@ namespace MovieAPI.Tests.Endpoints;
 public class MovieDetailsHttpTests : DatabaseFixture
 {
     [Fact]
+    public async Task CountryPatchDistinguishesOmittedEmptyAndNullInStorageAndJson()
+    {
+        var movie = await CreateMovieAsync(movieKey: "m01");
+        var url = $"/api/v2/movies/{movie.Id}";
+        await using var request = CreateContext();
+        await using var app = await V2ControllerTests.StartApp(TestPersistence.Work(request));
+        using var client = app.GetTestClient();
+
+        await CheckPatchAsync("""{"op":"replace","path":"/year","value":2025}""", "Sweden");
+        await CheckPatchAsync("""{"op":"replace","path":"/country","value":""}""", "");
+        await CheckPatchAsync("""{"op":"replace","path":"/movie/country","value":null}""", null);
+
+        async Task CheckPatchAsync(string operation, string? expected)
+        {
+            using var body = new StringContent($"[{operation}]", Encoding.UTF8, "application/json-patch+json");
+            using var response = await client.PatchAsync(url, body);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            var stored = await Db.MovieMetadata.Select(m => m.Country).SingleAsync();
+            Assert.Equal(expected, stored);
+            var read = await client.GetFromJsonAsync<JsonElement>(url);
+            Assert.Equal(expected, read.GetProperty("country").GetString());
+        }
+    }
+
+    [Fact]
     [Trait("BusinessRule", "BR-004")]
     [Trait("TestCase", "BR-004-T04")]
     public async Task MetadataPutPreservesDetailsAndOnlyExplicitDeleteRemovesTheirBudget()
@@ -37,7 +62,7 @@ public class MovieDetailsHttpTests : DatabaseFixture
             Country = movie.Country, GenreId = movie.GenreId
         });
         Assert.Equal(HttpStatusCode.NoContent, put.StatusCode);
-        var saved = await client.GetFromJsonAsync<MovieDetailDTO>(url + "/details");
+        var saved = await client.GetFromJsonAsync<MovieDetailResponse>(url + "/details");
         Assert.Equal("Retitled", saved!.Movie.Title);
         Assert.Equal(original.Synopsis, saved.Details!.Synopsis);
         Assert.Equal(original.Budget.Amount, saved.Details.BudgetAmount);
@@ -48,7 +73,7 @@ public class MovieDetailsHttpTests : DatabaseFixture
         Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);
         Assert.False(await Db.Set<MovieDetails>().AnyAsync());
         Assert.False(await Db.Set<Budget>().AnyAsync());
-        var remaining = await client.GetFromJsonAsync<MovieDetailDTO>(url + "/details");
+        var remaining = await client.GetFromJsonAsync<MovieDetailResponse>(url + "/details");
         Assert.Equal(saved.Movie, remaining!.Movie);
         Assert.Null(remaining.Details);
         Assert.Equal(movie.Actors.Select(a => a.Id).Order(), remaining.Actors.Select(a => a.Id).Order());
@@ -108,7 +133,7 @@ public class MovieDetailsHttpTests : DatabaseFixture
         using var incomplete = await client.PutAsJsonAsync(url, new { synopsis = "Incomplete" });
         Assert.Equal(HttpStatusCode.BadRequest, incomplete.StatusCode);
 
-        var result = await client.GetFromJsonAsync<MovieDetailDTO>(url);
+        var result = await client.GetFromJsonAsync<MovieDetailResponse>(url);
         Assert.Equal(movie.Title, result!.Movie.Title);
         Assert.Equal("Revised", result.Details!.Synopsis);
         Assert.Equal(1_000_000m, result.Details.BudgetAmount);
@@ -162,7 +187,7 @@ public class MovieDetailsHttpTests : DatabaseFixture
             var problem = await rejected.Content.ReadFromJsonAsync<JsonElement>();
             var message = problem.GetProperty("errors").GetProperty("Details")[0].GetString();
             Assert.Contains($"PUT {url}/details", message);
-            var unchanged = await client.GetFromJsonAsync<MovieDetailDTO>(url + "/details");
+            var unchanged = await client.GetFromJsonAsync<MovieDetailResponse>(url + "/details");
             Assert.Equal(2026, unchanged!.Movie.Year);
             Assert.Null(unchanged.Details);
             Assert.Equal(1, await Db.Set<Budget>().CountAsync());
@@ -192,7 +217,7 @@ public class MovieDetailsHttpTests : DatabaseFixture
         Assert.False(json.GetProperty("movie").TryGetProperty("budgetAmount", out _));
         Assert.Equal(777m, json.GetProperty("details").GetProperty("budgetAmount").GetDecimal());
         Assert.Equal("/movie/title", json.GetProperty("patchedFields")[0].GetString());
-        var read = await client.GetFromJsonAsync<MovieDetailDTO>(url + "/details");
+        var read = await client.GetFromJsonAsync<MovieDetailResponse>(url + "/details");
         Assert.Equal("Edited", read!.Movie.Title);
         Assert.Equal("Updated", read.Details!.Synopsis);
         Assert.Equal(777m, read.Details.BudgetAmount);

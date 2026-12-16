@@ -1,3 +1,5 @@
+using MovieAPI.Contracts.Validation;
+
 namespace MovieAPI.Contracts.ServiceResults;
 
 public enum ServiceError
@@ -18,28 +20,33 @@ public interface IServiceResult
 public sealed class ServiceResult<T> : IServiceResult
 {
     private Func<int, Task<T>>? createValueAfterSave;
-    public T? Value { get; private set; }
-    public ServiceError? Error { get; }
-    public string? Message { get; }
-    public string? Field { get; }
-    public bool IsSuccess => Error is null;
-
-    private ServiceResult(T? value, ServiceError? error, string? message, string? field)
+    public T? Value
     {
-        Value = value;
-        Error = error;
-        Message = message;
-        Field = field;
+        get
+        {
+            if (!IsSuccess) throw new InvalidOperationException("A failed service result has no value.");
+            if (createValueAfterSave is not null)
+                throw new InvalidOperationException("The result is unavailable until the save completes.");
+            return field;
+        }
+        private set;
     }
 
-    public static ServiceResult<T> Success(T value) => new(value, null, null, null);
+    public ServiceError? Error { get; private init; }
+    public string? Message { get; private init; }
+    public string? Field { get; private init; }
+    public bool IsSuccess => Error is null;
+
+    private ServiceResult() { }
+
+    public static ServiceResult<T> Success(T value) => new() { Value = value };
 
     // The interceptor calls the factory after EF has populated database-generated values.
     public static ServiceResult<T> SuccessAfterSave(Func<T> createValue) =>
         SuccessAfterSave(_ => Task.FromResult(createValue()));
 
     public static ServiceResult<T> SuccessAfterSave(Func<int, Task<T>> createValue) =>
-        new(default, null, null, null) { createValueAfterSave = createValue };
+        new() { createValueAfterSave = createValue ?? throw new ArgumentNullException(nameof(createValue)) };
 
     IServiceResult IServiceResult.AsFailure(ServiceError error, string message, string? field) =>
         Failure(error, message, field);
@@ -51,6 +58,9 @@ public sealed class ServiceResult<T> : IServiceResult
         createValueAfterSave = null;
     }
 
+    public static ServiceResult<T> Failure(ValidationError error) =>
+        Failure(error is ConflictError ? ServiceError.Conflict : ServiceError.Validation, error.Message, error.Field);
+
     public static ServiceResult<T> Failure(ServiceError error, string message, string? field = null)
-        => new(default, error, message, field);
+        => new() { Error = error, Message = message, Field = field };
 }

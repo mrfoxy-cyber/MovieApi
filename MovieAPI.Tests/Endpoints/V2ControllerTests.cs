@@ -24,6 +24,35 @@ namespace MovieAPI.Tests.Endpoints;
 public class V2ControllerTests
 {
     [Theory]
+    [Trait("Priority", "Critical")]
+    [InlineData("POST", "movies", "Title")]
+    [InlineData("PUT", "movies/7", "Title")]
+    [InlineData("POST", "genres", "Name")]
+    [InlineData("PUT", "genres/7", "Name")]
+    public async Task RequiredTextRejectsNullAndEmptyBeforeSaving(string method, string route, string field)
+    {
+        var work = new TestUnitOfWork();
+        await using var app = await StartApp(work);
+        using var client = app.GetTestClient();
+        foreach (var value in new string?[] { null, "", "   " })
+        {
+            var input = new Dictionary<string, object?>
+            {
+                [field] = value, ["Year"] = 2025, ["Duration"] = 120, ["GenreId"] = 1
+            };
+            using var request = new HttpRequestMessage(new HttpMethod(method), $"/api/v2/{route}")
+            {
+                Content = JsonContent.Create(input)
+            };
+            using var response = await client.SendAsync(request);
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.True(problem.GetProperty("errors").TryGetProperty(field, out _));
+            Assert.Equal(0, work.SaveCalls);
+        }
+    }
+
+    [Theory]
     [Trait("Priority", "High")]
     [InlineData("actors/Create", "StageName", 200)]
     [InlineData("genres", "Name", 100)]
@@ -439,6 +468,7 @@ public class V2ControllerTests
     [InlineData("/details", "null", HttpStatusCode.BadRequest)]
     [InlineData("/movie/actors/0/name", "\"Changed\"", HttpStatusCode.BadRequest)]
     [InlineData("/year", "0", HttpStatusCode.BadRequest)]
+    [InlineData("/title", "null", HttpStatusCode.BadRequest, "Title", "Please enter a movie title.")]
     [InlineData("/languageId", "null", HttpStatusCode.BadRequest, "LanguageId", "Language ID is required.")]
     [InlineData("/currencyId", "null", HttpStatusCode.BadRequest, "CurrencyId", "Currency ID is required.")]
     [InlineData("/budgetAmount", "null", HttpStatusCode.BadRequest, "BudgetAmount", "Budget amount is required.")]

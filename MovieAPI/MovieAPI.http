@@ -1,15 +1,31 @@
-@MovieAPI_HostAddress = http://localhost:5204
+@MovieAPI_HostAddress = https://localhost:7262
 @movieId = 1
 
 ### 1. Find a movie and copy its id into @movieId above
 GET {{MovieAPI_HostAddress}}/api/v2/movies
 Accept: application/json
 
-### 2. Inspect movie, details, actors and reviews. Repeat after changing the movie.
+### 2. Compare the flat v2 MovieDTO with the compact v3 MovieV3Response
+GET {{MovieAPI_HostAddress}}/api/v2/movies/{{movieId}}
+Accept: application/json
+
+### 3. V3 returns only id, title and releaseYear
+GET {{MovieAPI_HostAddress}}/api/v3/movies/{{movieId}}
+Accept: application/json
+
+### 4. MovieDetailResponse includes movie, optional details, actors and active reviews
 GET {{MovieAPI_HostAddress}}/api/v2/movies/{{movieId}}/details
 Accept: application/json
 
-### 3. Create or replace details. Choose existing language and currency IDs.
+### 5. Inspect active reviews for the selected movie
+GET {{MovieAPI_HostAddress}}/api/v2/movies/{{movieId}}/reviews
+Accept: application/json
+
+### 6. Compare report totals, which include archived ratings
+GET {{MovieAPI_HostAddress}}/api/v2/reports/movies/average-ratings
+Accept: application/json
+
+### 7. Development database only. This PUT creates or replaces details. Choose existing language and currency IDs.
 PUT {{MovieAPI_HostAddress}}/api/v2/movies/{{movieId}}/details
 Content-Type: application/json
 
@@ -20,7 +36,7 @@ Content-Type: application/json
   "currencyId": 1
 }
 
-### 4. Change the year and an existing budget together.
+### 8. Change the year and an existing budget together. MoviePatchResponse includes patchedFields.
 PATCH {{MovieAPI_HostAddress}}/api/v2/movies/{{movieId}}
 Content-Type: application/json-patch+json
 

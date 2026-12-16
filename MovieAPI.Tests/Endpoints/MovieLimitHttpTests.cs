@@ -55,7 +55,7 @@ public class MovieLimitHttpTests : DatabaseFixture
         }
 
         Assert.Contains("Archived 3", notice);
-        var saved = await client.GetFromJsonAsync<MovieDetailDTO>(url + "/details");
+        var saved = await client.GetFromJsonAsync<MovieDetailResponse>(url + "/details");
         Assert.Equal(year, saved!.Movie.Year);
         Assert.Equal(ids.Skip(3), saved.Reviews.Select(r => r.Id));
         Assert.Null(saved.ReviewLimitNotice);
@@ -85,7 +85,7 @@ public class MovieLimitHttpTests : DatabaseFixture
         var original = Assert.Single(saved.Reviews, review => review.Id == ids[3]);
         Assert.Equal((original.Id, original.ReviewerName, original.Rating, original.Comment),
             (reactivated!.Id, reactivated.ReviewerName, reactivated.Rating, reactivated.Comment));
-        var afterDelete = await client.GetFromJsonAsync<MovieDetailDTO>(url + "/details");
+        var afterDelete = await client.GetFromJsonAsync<MovieDetailResponse>(url + "/details");
         Assert.Equal(ids.Skip(3), afterDelete!.Reviews.Select(r => r.Id));
         Assert.Equal(8, await Db.Review.CountAsync());
 
@@ -95,7 +95,7 @@ public class MovieLimitHttpTests : DatabaseFixture
             """, Encoding.UTF8, "application/json-patch+json");
         using var restored = await client.PatchAsync(url, correction);
         Assert.Equal(HttpStatusCode.OK, restored.StatusCode);
-        var result = await restored.Content.ReadFromJsonAsync<MovieDetailDTO>();
+        var result = await restored.Content.ReadFromJsonAsync<MovieDetailResponse>();
         Assert.Contains("Restored 3", result!.ReviewLimitNotice);
         Assert.Equal(ids, result.Reviews.Select(r => r.Id));
         Assert.False(await Db.Review.AnyAsync(r => r.ArchivedAtUtc != null));

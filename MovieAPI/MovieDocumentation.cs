@@ -30,21 +30,21 @@ internal static class MovieDocumentation
         options.Document.AddDocumentTransformer((document, _, _) =>
         {
             document.Info.Title = "Movie API";
-            document.Info.Description = $"[Business rules and test plan]({RulesPath}) · [Architecture]({RulesPath}#architecture) · [Write sequence diagram]({RulesPath}#write-path)" +
-                                        $" · [Review refresh diagram]({RulesPath}#review-refresh) · [Implementation documentation]({RulesPath}#implementation)";
+            document.Info.Description = $"[Business rules and test plan]({RulesPath}) · [Architecture]({RulesPath}#architecture) · [Validation and business rules]({RulesPath}#fields) · [Error handling]({RulesPath}#errors) · [Write sequence diagram]({RulesPath}#write-path)" +
+                                        $" · [Review refresh diagram]({RulesPath}#review-refresh) · [Why SQL Server ranks reviews]({RulesPath}#review-policy) · [Implementation documentation]({RulesPath}#implementation)";
             if (document.Info.Version == "2.0")
                 document.Info.Description = $"""
                     {document.Info.Description} · [Report calculations]({RulesPath}#reports)
 
                     <details>
                     <summary>How a movie PATCH works · Interception, unit of work and business rules</summary>
-                    <p>MoviePatchMapper converts JSON Patch to typed replacements. The interceptor starts a transaction before MovieService runs. The unit of work validates all pending edits together before saving. <a href="{WriteDiagram}">View full size</a></p>
+                    <p>MoviePatchMapper converts JSON Patch to typed replacements. The interceptor starts a transaction before MovieService runs. ValidationService checks the written fields. BusinessRuleValidator checks pending edits together. If it returns an error, the unit of work stops the write and rolls back. <a href="{WriteDiagram}">View full size</a></p>
                     <a href="{WriteDiagram}"><img src="{WriteDiagram}" alt="Movie PATCH sequence showing commit on success and rollback on a business rule exception." /></a>
                     </details>
 
                     <details>
                     <summary>How the background service and unit of work share review refresh</summary>
-                    <p>A new review needs an immediate update. A film can also cross the age threshold without a write. Both paths call ReviewRefresh.ApplyAsync. <a href="{RefreshDiagram}">View full size</a></p>
+                    <p>A new review needs an immediate update. A film can also cross the age threshold without a write. Both paths call ReviewRefresh.ApplyAsync. Services calculates the limit from the stored settings and the UTC year. SQL Server ranks reviews and updates visibility in the same transaction. <a href="{RefreshDiagram}">View full size</a></p>
                     <a href="{RefreshDiagram}"><img src="{RefreshDiagram}" alt="API writes refresh affected movies before commit. The scheduled worker checks all movies with reviews in a separate transaction. Both apply the same limits and SQL ranking." /></a>
                     </details>
                     """;
@@ -108,8 +108,8 @@ internal static class MovieDocumentation
                 "year" => "**Required** · Release year",
                 "duration" => "**Required** · Running time in seconds",
                 "country" => type == typeof(MovieCreateDTO)
-                    ? "**Optional** · Production country"
-                    : "**Optional** · Omit to clear the production country.",
+                    ? "**Optional** · Production country. Text is trimmed. An empty string stays empty."
+                    : "**Optional** · Omit or send null to clear the country. Text is trimmed. An empty string stays empty.",
                 "genreId" => "**Optional** if you supply genre. Use an existing genre ID.",
                 "genre" => "**Optional** if you supply genreId. Use an existing genre name.",
                 "synopsis" => "**Optional group** · Include all four detail fields or omit all four.",

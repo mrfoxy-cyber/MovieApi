@@ -11,5 +11,5 @@ public class GenreDTO
     {
         get => field;
         set => field = TextCleanup.Trim(value);
-    } = string.Empty;
+    }
 }

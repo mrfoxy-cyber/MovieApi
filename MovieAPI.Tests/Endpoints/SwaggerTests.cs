@@ -49,8 +49,11 @@ public class SwaggerTests : DatabaseFixture
             var description = info.GetProperty("description").GetString();
             Assert.Contains("](/docs/business-rules)", description);
             Assert.Contains("/docs/business-rules#architecture", description);
+            Assert.Contains("/docs/business-rules#fields", description);
+            Assert.Contains("/docs/business-rules#errors", description);
             Assert.Contains("/docs/business-rules#write-path", description);
             Assert.Contains("/docs/business-rules#review-refresh", description);
+            Assert.Contains("/docs/business-rules#review-policy", description);
             Assert.Contains("/docs/business-rules#implementation", description);
             if (version == 2)
             {
@@ -71,9 +74,13 @@ public class SwaggerTests : DatabaseFixture
                 var group = paths.GetProperty(path).GetProperty("get").GetProperty("tags")[0].GetString();
                 return tags[group!];
             }
+            var schemas = document.GetProperty("components").GetProperty("schemas");
             if (version == 2)
             {
-                var schemas = document.GetProperty("components").GetProperty("schemas");
+                var details = schemas.GetProperty("MovieDetailResponse").GetProperty("properties");
+                foreach (var field in new[] { "movie", "details", "actors", "reviews" })
+                    Assert.True(details.TryGetProperty(field, out _), field);
+                Assert.True(schemas.TryGetProperty("MoviePatchResponse", out _));
                 foreach (var name in new[] { "MovieCreateDTO", "MovieUpdateDTO" })
                 {
                     var schema = schemas.GetProperty(name);
@@ -93,6 +100,8 @@ public class SwaggerTests : DatabaseFixture
             }
             else
             {
+                var compact = schemas.GetProperty("MovieV3Response").GetProperty("properties");
+                Assert.Equal(new[] { "id", "releaseYear", "title" }, compact.EnumerateObject().Select(p => p.Name).Order());
                 Assert.Single(tags);
                 Assert.Contains("V3 is read-only", GroupNote("/api/v3/movies/{id}"));
             }
@@ -110,9 +119,14 @@ public class SwaggerTests : DatabaseFixture
         var documents = await Task.WhenAll(GetPathsAsync(2), GetPathsAsync(3));
         var guide = await client.GetStringAsync("/docs/business-rules");
         Assert.Contains("id=\"architecture\"", guide);
+        Assert.Contains("id=\"fields\"", guide);
+        Assert.Contains("id=\"errors\"", guide);
+        Assert.Contains("ThrowIfInvalid", guide);
+        Assert.Contains("id=\"review-policy\"", guide);
+        Assert.Contains("href=\"#review-policy\"", guide);
         VerifyImplementationDocs(guide);
         await VerifyDiagramAsync(client, guide, "write-path",
-            "ServiceInterceptor", "UnitOfWork", "BusinessRuleValidator", "Commit", "Roll back");
+            "ServiceInterceptor", "UnitOfWork", "ValidationService", "BusinessRuleValidator", "Return error", "Commit", "Roll back");
         await VerifyDiagramAsync(client, guide, "review-refresh",
             "ReviewRefreshService", "UnitOfWork.AfterSaveAsync", "RunScheduledReviewRefreshAsync",
             "ReviewRefresh.ApplyAsync", "ReviewRules.GetReviewLimit", "dbo.RefreshActiveReviews");
@@ -197,6 +211,8 @@ public class SwaggerTests : DatabaseFixture
             ("Exercise5", "ReviewRefreshService", "T:MovieAPI.BackgroundServices.ReviewRefreshService", "remarks"),
             ("Data", "ReportRepository", "P:MovieAPI.Data.Repositories.ReportRepository.Genres", "remarks"),
             ("Data", "UnitOfWork", "M:MovieAPI.Data.Repositories.UnitOfWork.SavePendingChangesAsync", "summary"),
+            ("Services", "ValidationService", "T:MovieAPI.Services.Validation.ValidationService", "summary"),
+            ("Contracts", "IValidationService", "T:MovieAPI.Contracts.Validation.IValidationService", "summary"),
             ("Services", "BusinessRuleValidator", "T:MovieAPI.Services.BusinessRules.BusinessRuleValidator", "summary"),
             ("Data", "PendingChangesReader", "T:MovieAPI.Data.Repositories.PendingChangesReader", "summary"),
             ("Contracts", "IBusinessRuleValidator", "T:MovieAPI.Contracts.BusinessRules.IBusinessRuleValidator", "summary"),

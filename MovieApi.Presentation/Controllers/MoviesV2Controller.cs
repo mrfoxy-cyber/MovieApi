@@ -71,14 +71,14 @@ public class MoviesV2Controller(IServiceManager services) : ServiceControllerBas
     /// <response code="404">No movie has this ID.</response>
     [HttpGet("{id:int}")]
     [MapToApiVersion("3.0")]
-    [ProducesResponseType<MovieV3DTO>(StatusCodes.Status200OK)]
+    [ProducesResponseType<MovieV3Response>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
-    public async Task<ActionResult<MovieV3DTO>> GetMovieV3(int id)
+    public async Task<ActionResult<MovieV3Response>> GetMovieV3(int id)
     {
         var movie = await services.Movies.GetMovieByIdAsync(id);
         if (movie is null) return NotFound();
 
-        return Ok(new MovieV3DTO
+        return Ok(new MovieV3Response
         {
             Id = movie.Id,
             Title = movie.Title,
@@ -92,13 +92,13 @@ public class MoviesV2Controller(IServiceManager services) : ServiceControllerBas
     /// <response code="404">No movie has this ID.</response>
     [HttpGet("{id:int}/details")]
     [MapToApiVersion("2.0")]
-    [ProducesResponseType<MovieDetailDTO>(StatusCodes.Status200OK)]
+    [ProducesResponseType<MovieDetailResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
-    public async Task<ActionResult<MovieDetailDTO>> GetMovieDetails(int id)
+    public async Task<ActionResult<MovieDetailResponse>> GetMovieDetails(int id)
     {
         var movie = await services.Movies.GetMovieByIdAsync(id);
         if (movie is null) return NotFound();
-        return Ok(MovieDetailDTO.From(movie));
+        return Ok(MovieDetailResponse.From(movie));
     }
 
     /// <summary>Creates or replaces only the movie details and budget.</summary>
@@ -205,7 +205,7 @@ public class MoviesV2Controller(IServiceManager services) : ServiceControllerBas
     public async Task<IActionResult> PatchMovie(int id, [FromBody] JsonPatchDocument<MovieDTO> patchDocument)
     {
         var result = await services.Movies.PatchMovieAsync(id, MoviePatchMapper.Map(patchDocument));
-        if (result is { Error: ServiceError.Validation, Field: nameof(MovieDetailDTO.Details) })
+        if (result is { Error: ServiceError.Validation, Field: nameof(MovieDetailResponse.Details) })
         {
             ModelState.AddModelError(result.Field, $"This movie has no details yet. Create them first with PUT /api/v2/movies/{id}/details.");
             return ValidationProblem(ModelState);
@@ -214,7 +214,7 @@ public class MoviesV2Controller(IServiceManager services) : ServiceControllerBas
 
         var fields = patchDocument.Operations.Select(operation => operation.path!)
             .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
-        return Ok(new MoviePatchResponse(fields, MovieDetailDTO.From(result.Value!)));
+        return Ok(new MoviePatchResponse(fields, MovieDetailResponse.From(result.Value!)));
     }
 
     /// <summary>Deletes a movie.</summary>

@@ -1,5 +1,5 @@
 using MovieAPI.Contracts.BusinessRules;
-using MovieAPI.Contracts.Repositories;
+using MovieAPI.Contracts.Validation;
 using MovieAPI.Core.Errors;
 using MovieAPI.Core.Models;
 
@@ -9,9 +9,6 @@ namespace MovieAPI.Services.BusinessRules;
 /// <remarks>All inputs are plain values. The same rules apply to service calls and standalone unit of work saves.</remarks>
 public sealed class BusinessRuleValidator : IBusinessRuleValidator
 {
-    public bool ValidateMovieWrite(IMovieWrite movie, bool updateDetails) =>
-        MovieRules.ValidateWrite(movie, updateDetails);
-
     public bool RequiresBudgetCheck(string genre) => GenreRules.IsDocumentary(genre);
 
     public ReviewSchedule GetReviewSchedule(BusinessRuleSettings settings, bool scheduled) =>
@@ -20,35 +17,51 @@ public sealed class BusinessRuleValidator : IBusinessRuleValidator
     public int GetReviewLimit(BusinessRuleSettings settings, int releaseYear, int currentYear) =>
         settings.GetReviewLimit(releaseYear, currentYear);
 
-    public void ValidateRefresh(ReviewRefreshPlan plan, IEnumerable<int> moviesWithNewArchives) =>
+    public ConflictError? ValidateRefresh(ReviewRefreshPlan plan, IEnumerable<int> moviesWithNewArchives) =>
         ReviewRules.ValidateRefresh(plan, moviesWithNewArchives);
 
-    public ReviewRefreshPlan Validate(PendingChanges changes)
+    public ReviewRefreshPlan PlanReviewRefresh(PendingChanges changes) => ReviewRules.Plan(changes);
+
+    /// <summary>Return the first failure in the same order used for a save. The caller handles rollback and review planning.</summary>
+    public ValidationError? Validate(PendingChanges changes)
     {
-        foreach (var reference in changes.References) ValidateReference(reference);
-        MovieRules.Validate(changes);
-        BudgetRules.ValidateOwnership(changes);
-        ActorRules.ValidateMembership(changes);
-        foreach (var actor in changes.DeletedActors) ActorRules.ValidateDeletion(actor);
-        foreach (var genre in changes.DeletedGenres) GenreRules.ValidateDeletion(genre);
+        foreach (var reference in changes.References)
+            if (ValidateReference(reference) is { } missing) return missing;
 
-        if (changes.WrittenAmounts.Count > 0 || changes.Casts.Count > 0 || changes.Budgets.Count > 0)
+        var conflict = MovieRules.ValidateTitles(changes)
+            ?? MovieDetailsRules.ValidateOwnership(changes)
+            ?? BudgetRules.ValidateOwnership(changes)
+            ?? ActorRules.ValidateMembership(changes);
+        if (conflict is not null) return conflict;
+
+        foreach (var actor in changes.DeletedActors)
+            if (ActorRules.ValidateDeletion(actor) is { } actorError) return actorError;
+        foreach (var genre in changes.DeletedGenres)
+            if (GenreRules.ValidateDeletion(genre) is { } genreError) return genreError;
+
+        if (changes.WrittenAmounts.Count == 0 && changes.Casts.Count == 0 && changes.Budgets.Count == 0)
+            return null;
+
+        var settings = changes.Settings ?? throw new InvalidOperationException("Missing limits for the pending save.");
+        foreach (var amount in changes.WrittenAmounts)
+            if (settings.ValidateMinimumBudget(amount) is { } minimumError) return minimumError;
+        foreach (var cast in changes.Casts)
         {
-            var settings = changes.Settings ?? throw new InvalidOperationException("Missing limits for the pending save.");
-            foreach (var amount in changes.WrittenAmounts) settings.ValidateMinimumBudget(amount);
-            foreach (var cast in changes.Casts)
-                settings.ValidateCast(cast.Genre, cast.StoredCount, cast.Change, cast.RuleOrGenreChanged);
-            foreach (var budget in changes.Budgets)
-                settings.ValidateGenreBudget(budget.Genre, budget.Amount, budget.Currency, budget.RuleOrLookupChanged);
+            var error = settings.ValidateCast(cast.Genre, cast.StoredCount, cast.Change, cast.RuleOrGenreChanged);
+            if (error is not null) return error;
         }
-
-        return ReviewRules.Plan(changes);
+        foreach (var budget in changes.Budgets)
+        {
+            var error = settings.ValidateGenreBudget(budget.Genre, budget.Amount, budget.Currency, budget.RuleOrLookupChanged);
+            if (error is not null) return error;
+        }
+        return null;
     }
 
     // BR-011 start
-    private static void ValidateReference(ReferenceCheck reference)
+    private static ValidationError? ValidateReference(ReferenceCheck reference)
     {
-        if (reference.RequestedCount == reference.StoredCount) return;
+        if (reference.RequestedCount == reference.StoredCount) return null;
         var message = reference.Field switch
         {
             nameof(MovieMetadata.GenreId) => ErrorMessages.GenreNotFound,
@@ -61,42 +74,7 @@ public sealed class BusinessRuleValidator : IBusinessRuleValidator
             nameof(Review.MovieId) => ErrorMessages.MovieNotFound,
             _ => throw new ArgumentOutOfRangeException(nameof(reference))
         };
-        throw new BusinessRuleValidationException(message, reference.Field);
+        return new ValidationError(message, reference.Field);
     }
     // BR-011 finish
-
-    public void ValidateField(FieldWrite field)
-    {
-        switch (field)
-        {
-            case TextLength text when text.Length > text.Maximum:
-                var message = text.Field == nameof(MovieMetadata.Title)
-                    ? string.Format(ErrorMessages.MovieTitleTooLong, text.Field, text.Maximum)
-                    : ErrorMessages.TextTooLong(text.Field, text.Maximum);
-                throw new BusinessRuleValidationException(message, text.Field);
-            case MovieTitle title:
-                MovieRules.ValidateTitle(title.Title);
-                break;
-            case ReleaseYear year:
-                MovieRules.ValidateYear(year.Year, year.Creating);
-                break;
-            case Duration duration:
-                MovieRules.ValidateDuration(duration.Seconds);
-                break;
-            case RequiredText text when string.IsNullOrWhiteSpace(text.Value):
-                throw text.Field switch
-                {
-                    TextField.Name => new BusinessRuleValidationException(ErrorMessages.NameRequired, nameof(Person.Name)),
-                    TextField.LastName => new BusinessRuleValidationException(ErrorMessages.LastNameRequired, nameof(Person.LastName)),
-                    TextField.GenreName => new BusinessRuleValidationException(ErrorMessages.GenreNameRequired, nameof(Genre.Name)),
-                    TextField.Synopsis => new BusinessRuleValidationException(ErrorMessages.SynopsisRequired, nameof(MovieDetails.Synopsis)),
-                    _ => new ArgumentOutOfRangeException(nameof(field))
-                };
-            case BudgetAmount budget when BudgetRules.BudgetAmountError(budget.Amount) is { } error:
-                throw new BusinessRuleValidationException(error, nameof(IMovieDetailFields.BudgetAmount));
-            case ReviewRating review:
-                ReviewRules.ValidateRating(review.Rating);
-                break;
-        }
-    }
 }

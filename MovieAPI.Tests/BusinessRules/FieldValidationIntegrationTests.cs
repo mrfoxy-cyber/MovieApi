@@ -198,6 +198,28 @@ public class FieldValidationIntegrationTests : DatabaseFixture
     }
 
     [Fact]
+    public async Task BlankGenreProducesTheSameErrorBeforeStagingAndDuringSave()
+    {
+        await using var request = CreateContext();
+        var work = TestPersistence.Work(request);
+        var genres = ServiceManager.Create(work).Genres;
+
+        var result = await genres.CreateGenreAsync(new GenreCreateDTO { Name = " " });
+        Assert.Equal(ServiceError.Validation, result.Error);
+        Assert.Equal(nameof(Genre.Name), result.Field);
+        Assert.Equal(ErrorMessages.GenreNameRequired, result.Message);
+        Assert.False(work.HasPendingChanges());
+
+        work.Genres.StageInsert("Unrelated");
+        work.Genres.StageInsert(" ");
+        var rejected = await Assert.ThrowsAsync<BusinessRuleValidationException>(work.SaveChangesAsync);
+        Assert.Equal(result.Field, rejected.Field);
+        Assert.Equal(result.Message, rejected.Message);
+        Assert.False(work.HasPendingChanges());
+        Assert.False(await Db.Genre.AnyAsync(g => g.Name == "Unrelated" || g.Name == ""));
+    }
+
+    [Fact]
     public async Task IncompleteDtoFailsBeforeChangingTheTrackedMovie()
     {
         var movie = await CreateMovieAsync(movieKey: "m01");

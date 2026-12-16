@@ -1,58 +1,106 @@
-# Database migrations: step by step
+# Database migrations
 
-Use a migration after changing database-related entities or Fluent API configuration.
-Changing only a repository, controller, or DTO normally does not need a migration.
+Use this guide to set up a local database or ship a schema, procedure or trigger change.
+A response rename or a change to a C# rule normally needs only a rebuild.
+Changing a configured value in `dbo.BusinessRuleSettings` is a data update.
 
-Before starting: **Save All** (`Ctrl + Shift + S`) and make sure the solution builds.
+## Apply existing migrations
 
-In Visual Studio, open:
+Start here for a fresh checkout. Check `ConnectionStrings:MovieContext` in the
+[API configuration](MovieAPI/appsettings.json) and any environment overrides.
+Choose a development database. The API seeds sample data in Development and
+expects the schema and procedures to be installed before startup.
 
-**Tools → NuGet Package Manager → Package Manager Console**
-
-## 1. Add the migration
-
-Replace `MyChangeName` with a new, descriptive name for your change.
-
-```powershell
-Add-Migration MyChangeName -Project MovieAPI.Data -StartupProject MovieAPI.Exercise5 -Context MovieContext
-```
-
-This creates files in `MovieAPI.Data/Migrations`. **It does not update the database yet.**
-
-Open the new migration's `.cs` file and check that `Up()` contains the changes you intended.
-For example, our delete-protection migration changes foreign keys, without deleting tables or rows.
-
-**Already created the migration? Skip this step.**
-
-## 2. Update the database
-
-Use the same migration name as in step 1:
+In Visual Studio, open [MovieAPI.slnx](MovieAPI/MovieAPI.slnx), save your changes and
+build the solution. Open **Tools > NuGet Package Manager > Package Manager Console**.
+List migrations, then apply pending ones through the latest version.
 
 ```powershell
-Update-Database MyChangeName -Project MovieAPI.Data -StartupProject MovieAPI.Exercise5 -Context MovieContext
+Get-Migration -Project MovieAPI.Data -StartupProject MovieAPI.Exercise5 -Context MovieContext
+Update-Database -Project MovieAPI.Data -StartupProject MovieAPI.Exercise5 -Context MovieContext
 ```
 
-This applies the migration to the database configured by the API project's connection string.
-Check that the command finishes successfully.
-
-For our existing delete-protection migration, the command is:
+Alternatively, with `dotnet ef` available, run this from the repository root.
 
 ```powershell
-Update-Database ProtectGenreAndActorDeletion -Project MovieAPI.Data -StartupProject MovieAPI.Exercise5 -Context MovieContext
+dotnet ef database update --project MovieAPI.Data --startup-project MovieAPI/MovieAPI.Exercise5.csproj --context MovieContext
 ```
 
-## If something fails
+Use one method. A named target selects a specific version. Selecting an older
+migration can roll back later changes and remove data. Leave the target out for routine updates.
 
-- **Build failed:** open **View → Error List**, fix the first build error, save, and try again.
-- **Migration name already exists:** if the migration is already correct, go to step 2 using its name.
-- **Unexpected table or column deletions in `Up()`:** review the migration before updating the database.
+## Add a migration
 
-## What the project options mean
+1. Edit the model or mapping, save and build. In Package Manager Console, replace
+   `MyChangeName` with a descriptive name.
 
-| Option | Meaning |
+   ```powershell
+   Add-Migration MyChangeName -Project MovieAPI.Data -StartupProject MovieAPI.Exercise5 -Context MovieContext
+   ```
+
+2. Inspect `Up()`, `Down()` and the snapshot in [Migrations](MovieAPI.Data/Migrations).
+   Check for unintended drops, data loss, changes to constraints and assumptions
+   about existing rows. Generating files leaves the database unchanged.
+3. For custom SQL, include the installation and rollback steps described below.
+4. [Apply the migration](#apply-existing-migrations) to a development database.
+   Check both a clean install and the upgrade from the previous version when changing existing data.
+
+## Change a stored procedure or trigger
+
+[MovieAPI.Data.csproj](MovieAPI.Data/MovieAPI.Data.csproj) embeds the [SQL files](MovieAPI.Data/Sql).
+[MigrationScripts.InstallScript](MovieAPI.Data/Migrations/MigrationScripts.cs) reads
+the named resource and adds its SQL to the migration. Editing a script and rebuilding
+does not rerun an already applied migration.
+
+For example, [MoveReviewPolicyToUnitOfWork](MovieAPI.Data/Migrations/20261216131431_MoveReviewPolicyToUnitOfWork.cs)
+replaces the review triggers, installs the procedures and two remaining triggers,
+then refreshes existing movies once. Its `Up()` includes this call.
+
+```csharp
+migrationBuilder.InstallScript("Sql.Procedures.RefreshActiveReviews");
+```
+
+For a later change, keep the script referenced by the previous migration available
+with its original behavior. Give the revised definition a new resource name and
+install it in a new migration. A SQL-only migration may initially have empty
+methods. Add the new script in `Up()` and restore the previous definition in
+`Down()`. This keeps fresh installs and upgrades consistent when a procedure
+signature or an earlier backfill depends on the old version.
+
+For review changes, verify the [procedure](MovieAPI.Data/Sql/Procedures/RefreshActiveReviews.sql)
+and [caller](MovieAPI.Data/Repositories/ReviewRefresh.cs) together. The input is
+a JSON array of `MovieId` and `ActiveLimit` pairs. Each changed row returns `Id`,
+`MovieId` and `ArchivedAtUtc`. The [service rules](MovieAPI.Services/BusinessRules/ReviewRules.cs)
+calculate limits and check the result before the transaction commits.
+
+## Verify the installation
+
+Run these read-only checks in the target database. Expect the intended migration,
+a procedure ID and one settings row.
+
+```sql
+SELECT TOP (1) MigrationId FROM dbo.__EFMigrationsHistory ORDER BY MigrationId DESC;
+SELECT OBJECT_ID(N'dbo.RefreshActiveReviews', N'P') AS ReviewProcedureId;
+SELECT Id, MaxReviewsPerMovie, MaxReviewsPerOlderMovie, OlderMovieAgeThreshold,
+       AutomaticReviewRefreshEnabled, ReviewRefreshIntervalMinutes
+FROM dbo.BusinessRuleSettings WHERE Id = 1;
+```
+
+Run the integration suite from the repository root on Windows with LocalDB.
+Each database fixture applies migrations to a separate temporary database.
+
+```powershell
+dotnet test MovieAPI.Tests --filter "Category=Integration"
+```
+
+## Troubleshooting
+
+| Symptom | Check |
 |---|---|
-| `-Project MovieAPI.Data` | The project containing `MovieContext` and the migration files |
-| `-StartupProject MovieAPI.Exercise5` | The runnable API project that supplies configuration |
-| `-Context MovieContext` | The EF Core context to use |
+| Build failed | Fix the first build error and save all files. The startup project also builds the business rules guide. |
+| Migration name already exists | Inspect the existing migration and its applied status before creating another. |
+| Missing table or procedure at startup | Check the database selected by the API and the migration command, then list pending migrations. |
+| Missing embedded SQL script | Match the resource name, path and casing under `MovieAPI.Data/Sql`. Omit the `.sql` extension in `InstallScript`. |
+| Review counts lag after a direct SQL edit | See [review visibility](MovieAPI/ReadMe.md#how-review-visibility-works). A scheduled run or manual unit of work refresh reconciles the stored rows. |
 
-Reference: [Microsoft's EF Core Package Manager Console documentation](https://learn.microsoft.com/en-us/ef/core/cli/powershell).
+[EF Core Package Manager Console reference](https://learn.microsoft.com/en-us/ef/core/cli/powershell) | [Local setup](README.md#run-locally)

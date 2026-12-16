@@ -26,7 +26,7 @@ config:
 ---
 sequenceDiagram
     accTitle: How Movie API saves a movie PATCH
-    accDescr: The interceptor runs MovieService inside a unit of work. The validator checks all pending changes together. A successful save and any review refresh commit together. A rule exception rolls the transaction back.
+    accDescr: ServiceInterceptor runs MovieService in a serializable transaction. ValidationService checks the input and written fields. Data combines stored rows with pending edits. BusinessRuleValidator in Services checks the proposed state. The save and any review refresh commit together. The validator returns an error to the unit of work, which raises the write exception and rolls back.
     participant C as Controller
     participant I as ServiceInterceptor
     participant U as UnitOfWork
@@ -38,15 +38,15 @@ sequenceDiagram
     I->>U: [UnitOfWork]<br/>Start transaction
     U->>D: Begin serializable transaction
     I->>M: PatchMovieAsync
-    M->>M: Check input<br/>and stage edits
+    M->>M: ValidationService<br/>then stage edits
     M-->>I: Successful result
     I->>U: SaveChangesAsync<br/>if edits are pending
     U->>D: Read rows and limits
-    U->>V: Validate pending changes<br/>in Services
+    U->>V: Apply business rules<br/>to pending changes
     Note over U,V: Check the final genre, cast<br/>and budget together
     alt Rules pass
         rect rgb(236, 248, 243)
-            V-->>U: Return save plan
+            V-->>U: Checks pass, plan refresh
             U->>D: EF Core saves the changes
             U->>D: AfterSaveAsync refreshes reviews if needed
             U-->>I: Saved entry count
@@ -56,7 +56,7 @@ sequenceDiagram
         end
     else A business rule fails
         rect rgb(255, 244, 233)
-            V-->>U: Validation or conflict exception
+            V-->>U: Return error or conflict
             U->>D: Roll back
             U-->>I: Propagate exception
             I-->>C: Error → 400 or 409

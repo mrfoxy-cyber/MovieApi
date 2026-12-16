@@ -1,5 +1,5 @@
 using MovieAPI.Contracts.BusinessRules;
-using MovieAPI.Core.Errors;
+using MovieAPI.Contracts.Validation;
 using MovieAPI.Core.Models;
 
 namespace MovieAPI.Services.BusinessRules;
@@ -12,18 +12,14 @@ public static class ReviewRules
         new(!scheduled || settings.AutomaticReviewRefreshEnabled,
             TimeSpan.FromMinutes(settings.ReviewRefreshIntervalMinutes));
 
-    internal static void ValidateRating(Rating rating)
-    {
-        if (!Enum.IsDefined(rating))
-            throw new BusinessRuleValidationException(ErrorMessages.RatingOutOfRange, nameof(Review.Rating));
-    }
-
-    // At exactly the configured age the general limit still applies.
+    /// <summary>Use the general limit through the configured age threshold. Above it, use the independent older movie limit.</summary>
+    /// <remarks>The caller supplies the current UTC year. A film released in 2005 qualifies for the older limit in 2026 with a threshold of 20. A 2006 film still uses the general limit.</remarks>
     public static int GetReviewLimit(this BusinessRuleSettings settings, int releaseYear, int currentYear) =>
         releaseYear < currentYear - settings.OlderMovieAgeThreshold
             ? settings.MaxReviewsPerOlderMovie
             : settings.MaxReviewsPerMovie;
 
+    /// <summary>Refresh both ends of a move, movies with changed release years and movies with review edits. A change to either limit or the age threshold affects all reviewed movies.</summary>
     internal static ReviewRefreshPlan Plan(PendingChanges changes)
     {
         var plan = new ReviewRefreshPlan { AllMovies = changes.ReviewLimitsChanged };
@@ -42,10 +38,12 @@ public static class ReviewRules
         return plan;
     }
 
-    internal static void ValidateRefresh(ReviewRefreshPlan plan, IEnumerable<int> moviesWithNewArchives)
+    /// <summary>Reject a transfer or manual reactivation if the refresh archives any review at the destination. A new review can displace an older one.</summary>
+    internal static ConflictError? ValidateRefresh(ReviewRefreshPlan plan, IEnumerable<int> moviesWithNewArchives)
     {
         if (moviesWithNewArchives.Any(plan.ProtectedMovies.Contains))
-            throw new BusinessRuleConflictException("The movie has reached its review limit.");
+            return new ConflictError("The movie has reached its review limit.");
+        return null;
     }
 }
 // BR-003 finish

@@ -4,7 +4,9 @@ using MovieAPI.Contracts.DTOs;
 using MovieAPI.Core.Errors;
 using MovieAPI.Contracts.Pagination;
 using MovieAPI.Contracts.ServiceResults;
+using MovieAPI.Contracts.Validation;
 using MovieAPI.Services.BusinessRules;
+using MovieAPI.Services.Validation;
 
 namespace MovieAPI.Services;
 
@@ -56,10 +58,8 @@ internal sealed class MovieService(IUnitOfwork unitOfWork, TimeProvider clock) :
     [UnitOfWork]
     public async Task<ServiceResult<bool>> PutMovieDetailsAsync(int id, MovieDetailsUpdateDTO request)
     {
-        var inputError = ValidationService.ValidateInput<bool>(request);
-        if (inputError is not null) return inputError;
-        if (BudgetRules.BudgetAmountError(request.BudgetAmount) is { } error)
-            return ServiceResult<bool>.Failure(ServiceError.Validation, error, nameof(request.BudgetAmount));
+        var inputError = ValidationService.ValidateInput(request) ?? BudgetValidation.ValidateAmount(request.BudgetAmount);
+        if (inputError is not null) return ServiceResult<bool>.Failure(inputError);
         if (!await unitOfWork.Movies.AnyAsync(id))
             return ServiceResult<bool>.Failure(ServiceError.NotFound, ErrorMessages.MovieNotFound);
 
@@ -80,12 +80,12 @@ internal sealed class MovieService(IUnitOfwork unitOfWork, TimeProvider clock) :
     [UnitOfWork]
     public async Task<ServiceResult<MovieDTO>> CreateMovieAsync(MovieCreateDTO request)
     {
-        var inputError = ValidationService.ValidateInput<MovieDTO>(request);
-        if (inputError is not null) return inputError;
+        var inputError = ValidationService.ValidateInput(request);
+        if (inputError is not null) return ServiceResult<MovieDTO>.Failure(inputError);
 
         var proposed = new MovieDTO
         {
-            Title = request.Title,
+            Title = request.Title!,
             Year = request.Year,
             Duration = request.Duration,
             Country = request.Country,
@@ -97,7 +97,7 @@ internal sealed class MovieService(IUnitOfwork unitOfWork, TimeProvider clock) :
             CurrencyId = request.CurrencyId
         };
         var error = await PrepareMovieAsync(proposed);
-        if (error is not null) return error;
+        if (error is not null) return ServiceResult<MovieDTO>.Failure(error);
         var assignedId = unitOfWork.Movies.StageInsert(proposed);
         return ServiceResult<MovieDTO>.SuccessAfterSave(() =>
         {
@@ -118,7 +118,7 @@ internal sealed class MovieService(IUnitOfwork unitOfWork, TimeProvider clock) :
         var current = await unitOfWork.Movies.GetDetailsAsync(id);
         if (current is null) return MissingMovie();
         var proposed = current.Copy();
-        proposed.Title = request.Title;
+        proposed.Title = request.Title!;
         proposed.Year = request.Year;
         proposed.Duration = request.Duration;
         proposed.Country = request.Country;
@@ -134,9 +134,9 @@ internal sealed class MovieService(IUnitOfwork unitOfWork, TimeProvider clock) :
     {
         var current = await unitOfWork.Movies.GetDetailsAsync(id);
         if (current is null) return MissingMovie();
-        if (patch.ChangesDetails && !MovieRules.HasDetails(current))
-            return ValidationService.InvalidMovie("This movie has no details yet.", "Details");
-        if (patch.InputError is { } error) return ValidationService.InvalidMovie(error);
+        if (patch.ChangesDetails && !MovieDetailsValidation.HasDetails(current))
+            return ServiceResult<MovieDTO>.Failure(ServiceError.Validation, "This movie has no details yet.", "Details");
+        if (patch.InputError is { } error) return ServiceResult<MovieDTO>.Failure(ServiceError.Validation, error);
 
         var proposed = current.Copy();
         if (patch.Title != null) proposed.Title = patch.Title.Value;
@@ -165,11 +165,11 @@ internal sealed class MovieService(IUnitOfwork unitOfWork, TimeProvider clock) :
     private async Task<ServiceResult<MovieDTO>> PrepareAndStageUpdateAsync(
         MovieDTO proposed, MovieDTO current, bool detailsRequested = false)
     {
-        var inputError = ValidationService.ValidateInput<MovieDTO>(proposed);
-        if (inputError is not null) return inputError;
+        var inputError = ValidationService.ValidateInput(proposed);
+        if (inputError is not null) return ServiceResult<MovieDTO>.Failure(inputError);
 
         var error = await PrepareMovieAsync(proposed, current, detailsRequested);
-        if (error is not null) return error;
+        if (error is not null) return ServiceResult<MovieDTO>.Failure(error);
         await unitOfWork.Movies.StageUpdateAsync(proposed, updateDetails: detailsRequested);
         if (proposed.Year != current.Year && current.Reviews.Count > 0)
         {
@@ -197,12 +197,12 @@ internal sealed class MovieService(IUnitOfwork unitOfWork, TimeProvider clock) :
     /// either ID requires a lookup. Tracking whether the patch targeted details makes an attempt to
     /// clear every field distinguishable from a request that omitted details entirely.
     /// </remarks>
-    private async Task<ServiceResult<MovieDTO>?> PrepareMovieAsync(
+    private async Task<ValidationError?> PrepareMovieAsync(
         MovieDTO proposed, MovieDTO? current = null, bool detailsRequested = false)
     {
         // BR-011 start
-        if (proposed.GenreId is null && string.IsNullOrWhiteSpace(proposed.Genre))
-            return ValidationService.InvalidMovie(ErrorMessages.GenreNameOrIdRequired, nameof(proposed.Genre));
+        var selectionError = GenreValidation.ValidateSelection(proposed);
+        if (selectionError is not null) return selectionError;
 
         if (current is null || proposed.GenreId != current.GenreId || proposed.Genre != current.Genre)
         {
@@ -217,9 +217,9 @@ internal sealed class MovieService(IUnitOfwork unitOfWork, TimeProvider clock) :
         // BR-011 finish
 
         // A PATCH that explicitly clears every detail still needs a field error.
-        if (!detailsRequested && !MovieRules.HasDetails(proposed)) return null;
-        if (MovieRules.ValidateDetails(proposed) is { } error)
-            return ValidationService.InvalidMovie(error.Message, error.Field);
+        if (!detailsRequested && !MovieDetailsValidation.HasDetails(proposed)) return null;
+        if (MovieDetailsValidation.ValidateDetails(proposed) is { } error)
+            return error;
 
         // Resolve display names only for changed IDs. BeforeSaveAsync checks the stored relationships.
         if (current is not null && proposed.LanguageId == current.LanguageId)
@@ -228,7 +228,7 @@ internal sealed class MovieService(IUnitOfwork unitOfWork, TimeProvider clock) :
         {
             var language = await unitOfWork.Movies.GetLanguageAsync(proposed.LanguageId!.Value);
             if (language is null)
-                return ValidationService.InvalidMovie(ErrorMessages.LanguageNotFound, nameof(proposed.LanguageId));
+                return new ValidationError(ErrorMessages.LanguageNotFound, nameof(proposed.LanguageId));
             proposed.Language = language.Name;
         }
 
@@ -238,7 +238,7 @@ internal sealed class MovieService(IUnitOfwork unitOfWork, TimeProvider clock) :
         {
             var currency = await unitOfWork.Movies.GetCurrencyAsync(proposed.CurrencyId!.Value);
             if (currency is null)
-                return ValidationService.InvalidMovie(ErrorMessages.CurrencyNotFound, nameof(proposed.CurrencyId));
+                return new ValidationError(ErrorMessages.CurrencyNotFound, nameof(proposed.CurrencyId));
             proposed.Currency = currency.Name;
         }
         return null;

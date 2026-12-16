@@ -20,7 +20,7 @@ public static class SeedDataExtensions
         context.Set<Currencies>().Load();
         context.Set<Person>().Load();
         context.Actor.Include(actor => actor.Person).Load();
-        context.MovieMetadata.Include(movie => movie.Reviews).Load();
+        context.MovieMetadata.Load();
 
         foreach (var name in new[]
         {
@@ -680,25 +680,10 @@ public static class SeedDataExtensions
         // Keep the definitions above separate from the code that avoids duplicate database rows.
         foreach (var movie in movies)
         {
-            var existing = context.MovieMetadata.Local.FirstOrDefault(saved =>
-                string.Equals(saved.Title, movie.Title, StringComparison.OrdinalIgnoreCase));
-            if (existing is null)
-            {
+            // An existing movie may have been edited, including intentionally cleared fields.
+            if (!context.MovieMetadata.Local.Any(saved =>
+                string.Equals(saved.Title, movie.Title, StringComparison.OrdinalIgnoreCase)))
                 context.MovieMetadata.Add(movie);
-                continue;
-            }
-
-            if (string.IsNullOrWhiteSpace(existing.Country)) existing.Country = movie.Country;
-
-            // Replace only the placeholders produced by the previous seed version.
-            // Existing ratings, reviewers, and manually written comments stay untouched.
-            var reviews = movie.Reviews.ToArray();
-            for (var index = 0; index < reviews.Length; index++)
-            {
-                var oldComment = $"Sample review {index + 1} for {movie.Title}.";
-                foreach (var savedReview in existing.Reviews.Where(review => review.Comment == oldComment))
-                    savedReview.Comment = reviews[index].Comment;
-            }
         }
 
         await scope.ServiceProvider.GetRequiredService<IUnitOfwork>().SaveChangesAsync();
@@ -734,7 +719,7 @@ public static class SeedDataExtensions
             return currency;
         }
 
-        Person GetPerson(string name, string lastName, DateTime birthDate = default)
+        Person GetPerson(string name, string lastName, DateTime? birthDate = null)
         {
             var existing = context.Set<Person>().Local.FirstOrDefault(person =>
                 string.Equals(person.Name, name, StringComparison.OrdinalIgnoreCase) &&

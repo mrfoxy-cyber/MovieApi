@@ -1,14 +1,11 @@
-using MovieAPI.Contracts.BusinessRules;
-using MovieAPI.Services.BusinessRules;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using MovieAPI.Contracts.Repositories;
 using MovieAPI.Contracts.DTOs;
+using MovieAPI.Contracts.Repositories;
 using MovieAPI.Core.Errors;
 using MovieAPI.Core.Models;
 using MovieAPI.Data;
 using MovieAPI.Data.Extensions;
-using MovieAPI.Data.Repositories;
 using MovieAPI.Tests.Fixtures;
 using Xunit;
 
@@ -247,13 +244,12 @@ public class BeforeSaveIntegrationTests : DatabaseFixture
     }
 
     [Fact]
-    public async Task DevelopmentSeedUsesTheSameLimitsAndCanRunTwice()
+    public async Task DevelopmentSeedUsesTheSameLimitsAndPreservesEditsOnRestart()
     {
         await using var services = new ServiceCollection()
             .AddScoped<MovieContext>(_ => CreateContext())
-            .AddScoped<IBusinessRuleValidator, BusinessRuleValidator>()
-            .AddScoped<IUnitOfwork, UnitOfWork>()
-            .BuildServiceProvider();
+            .AddMovieUnitOfWork()
+            .BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
         await Db.Database.ExecuteSqlRawAsync("UPDATE dbo.BusinessRuleSettings SET MaxDocumentaryBudget = 1");
         var failure = await Assert.ThrowsAsync<BusinessRuleConflictException>(() => services.SeedDataAsync());
         Assert.Equal(ErrorMessages.DocumentaryBudgetLimitExceeded("SEK", 1), failure.Message);
@@ -262,7 +258,17 @@ public class BeforeSaveIntegrationTests : DatabaseFixture
         await services.SeedDataAsync();
         var count = await Db.MovieMetadata.CountAsync();
         Assert.True(count > 0);
+        var movie = await Db.MovieMetadata.Include(m => m.Reviews).SingleAsync(m => m.Title == "Lost in Time");
+        Assert.NotNull(movie.Country);
+        movie.Country = null;
+        var review = movie.Reviews.First();
+        review.Comment = $"Sample review 1 for {movie.Title}.";
+        await Db.SaveChangesAsync();
+
         await services.SeedDataAsync();
         Assert.Equal(count, await Db.MovieMetadata.CountAsync());
+        var saved = await Db.MovieMetadata.AsNoTracking().Include(m => m.Reviews).SingleAsync(m => m.Id == movie.Id);
+        Assert.Null(saved.Country);
+        Assert.Equal(review.Comment, saved.Reviews.Single(r => r.Id == review.Id).Comment);
     }
 }

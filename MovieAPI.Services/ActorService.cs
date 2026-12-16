@@ -49,8 +49,10 @@ internal sealed class ActorService(IUnitOfwork unitOfWork) : IActorService
         if (actor is null)
             return ServiceResult<bool>.Failure(ServiceError.NotFound, ErrorMessages.ActorNotFound);
 
-        var existing = ActorRules.CheckAssignment(movie.Actors, actorId, allowExistingAssignment);
-        if (existing is not null) return existing;
+        if (ActorRules.CheckAssignment(movie.Actors, actorId) is { } duplicate)
+            return allowExistingAssignment
+                ? ServiceResult<bool>.Success(true)
+                : ServiceResult<bool>.Failure(duplicate);
 
         await unitOfWork.Actors.StageActorAssignmentToMovieAsync(actorId, movieId);
         return ServiceResult<bool>.Success(true);

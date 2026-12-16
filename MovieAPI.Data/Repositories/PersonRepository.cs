@@ -16,14 +16,13 @@ namespace MovieAPI.Data.Repositories;
 /// </remarks>
 public class PersonRepository(MovieContext context) : IPersonRepository
 {
-    /// <summary>Translate the stored default birth date to null for both SQL projections and in-memory update results.</summary>
-    /// <remarks>This convention keeps an unknown date out of the API, at the cost of reserving the default date for that purpose.</remarks>
+    /// <summary>Share the person mapping between SQL queries and in-memory update results.</summary>
     private static readonly Expression<Func<Person, PersonDTO>> Projection = person => new PersonDTO
     {
         Id = person.Id,
         Name = person.Name,
         LastName = person.LastName,
-        BirthDate = person.BirthDate == default ? null : person.BirthDate
+        BirthDate = person.BirthDate
     };
     private static readonly Func<Person, PersonDTO> ToDto = Projection.Compile();
 
@@ -45,7 +44,7 @@ public class PersonRepository(MovieContext context) : IPersonRepository
 
         person.Name = request.Name;
         person.LastName = request.LastName;
-        person.BirthDate = request.BirthDate ?? default;
+        person.BirthDate = request.BirthDate;
         return ToDto(person);
     }
 }

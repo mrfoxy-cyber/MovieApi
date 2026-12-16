@@ -1,12 +1,14 @@
 using MovieAPI.Contracts.BusinessRules;
 using MovieAPI.Contracts.Repositories;
-using MovieAPI.Data.Repositories;
-using MovieAPI.Services.BusinessRules;
 using MovieAPI.Contracts.Services;
+using MovieAPI.Contracts.Validation;
 using MovieAPI.Core.Models;
 using MovieAPI.Data;
+using MovieAPI.Data.Repositories;
 using MovieAPI.Presentation.Controllers;
 using MovieAPI.Services;
+using MovieAPI.Services.BusinessRules;
+using MovieAPI.Services.Validation;
 using Xunit;
 
 namespace MovieAPI.Tests.MetaTests;
@@ -46,14 +48,17 @@ public class ArchitectureTests
             reference => frameworks.Any(prefix => reference.Name!.StartsWith(prefix, StringComparison.Ordinal)));
     }
 
-    [Fact]
-    public void TheUnitOfWorkRequiresAValidatorThroughContracts()
+    [Theory]
+    [InlineData(typeof(IValidationService), typeof(ValidationService))]
+    [InlineData(typeof(IBusinessRuleValidator), typeof(BusinessRuleValidator))]
+    public void TheUnitOfWorkRequiresBothValidatorsThroughContracts(Type contract, Type implementation)
     {
-        Assert.Same(typeof(IMovieService).Assembly, typeof(IBusinessRuleValidator).Assembly);
-        Assert.Same(typeof(ServiceManager).Assembly, typeof(BusinessRuleValidator).Assembly);
+        Assert.Same(typeof(IMovieService).Assembly, contract.Assembly);
+        Assert.Same(typeof(ServiceManager).Assembly, implementation.Assembly);
+        Assert.True(contract.IsAssignableFrom(implementation));
         Assert.All(typeof(UnitOfWork).GetConstructors(), constructor =>
             Assert.Contains(constructor.GetParameters(), parameter =>
-                parameter.ParameterType == typeof(IBusinessRuleValidator) && !parameter.IsOptional));
+                parameter.ParameterType == contract && !parameter.IsOptional));
     }
 
     [Fact]

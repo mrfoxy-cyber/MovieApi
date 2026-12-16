@@ -18,7 +18,7 @@ config:
 ---
 flowchart TD
     accTitle: Two ways to refresh active reviews
-    accDescr: An API write refreshes affected movies before commit. ReviewRefreshService starts a separate unit of work on a schedule so age changes and direct SQL edits are covered. When enabled it checks all movies with reviews. Both paths use ReviewRefresh.ApplyAsync and the same SQL procedure.
+    accDescr: The unit of work refreshes affected movies before commit. The scheduled worker checks all reviewed movies when enabled. ReviewRules calculates each limit using the release year and current UTC year. SQL Server ranks retained reviews and changes archive timestamps. Services checks for conflicts before Data synchronizes tracked reviews.
 
     write("API write<br/>A new review can displace an older one"):::immediate
     worker("ReviewRefreshService<br/>A film can age without a single edit"):::scheduled

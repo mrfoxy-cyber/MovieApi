@@ -3,8 +3,8 @@ using MovieAPI.Contracts.Repositories;
 using MovieAPI.Contracts.DTOs;
 using MovieAPI.Contracts.Pagination;
 using MovieAPI.Contracts.ServiceResults;
-
 using MovieAPI.Core.Errors;
+using MovieAPI.Services.Validation;
 
 namespace MovieAPI.Services;
 
@@ -25,9 +25,8 @@ internal sealed class GenreService(IUnitOfwork unitOfWork) : IGenreService
     [UnitOfWork]
     public Task<ServiceResult<GenreDTO>> CreateGenreAsync(GenreCreateDTO request)
     {
-        if (string.IsNullOrWhiteSpace(request.Name))
-            return Task.FromResult(ServiceResult<GenreDTO>.Failure(ServiceError.Validation,
-                ErrorMessages.GenreNameRequired, nameof(request.Name)));
+        var error = ValidationService.ValidateGenreName(request.Name);
+        if (error is not null) return Task.FromResult(ServiceResult<GenreDTO>.Failure(error));
 
         var createResult = unitOfWork.Genres.StageInsert(request.Name);
         return Task.FromResult(ServiceResult<GenreDTO>.SuccessAfterSave(createResult));
@@ -41,9 +40,8 @@ internal sealed class GenreService(IUnitOfwork unitOfWork) : IGenreService
         if (await unitOfWork.Genres.GetGenreAsync(id) is null)
             return ServiceResult<GenreDTO>.Failure(ServiceError.NotFound, ErrorMessages.GenreNotFound);
 
-        if (string.IsNullOrWhiteSpace(request.Name))
-            return ServiceResult<GenreDTO>.Failure(ServiceError.Validation,
-                ErrorMessages.GenreNameRequired, nameof(request.Name));
+        var error = ValidationService.ValidateGenreName(request.Name);
+        if (error is not null) return ServiceResult<GenreDTO>.Failure(error);
 
         var updated = await unitOfWork.Genres.StageUpdateAsync(id, request.Name);
         return updated is null

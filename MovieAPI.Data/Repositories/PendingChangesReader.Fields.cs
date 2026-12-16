@@ -1,6 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
-using MovieAPI.Contracts.BusinessRules;
+using MovieAPI.Contracts.Validation;
 using MovieAPI.Core.Models;
 
 namespace MovieAPI.Data.Repositories;
@@ -10,37 +10,39 @@ internal sealed partial class PendingChangesReader
     // Validate written fields before any lookups. A detached partial update omits other properties.
     private void ReadFields(EntityEntry entry)
     {
+        void Validate(FieldWrite field) => validation.ValidateField(field).ThrowIfInvalid();
+
         if (entry.State == EntityState.Deleted) return;
         foreach (var property in entry.Properties)
         {
             if (entry.State != EntityState.Added && !property.IsModified) continue;
             if (property.Metadata.GetMaxLength() is int limit && property.CurrentValue is string value)
-                rules.ValidateField(new TextLength(property.Metadata.Name, value.Length, limit));
+                Validate(new TextLength(property.Metadata.Name, value.Length, limit));
         }
 
         switch (entry.Entity)
         {
             case MovieMetadata movie:
-                if (Writes(entry, nameof(movie.Title))) rules.ValidateField(new MovieTitle(movie.Title));
-                if (Writes(entry, nameof(movie.Year))) rules.ValidateField(new ReleaseYear(movie.Year, entry.State == EntityState.Added));
-                if (Writes(entry, nameof(movie.Duration))) rules.ValidateField(new Duration(movie.Duration));
+                if (Writes(entry, nameof(movie.Title))) Validate(new MovieTitle(movie.Title));
+                if (Writes(entry, nameof(movie.Year))) Validate(new ReleaseYear(movie.Year, entry.State == EntityState.Added));
+                if (Writes(entry, nameof(movie.Duration))) Validate(new Duration(movie.Duration));
                 break;
             case MovieDetails details when Writes(entry, nameof(details.Synopsis)):
-                rules.ValidateField(new RequiredText(TextField.Synopsis, details.Synopsis));
+                Validate(new RequiredText(TextField.Synopsis, details.Synopsis));
                 break;
             case Budget budget when Writes(entry, nameof(budget.Amount)):
-                rules.ValidateField(new BudgetAmount(budget.Amount));
+                Validate(new BudgetAmount(budget.Amount));
                 facts.WrittenAmounts.Add(budget.Amount);
                 break;
             case Review review when Writes(entry, nameof(review.Rating)):
-                rules.ValidateField(new ReviewRating(review.Rating));
+                Validate(new ReviewRating(review.Rating));
                 break;
             case Person person:
-                if (Writes(entry, nameof(person.Name))) rules.ValidateField(new RequiredText(TextField.Name, person.Name));
-                if (Writes(entry, nameof(person.LastName))) rules.ValidateField(new RequiredText(TextField.LastName, person.LastName));
+                if (Writes(entry, nameof(person.Name))) Validate(new RequiredText(TextField.Name, person.Name));
+                if (Writes(entry, nameof(person.LastName))) Validate(new RequiredText(TextField.LastName, person.LastName));
                 break;
             case Genre genre when Writes(entry, nameof(genre.Name)):
-                rules.ValidateField(new RequiredText(TextField.GenreName, genre.Name));
+                Validate(new RequiredText(TextField.GenreName, genre.Name));
                 break;
         }
     }

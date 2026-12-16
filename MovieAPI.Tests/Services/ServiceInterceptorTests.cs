@@ -1,6 +1,7 @@
 using MovieAPI.Contracts.Repositories;
 using MovieAPI.Contracts.DTOs;
 using MovieAPI.Contracts.ServiceResults;
+using MovieAPI.Core.Errors;
 using MovieAPI.Services;
 using MovieAPI.Tests.TestDoubles;
 using Xunit;
@@ -10,6 +11,19 @@ namespace MovieAPI.Tests.Services;
 [Trait("Priority", "Critical")]
 public class ServiceInterceptorTests
 {
+    [Fact]
+    public async Task OnlyCompletedSuccessCanReturnAValueIncludingFalseOrNull()
+    {
+        var failed = ServiceResult<bool>.Failure(ServiceError.NotFound, "Missing");
+        Assert.Throws<InvalidOperationException>(() => failed.Value);
+
+        var pending = ServiceResult<bool>.SuccessAfterSave(() => false);
+        Assert.Throws<InvalidOperationException>(() => pending.Value);
+        await ((IServiceResult)pending).CompleteAfterSaveAsync(1);
+        Assert.False(pending.Value);
+        Assert.Null(ServiceResult<string?>.Success(null).Value);
+    }
+
     [Theory]
     [InlineData("Comedy", 1)]
     [InlineData("Drama", 0)]
@@ -44,6 +58,27 @@ public class ServiceInterceptorTests
         Assert.False(work.InTransaction);
     }
 
+    [Theory]
+    [InlineData(true, ServiceError.Validation, ErrorMessages.GenreNameRequired, nameof(GenreDTO.Name))]
+    [InlineData(false, ServiceError.NotFound, ErrorMessages.GenreNotFound, null)]
+    public async Task BlankRenameChecksExistenceBeforeValidationAndNeverStages(
+        bool exists, ServiceError expected, string message, string? field)
+    {
+        var work = new TestUnitOfWork { PendingChanges = true };
+        work.Genres = RepositoryStub.For<IGenreRepository>((method, _) =>
+        {
+            Assert.Equal(nameof(IGenreRepository.GetGenreAsync), method);
+            return Task.FromResult(exists ? new GenreDTO { Id = 7, Name = "Drama" } : null);
+        });
+
+        var result = await ServiceManager.Create(work).Genres.UpdateGenreAsync(7, new GenreUpdateDTO { Name = " \t" });
+
+        Assert.Equal(expected, result.Error);
+        Assert.Equal(message, result.Message);
+        Assert.Equal(field, result.Field);
+        Assert.Equal(0, work.SaveCalls);
+    }
+
     [Fact]
     public async Task RejectedWriteNeverSavesEvenWithPendingChanges()
     {
@@ -54,6 +89,8 @@ public class ServiceInterceptorTests
         var result = await genres.CreateGenreAsync(new GenreCreateDTO { Name = " " });
 
         Assert.Equal(ServiceError.Validation, result.Error);
+        Assert.Equal(nameof(GenreDTO.Name), result.Field);
+        Assert.Equal(ErrorMessages.GenreNameRequired, result.Message);
         Assert.Equal(0, work.SaveCalls);
         Assert.False(work.InTransaction);
     }

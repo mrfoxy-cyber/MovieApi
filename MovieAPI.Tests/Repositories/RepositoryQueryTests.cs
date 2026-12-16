@@ -105,8 +105,8 @@ public class RepositoryQueryTests
         Assert.True(person.Property(nameof(Person.Id)).IsTemporary);
         Assert.Same(person.Entity, actor.Entity.Person);
         Assert.Equal("Alex Rivers", actor.Entity.StageName);
-        Assert.Equal(("Alex", "Rivera", default(DateTime)),
-            (person.Entity.Name, person.Entity.LastName, person.Entity.BirthDate));
+        Assert.Equal(("Alex", "Rivera"), (person.Entity.Name, person.Entity.LastName));
+        Assert.Null(person.Entity.BirthDate);
         Assert.Equal(2, context.ChangeTracker.Entries().Count());
         Assert.Equal("vw_Actor", context.Model.FindEntityType(typeof(ActorDTO))!.GetViewName());
         Assert.Null(context.Model.FindEntityType(typeof(ActorDTO))!.FindPrimaryKey());

@@ -43,8 +43,9 @@ internal sealed class ReviewRefresh(MovieContext context, IBusinessRuleValidator
             $"EXEC dbo.RefreshActiveReviews @Limits = {limits}").ToListAsync(cancellationToken);
 
         // A transfer or manual reactivation must not displace an active review.
-        // Throw before commit so the original edit and the archive changes roll back together.
-        rules.ValidateRefresh(plan, changes.Where(c => c.ArchivedAtUtc != null).Select(c => c.MovieId));
+        // Data turns the returned conflict into an exception before either change can commit.
+        rules.ValidateRefresh(plan, changes.Where(c => c.ArchivedAtUtc != null).Select(c => c.MovieId))
+            .ThrowIfInvalid();
 
         // SQL writes bypass EF. Keep tracked reviews in sync for later work in this scope.
         if (changes.Count == 0) return;

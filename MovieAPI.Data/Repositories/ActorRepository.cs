@@ -57,7 +57,7 @@ public class ActorRepository(MovieContext context) : IActorRepository
             {
                 Name = request.Name,
                 LastName = request.LastName,
-                BirthDate = request.BirthDate ?? default
+                BirthDate = request.BirthDate
             }
         };
         context.Actor.Add(actor);
@@ -97,7 +97,7 @@ public class ActorRepository(MovieContext context) : IActorRepository
         actor.StageName = request.StageName;
         actor.Person.Name = request.Name;
         actor.Person.LastName = request.LastName;
-        actor.Person.BirthDate = request.BirthDate ?? default;
+        actor.Person.BirthDate = request.BirthDate;
         return ToDto(actor);
     }
 
@@ -125,6 +125,6 @@ public class ActorRepository(MovieContext context) : IActorRepository
         StageName = actor.StageName,
         Name = actor.Person.Name,
         LastName = actor.Person.LastName,
-        BirthDate = actor.Person.BirthDate == default ? null : actor.Person.BirthDate
+        BirthDate = actor.Person.BirthDate
     };
 }

@@ -1,8 +1,9 @@
-# Movie API
+# Movie API developer guide
 
-For database changes, follow the [Database Migrations Guide](../Database-Migrations-Guide.md).
+See [local setup](../README.md#run-locally) and [database migrations](../Database-Migrations-Guide.md).
+Run the .NET commands in this guide from the repository root.
 
-The guide uses the current project structure: migrations live in `MovieAPI.Data`, and `MovieAPI.Exercise5` is the startup project.
+[Architecture](#architecture) | [Standard validation](#standard-validation) | [Error handling](#handling-validation-errors) | [Rule owners](#where-to-change-a-business-rule) | [Review visibility](#how-review-visibility-works) | [Routes](#routes) | [Responses](#response-names) | [Generated guide](#business-rules) | [Tests](#finding-tests)
 
 ## Architecture
 
@@ -10,15 +11,120 @@ The guide uses the current project structure: migrations live in `MovieAPI.Data`
 |---|---|---|
 | MovieAPI.Core | Domain models, settings and basic entity invariants | None |
 | MovieAPI.Contracts | Application models, service and repository interfaces, validation inputs and results | Core |
-| MovieAPI.Services | Use cases, business policies and transaction coordination | Contracts, Core |
-| MovieAPI.Data | EF Core mapping, queries, migrations and transactions | Contracts, Core |
+| MovieAPI.Services | Use cases, standard validation, business policies and transaction coordination | Contracts, Core |
+| MovieAPI.Data | EF Core mapping, queries, transactions, migrations and SQL procedures | Contracts, Core |
 | MovieApi.Presentation | Controllers, JSON Patch conversion, versioned responses and HTTP errors | Contracts, Core |
 | MovieAPI.Exercise5 | Application startup, dependency injection, scheduled work and OpenAPI | Composes the application |
+
+[Program](Program.cs) calls [AddMovieUnitOfWork](UnitOfWorkRegistration.cs) to register
+the unit of work and both validators. The integration tests for development seeding
+and scheduled review refresh use the same registration with their own database contexts.
+Data checks individual inputs through [IValidationService](../MovieAPI.Contracts/Validation/IValidationService.cs)
+and checks the proposed state through [IBusinessRuleValidator](../MovieAPI.Contracts/BusinessRules/IBusinessRuleValidator.cs).
+Services calls repository interfaces in Contracts. The two projects stay independent
+and EF tracking, queries and locks stay in Data.
+
+For code that constructs Data classes directly, `UnitOfWork` takes a context,
+an `IValidationService`, an `IBusinessRuleValidator` and an optional clock.
+`MovieRepository` takes a context and an `IValidationService`. See
+[TestPersistence](../MovieAPI.Tests/TestDoubles/TestPersistence.cs) for examples.
 
 For a movie PATCH, [MoviePatchMapper](../MovieApi.Presentation/MoviePatchMapper.cs)
 converts the submitted operations to typed replacements. [MovieService](../MovieAPI.Services/MovieService.cs)
 applies them to a copy and resolves references. The repository receives only the fields
 available through [IMovieWrite](../MovieAPI.Contracts/Repositories/WriteModels.cs).
+
+## Standard validation
+
+Keep `[Required]` and the other request annotations on DTOs. Put checks for
+presence, format and supported ranges in [Services/Validation](../MovieAPI.Services/Validation).
+These checks can run on the submitted values without loading stored rows or business settings.
+
+| Input | Owner and checks |
+|---|---|
+| Movie | [MovieValidation](../MovieAPI.Services/Validation/MovieValidation.cs) checks title format, duration, the creation or update year range and the resolved genre ID. |
+| Movie details | [MovieDetailsValidation](../MovieAPI.Services/Validation/MovieDetailsValidation.cs) checks the synopsis and the complete group of fields when details are supplied. |
+| Genre | [GenreValidation](../MovieAPI.Services/Validation/GenreValidation.cs) checks a catalog name and whether a movie supplies an ID or a name for lookup. |
+| Person or actor | [PersonValidation](../MovieAPI.Services/Validation/PersonValidation.cs) checks first and last names independently. Actors use the same person fields. |
+| Budget | [BudgetValidation](../MovieAPI.Services/Validation/BudgetValidation.cs) checks for nonnegative amounts that fit `decimal(18,4)`. |
+| Review | [ReviewValidation](../MovieAPI.Services/Validation/ReviewValidation.cs) accepts the defined rating values from 1 through 5. |
+
+[ValidationService](../MovieAPI.Services/Validation/ValidationService.cs) checks annotations for
+movie service calls, including a proposed movie assembled by PATCH. Genre creation and
+renaming use `ValidateGenreName` before staging a change. A rename checks that the
+target exists first.
+
+The unit of work also checks fields written by callers that bypass the API.
+[PendingChangesReader](../MovieAPI.Data/Repositories/PendingChangesReader.Fields.cs)
+passes [field values](../MovieAPI.Contracts/Validation/FieldWrite.cs) to `ValidateField`
+before loading related rows. A partial write checks only the fields it changes.
+For example, correcting a last name leaves the first name alone.
+
+## Handling validation errors
+
+Both validators return `null` on success or the first
+[ValidationError](../MovieAPI.Contracts/Validation/ValidationError.cs) on failure.
+The error carries a message and an optional field. A `ConflictError` identifies a
+conflict, and `ActorInUseError` also carries the actor ID. Callers use these types
+to decide how to respond.
+
+### Before staging a change
+
+[GenreService](../MovieAPI.Services/GenreService.cs) checks the name before staging
+a rename. A failed result keeps the interceptor from saving pending edits.
+
+```csharp
+var error = ValidationService.ValidateGenreName(request.Name);
+if (error is not null) return ServiceResult<GenreDTO>.Failure(error);
+```
+
+[ServiceResult](../MovieAPI.Contracts/ServiceResults/ServiceResult.cs) preserves the
+message and field and maps the error to `Validation` or `Conflict`. The service can
+also accept a repeat operation. For example, `ActorService` treats a duplicate credit
+as success when the caller explicitly allows an existing assignment.
+
+Check `IsSuccess` before reading `Value`. Reading it on a failure or before a deferred
+save completes throws `InvalidOperationException`. A successful result can return
+`false` or, for a nullable result type, `null`.
+
+### During a write
+
+[UnitOfWork](../MovieAPI.Data/Repositories/UnitOfWork.cs) checks the complete save
+before planning a review refresh. A valid batch proceeds to locking and persistence.
+
+```csharp
+_rules.Validate(changes).ThrowIfInvalid();
+var plan = _rules.PlanReviewRefresh(changes);
+```
+
+[ThrowIfInvalid](../MovieAPI.Data/Repositories/ValidationErrorExtensions.cs) belongs
+to Data. It translates returned errors into the existing exceptions so direct
+repository and unit of work callers keep their error handling. The same check runs
+after SQL ranks reviews. A rejected transfer rolls back the edit and the archive
+timestamps together.
+
+| Returned error | Exception raised by Data | API outcome |
+|---|---|---|
+| `ValidationError` for a field | `BusinessRuleValidationException` | 400 with the field and message |
+| `ConflictError` | `BusinessRuleConflictException` | 409 with the conflict details |
+| `ActorInUseError` | `ActorHasMoviesException` | `DeleteActorResult.HasMovies` and 409 |
+
+After rollback, [ServiceInterceptor](../MovieAPI.Services/ServiceInterceptor.cs)
+maps these exceptions for operations with a service result or actor deletion result.
+Unsupported field descriptors and missing settings required for a save are internal
+errors and still raise exceptions. DTO annotations, entity setters and SQL constraints
+retain their existing behavior.
+
+When calling a validator directly in C#, check the returned value. `ValidateMovieWrite`
+now supplies its detail decision through `out bool writeDetails`. Use that flag only
+after success. `IBusinessRuleValidator.Validate` and `PlanReviewRefresh` are separate
+calls. The HTTP routes and JSON error shapes are unchanged by this refactor.
+
+The [field integration tests](../MovieAPI.Tests/BusinessRules/FieldValidationIntegrationTests.cs)
+compare a blank name rejected by a service with the same error during a direct save.
+[Validator tests](../MovieAPI.Tests/Validation/ValidationServiceTests.cs) and
+[business rule tests](../MovieAPI.Tests/BusinessRules/BusinessRuleValidatorTests.cs)
+assert returned errors and the order in which checks run.
 
 ## Where to change a business rule
 
@@ -29,11 +135,18 @@ checks one save using the facts supplied by Data. The API registers it through
 
 | Rule | Owner in Services |
 |---|---|
-| BR-001 and BR-004 | [MovieRules](../MovieAPI.Services/BusinessRules/MovieRules.cs) checks title uniqueness and movie details. |
+| BR-001 | [MovieRules](../MovieAPI.Services/BusinessRules/MovieRules.cs) checks title uniqueness within a save and against existing movies. |
+| BR-004 | [MovieDetailsRules](../MovieAPI.Services/BusinessRules/MovieDetailsRules.cs) enforces one details record per movie. |
 | BR-002, BR-005 and BR-009 | [ActorRules](../MovieAPI.Services/BusinessRules/ActorRules.cs) checks credits, cast limits and deletion. |
 | BR-003 | [ReviewRules](../MovieAPI.Services/BusinessRules/ReviewRules.cs) calculates limits, selects movies to refresh and protects transfers and reactivations. |
-| BR-006, BR-007 and BR-008 | [BudgetRules](../MovieAPI.Services/BusinessRules/BudgetRules.cs) checks budget ownership, precision and limits. |
-| BR-010 and BR-011 | [GenreRules](../MovieAPI.Services/BusinessRules/GenreRules.cs) checks genre identity and deletion. The validator also checks stored references. |
+| BR-006, BR-007 and BR-008 | [BudgetRules](../MovieAPI.Services/BusinessRules/BudgetRules.cs) checks budget ownership, the configured minimum and the documentary maximum. |
+| BR-010 and BR-011 | [GenreRules](../MovieAPI.Services/BusinessRules/GenreRules.cs) checks resolved genre identity and deletion. BusinessRuleValidator also checks stored references. |
+
+### How the checks work together
+
+A proposed budget of `9.99999` fails standard validation because it has five decimal
+places. A budget of `9.99` fits the column. If `MinMovieBudget` is `10.00`, the business
+rule rejects it. Changing that minimum affects the policy while the format stays the same.
 
 [PendingChangesReader](../MovieAPI.Data/Repositories/PendingChangesReader.cs)
 combines tracked edits with stored rows. It passes only written fields and plain values to Services.
@@ -49,6 +162,66 @@ rows or locks them, add a LocalDB integration test as well.
 [Architecture tests](../MovieAPI.Tests/MetaTests/ArchitectureTests.cs) check the compiled
 dependencies and repository write signatures. Run them from the repository root with
 `dotnet test MovieAPI.Tests --filter FullyQualifiedName~ArchitectureTests`.
+
+## How review visibility works
+
+The values live in `dbo.BusinessRuleSettings`, row `Id = 1`. The [unit of work](../MovieAPI.Data/Repositories/UnitOfWork.cs)
+loads that row on demand and reuses it within a transaction. Saving a settings edit
+invalidates the cached copy. SQL Server keeps the [settings history](https://localhost:7262/docs/business-rules#history).
+
+| Question | Where to look |
+|---|---|
+| Which movies need work? | `ReviewRules.Plan` collects affected movies, including both ends of a transfer. Changing a review limit or the age threshold through the unit of work selects all reviewed movies. |
+| How many stay visible? | `ReviewRules.GetReviewLimit` uses the current UTC year minus the release year. The defaults allow 10 through age 20 and 5 from age 21. Both limits are independent. |
+| Which reviews stay visible? | [ReviewRefresh](../MovieAPI.Data/Repositories/ReviewRefresh.cs) sends one limit per movie to [dbo.RefreshActiveReviews](../MovieAPI.Data/Sql/Procedures/RefreshActiveReviews.sql). SQL ranks active and archived rows together, newest first. Larger IDs win ties. Undated rows come last. |
+| Can a change displace a review? | A new review can. If a transfer or manual reactivation causes an archive at the destination, `ReviewRules.ValidateRefresh` rejects the save and the transaction rolls back. |
+
+For example, a film turns 21 with eight active reviews. The next refresh sets
+`ArchivedAtUtc` on the oldest three. The movie now shows five reviews and reports
+still count eight ratings. Deleting an active review restores the most recent
+eligible archived one. The report now counts seven ratings.
+
+**When visibility changes.** Relevant application writes refresh before commit.
+[ReviewRefreshService](BackgroundServices/ReviewRefreshService.cs) checks at startup
+and after each interval (10 minutes by default). This covers a new calendar year or a
+direct SQL edit. Setting `AutomaticReviewRefreshEnabled` to 0 pauses scheduled scans.
+The worker checks the setting again on its next wake. Writes and an explicit
+`IUnitOfwork.RefreshActiveReviewsAsync()` still work. A GET can warn about a stale
+limit and leaves the stored rows alone.
+
+**Why keep the procedure.** The application owns the SQL source and installs it by
+migration. Ranking in SQL keeps review history in the database. Only the changed
+IDs, movie IDs and archive timestamps return to Data. A full refresh can still
+sort and lock many rows. See the [refresh diagram](Documentation/review-refresh.svg)
+and [worked example](https://localhost:7262/docs/business-rules#review-policy).
+
+**Changing providers.** Keep the C# policies and interfaces. Reimplement ranking,
+null ordering, locking and transactional updates for the new store. Also review
+the [report queries](../MovieAPI.Data/Repositories/ReportRepository.cs), constraints,
+collation, settings history, budget and settings triggers, deadlock handling and
+provider-specific tests. Direct SQL and direct `DbContext.SaveChangesAsync` bypass
+the Services checks. The review worker only reconciles review visibility.
+
+## Routes
+
+Use `/api/v2` as the prefix for these routes. The separate v3 API exposes only
+`GET /api/v3/movies/{id}`. Try the [HTTP examples](MovieAPI.http) against a development database.
+
+| Resource | Operations |
+|---|---|
+| Movies | GET and POST `/movies`. GET, PUT, PATCH and DELETE `/movies/{id}`. See [movie details](#movie-details-in-v2) for the nested resource. |
+| Actors | GET `/actors`. POST `/actors/Create`. GET, PUT and DELETE `/actors/{id}`. POST `/movies/{movieId}/actors/{actorId}` to add a credit. |
+| Persons | GET `/persons`. GET and PUT `/persons/{id}`. |
+| Genres | GET and POST `/genres`. GET, PUT and DELETE `/genres/{id}`. |
+| Reviews | GET `/reviews`. GET and DELETE `/reviews/{id}`. GET and POST `/movies/{movieId}/reviews`. |
+| Reports | GET under `/reports/` using `movies/average-ratings`, `movies/top5pergenre`, `movies/with-most-reviews`, `movies/longest-per-country`, `actors/most-active` or `genres/popular`. The prefix `/api/reports/` also works. |
+
+For paged lists, use `?page=1&pageSize=10`. Page numbers start at 1.
+The maximum page size is 100. Values below 1 return HTTP 400.
+
+Review lists and nested reviews include active rows. GET by review ID returns
+HTTP 404 with `code` set to `REVIEW_ARCHIVED` or `REVIEW_NOT_FOUND`. DELETE removes
+either an active or an archived review permanently, including its rating.
 
 ## Request and response DTOs
 
@@ -76,6 +249,24 @@ The API returns HTTP 201 with the generated actor ID in the response and a
 
 Relationship IDs such as `genreId` and `reviewerId` identify existing records.
 
+### Response names
+
+Shared application types in [Contracts/DTOs](../MovieAPI.Contracts/DTOs) use `DTO`.
+Types built specifically for HTTP in [Presentation/Responses](../MovieApi.Presentation/Responses)
+use `Response`. Keep the public response name and its file name aligned.
+The nested movie sections live with their parent response.
+
+| HTTP result | Presentation type | JSON |
+|---|---|---|
+| GET `/api/v2/movies/{id}/details` | `MovieDetailResponse` | `movie` (`MovieMetadataResponse`), `details` (`MovieDetailsSectionResponse` or null), `actors`, `reviews` and an optional `reviewLimitNotice` |
+| PATCH `/api/v2/movies/{id}` | `MoviePatchResponse` | The same fields plus `message` and `patchedFields` |
+| GET `/api/v3/movies/{id}` | `MovieV3Response` | `id`, `title` and `releaseYear` |
+| PUT or DELETE `/api/v2/actors/{id}` | `ActorChangeResponse` | `message` and `actorId` |
+
+The ordinary v2 movie lookup still returns the flat `MovieDTO` with `year`.
+The response rename changes C# types and OpenAPI component names. JSON property
+names and routes are unchanged. Check model references when regenerating a client.
+
 ### Internal creation times
 
 SQL Server sets `CreatedAtUtc` in UTC when EF inserts a row or a SQL insert
@@ -98,6 +289,11 @@ of historical reviews. Undated reviews are archived first, in increasing ID orde
 | PUT `/api/v2/movies/{id}/details` | Supply all four fields in `MovieDetailsUpdateDTO`. Creation returns 201 with a Location header. Replacement returns 204. |
 | DELETE `/api/v2/movies/{id}/details` | Remove the details and their budget. Return 204 on success or 404 if either the movie or its details are missing. |
 | PATCH `/api/v2/movies/{id}` | Update movie fields and existing details in one transaction. |
+
+Set `country` to `null` to clear it. Omitting it in a PUT clears it too, while a
+PATCH that omits it keeps the previous value. Country text is trimmed, so an
+empty or whitespace-only string is stored as `""`. Development seeding leaves
+existing movies and reviews unchanged.
 
 Use the details PUT for this body, choosing existing language and currency IDs.
 
@@ -133,15 +329,17 @@ to the details route or use PATCH for a combined edit.
 
 In Development, open [Swagger UI](https://localhost:7262/swagger/) using the HTTPS
 launch profile. In v2, expand **How a movie PATCH works** to see how the interceptor,
-unit of work and validator handle a successful write or a rollback. Both versions link to
+unit of work and both validators handle a successful write or a rollback. Both versions link to
 the [sequence diagram and walkthrough](https://localhost:7262/docs/business-rules#write-path)
 and the [business rules and test plan](https://localhost:7262/docs/business-rules).
 Expand **How the background service and unit of work share review refresh** in v2
 to compare immediate and scheduled updates. Both versions link to the
-[review refresh walkthrough](https://localhost:7262/docs/business-rules#review-refresh).
+[review refresh walkthrough](https://localhost:7262/docs/business-rules#review-refresh)
+and [why SQL Server ranks reviews](https://localhost:7262/docs/business-rules#review-policy).
 The v2 document also links directly to [Report calculations](https://localhost:7262/docs/business-rules#reports).
 
-The guide covers [field limits](https://localhost:7262/docs/business-rules#fields),
+The guide covers [standard validation and business rules](https://localhost:7262/docs/business-rules#fields),
+[error handling](https://localhost:7262/docs/business-rules#errors),
 [settings](https://localhost:7262/docs/business-rules#settings),
 [transactions](https://localhost:7262/docs/business-rules#transactions) and
 [scale assumptions](https://localhost:7262/docs/business-rules#scale).
@@ -237,6 +435,16 @@ The guide reads current source files and excludes historical migrations and roll
 
 ## Finding tests
 
+For changes to response types, run the Swagger and HTTP tests. For changes to
+the age threshold or archive policy, run both the validator and BR-003 tests.
+The HTTP and database integration tests use Windows LocalDB.
+
+```powershell
+dotnet test MovieAPI.Tests --filter "FullyQualifiedName~SwaggerTests|FullyQualifiedName~MovieDetailsHttpTests|FullyQualifiedName~MovieLimitHttpTests"
+dotnet test MovieAPI.Tests --filter "FullyQualifiedName~ValidationServiceTests|FullyQualifiedName~BusinessRuleValidatorTests"
+dotnet test MovieAPI.Tests --filter "BusinessRule=BR-003"
+```
+
 The folders in [MovieAPI.Tests](../MovieAPI.Tests) group tests by what they check.
 Start with [MetaTests](../MovieAPI.Tests/MetaTests) when you change the testing
 infrastructure itself.
@@ -244,6 +452,7 @@ infrastructure itself.
 | Folder | What belongs here |
 | --- | --- |
 | [MetaTests](../MovieAPI.Tests/MetaTests) | Tests of rule coverage, automatic assertions, fixture parsing and data generation |
+| [Validation](../MovieAPI.Tests/Validation) | Field errors, rating and year ranges, precision and completeness of movie details without a database |
 | [BusinessRules](../MovieAPI.Tests/BusinessRules) | Movie rules, database constraints and review reconciliation after direct SQL edits |
 | [Controllers](../MovieAPI.Tests/Controllers) | Unit tests that call controller methods directly |
 | [Endpoints](../MovieAPI.Tests/Endpoints) | HTTP requests, API versioning, reports and response contracts |
@@ -260,7 +469,7 @@ infrastructure itself.
 | [Assertions](../MovieAPI.Tests/MetaTests/Assertions) | `[CriticalAsserts]` and `[VerifyFixtureData]` catch violations, and `[SkipNameFor]` only allows the intended name change. |
 | [FixtureData](../MovieAPI.Tests/MetaTests/FixtureData) | The fixture reader and builders load the right people, movies and reviews from the datasets. |
 
-Run all three groups or just the automatic assertion tests from the solution directory.
+Run all three groups or just the automatic assertion tests from the repository root.
 
 ```powershell
 dotnet test MovieAPI.Tests --filter "FullyQualifiedName~MovieAPI.Tests.MetaTests"
@@ -293,7 +502,7 @@ public async Task GenreInUseReturns409ProblemDetails()
 
 A theory can run several inputs for one scenario. Filtering by `BR-001-T02`
 runs both PUT and PATCH. If a method checks two rules, give it both pairs of
-`BusinessRule` and `TestCase` traits. Run these commands from the solution directory.
+`BusinessRule` and `TestCase` traits. Run these commands from the repository root.
 
 ```powershell
 dotnet test MovieAPI.Tests

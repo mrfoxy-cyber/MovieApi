@@ -55,7 +55,10 @@ public class MovieDatasetIntegrationTests : DatabaseFixture
             Assert.Equal(expected.Title, saved.Title);
             Assert.Equal(expected.Year, saved.Year);
             Assert.Equal(expected.Duration, saved.Duration);
-            Assert.Equal(expected.Country, saved.Country ?? "");
+            if (expected.Country.Length == 0)
+                Assert.Null(saved.Country);
+            else
+                Assert.Equal(expected.Country, saved.Country);
             Assert.Equal(expected.Genre, saved.Genre);
             Assert.Equal(expected.Synopsis, saved.Synopsis);
             Assert.Equal(expected.Language, saved.Language);

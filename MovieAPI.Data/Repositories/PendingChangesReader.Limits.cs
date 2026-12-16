@@ -47,11 +47,13 @@ internal sealed partial class PendingChangesReader
         var finalGenreIds = movies.Values.Select(m => m.GenreId).Distinct().ToArray();
         var names = await context.Genre.AsNoTracking().Where(g => finalGenreIds.Contains(g.Id))
             .ToDictionaryAsync(g => g.Id, g => g.Name);
+
         foreach (var (id, name) in changes.GenreNames) names[id] = name;
 
         var castChanges = credits.GroupBy(e => Id(e, "MovieId"))
             .ToDictionary(g => g.Key, g => g.Sum(e => e.State == EntityState.Added ? 1 : -1));
         var withBudgets = new List<MovieState>();
+
         foreach (var (id, movie) in movies)
         {
             if (!names.TryGetValue(movie.GenreId, out var genre))

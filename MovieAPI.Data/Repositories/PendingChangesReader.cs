@@ -1,13 +1,15 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 using MovieAPI.Contracts.BusinessRules;
+using MovieAPI.Contracts.Validation;
 using MovieAPI.Core.Models;
 
 namespace MovieAPI.Data.Repositories;
 
 /// <summary>Collect stored rows and pending changes for one save without exposing the EF change tracker to Services.</summary>
 /// <remarks>Each save attempt has a fresh reader. Failed transactions and deadlock retries cannot carry facts into another attempt.</remarks>
-internal sealed partial class PendingChangesReader(MovieContext context, IBusinessRuleValidator rules)
+internal sealed partial class PendingChangesReader(
+    MovieContext context, IValidationService validation, IBusinessRuleValidator rules)
 {
     private readonly PendingChanges facts = new();
     private readonly Dictionary<int, Review> temporaryDestinations = [];

@@ -1,5 +1,3 @@
-using MovieAPI.Contracts.BusinessRules;
-using MovieAPI.Services.BusinessRules;
 using Asp.Versioning;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -8,7 +6,6 @@ using MovieAPI.Contracts.Repositories;
 using MovieAPI.Contracts.Services;
 using MovieAPI.Data;
 using MovieAPI.Data.Extensions;
-using MovieAPI.Data.Repositories;
 using MovieAPI.Presentation;
 using MovieAPI.Services;
 
@@ -24,8 +21,7 @@ namespace MovieAPI
             builder.Services.AddDbContext<MovieContext>(options => options.UseSqlServer(connectionString));
             builder.Services.AddSingleton(TimeProvider.System);
             builder.Services.AddHostedService<ReviewRefreshService>();
-            builder.Services.AddScoped<IBusinessRuleValidator, BusinessRuleValidator>();
-            builder.Services.AddScoped<IUnitOfwork, UnitOfWork>();
+            builder.Services.AddMovieUnitOfWork();
             builder.Services.AddScoped<IPersonService>(sp => sp.GetRequiredService<IServiceManager>().Persons);
             builder.Services.AddScoped<IActorService>(sp => sp.GetRequiredService<IServiceManager>().Actors);
             builder.Services.AddScoped<IMovieService>(sp => sp.GetRequiredService<IServiceManager>().Movies);

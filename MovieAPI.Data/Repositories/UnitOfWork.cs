@@ -4,6 +4,7 @@ using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 
 using MovieAPI.Contracts.BusinessRules;
+using MovieAPI.Contracts.Validation;
 using MovieAPI.Contracts.Repositories;
 using MovieAPI.Core.Models;
 using MovieAPI.Core.Errors;
@@ -19,7 +20,8 @@ namespace MovieAPI.Data.Repositories
     public class UnitOfWork : IUnitOfwork
     {
         private readonly MovieContext _context;
-        private readonly IBusinessRuleValidator _validator;
+        private readonly IValidationService _validation;
+        private readonly IBusinessRuleValidator _rules;
         private readonly ReviewRefresh _reviewRefresh;
         private (Guid TransactionId, BusinessRuleSettings Settings)? _transactionSettings;
 
@@ -30,13 +32,15 @@ namespace MovieAPI.Data.Repositories
         public IPersonRepository Persons { get; }
         public IReportRepository Reports { get; }
 
-        public UnitOfWork(MovieContext context, IBusinessRuleValidator validator, TimeProvider? clock = null)
+        public UnitOfWork(MovieContext context, IValidationService validation,
+            IBusinessRuleValidator rules, TimeProvider? clock = null)
         {
             _context = context;
-            _validator = validator;
-            _reviewRefresh = new ReviewRefresh(context, validator, clock ?? TimeProvider.System);
+            _validation = validation;
+            _rules = rules;
+            _reviewRefresh = new ReviewRefresh(context, rules, clock ?? TimeProvider.System);
 
-            var movies = new MovieRepository(context, validator);
+            var movies = new MovieRepository(context, validation);
             Movies = movies;
             Actors = new ActorRepository(context);
             Reviews = new ReviewRepository(context);
@@ -77,11 +81,11 @@ namespace MovieAPI.Data.Repositories
             // operation can replay them safely after a deadlock.
             RunInTransactionAsync(SavePendingChangesAsync, maxDeadlockRetries: 0);
 
-        /// <summary>PendingChangesReader combines the pending edits with stored references. BeforeSaveAsync sends these facts to BusinessRuleValidator in Services. It checks fields, references, duplicates and deletions, then validates the final cast and budget against the proposed genre.</summary>
+        /// <summary>PendingChangesReader asks ValidationService to check written fields before looking up related rows. BusinessRuleValidator checks the combined references, duplicates and deletions, then compares the final cast and budget with the limits for the proposed genre.</summary>
         /// <remarks>EF Core writes the rows and SQL Server checks keys, constraints and the budget minimum. AfterSaveAsync uses the save plan to refresh affected reviews. An exception rolls back both the edits and the refresh.</remarks>
         private async Task<int> SavePendingChangesAsync()
         {
-            var reader = new PendingChangesReader(_context, _validator);
+            var reader = new PendingChangesReader(_context, _validation, _rules);
             var plan = await BeforeSaveAsync(reader);
             var saved = await _context.SaveChangesAsync();
             reader.ResolveGeneratedKeys(plan);
@@ -89,10 +93,12 @@ namespace MovieAPI.Data.Repositories
             return saved;
         }
 
+        /// <summary>Stop the save on the first returned error. Only a valid batch receives a review plan and locks its affected movies.</summary>
         private async Task<ReviewRefreshPlan> BeforeSaveAsync(PendingChangesReader reader)
         {
             var changes = await reader.ReadAsync(GetBusinessRuleSettingsAsync);
-            var plan = _validator.Validate(changes);
+            _rules.Validate(changes).ThrowIfInvalid();
+            var plan = _rules.PlanReviewRefresh(changes);
             await reader.LockMoviesAsync(plan);
             return plan;
         }
@@ -122,7 +128,7 @@ namespace MovieAPI.Data.Repositories
             {
                 // One settings row drives the schedule and every movie limit in this transaction.
                 var settings = await ReadSettingsAsync(cancellationToken);
-                var schedule = _validator.GetReviewSchedule(settings, scheduled);
+                var schedule = _rules.GetReviewSchedule(settings, scheduled);
                 if (schedule.RunNow)
                     await _reviewRefresh.ApplyAsync(new ReviewRefreshPlan { AllMovies = true }, settings, cancellationToken);
 

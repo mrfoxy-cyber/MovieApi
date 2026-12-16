@@ -1,4 +1,3 @@
-using MovieAPI.Contracts.BusinessRules;
 using MovieAPI.Services.BusinessRules;
 using System.Data.Common;
 using System.Threading.Channels;
@@ -13,7 +12,6 @@ using MovieAPI.Contracts.DTOs;
 using MovieAPI.Core.Errors;
 using MovieAPI.Core.Models;
 using MovieAPI.Data;
-using MovieAPI.Data.Repositories;
 using MovieAPI.Services;
 using MovieAPI.Tests.Fixtures;
 using Xunit;
@@ -273,8 +271,8 @@ public class ReviewRefreshTests : DatabaseFixture
         var commands = new RefreshCommands();
         await using var services = new ServiceCollection()
             .AddScoped(_ => CreateMeasuredContext(commands))
-            .AddScoped<IBusinessRuleValidator, BusinessRuleValidator>()
-            .AddScoped<IUnitOfwork, UnitOfWork>().BuildServiceProvider();
+            .AddMovieUnitOfWork()
+            .BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
         using var worker = new ReviewRefreshService(services.GetRequiredService<IServiceScopeFactory>(),
             clock, NullLogger<ReviewRefreshService>.Instance);
         await worker.StartAsync(CancellationToken.None);

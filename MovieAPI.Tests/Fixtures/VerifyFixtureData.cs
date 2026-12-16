@@ -90,7 +90,7 @@ internal sealed class FixtureDataChecks(Person? allowedRename)
 
         var actors = movie.Actors.Select(a => new CastMember(a.Id, a.Person.Id,
             new ActorFields(a.Person.Name, a.Person.LastName, a.StageName,
-                a.Person.BirthDate == default ? null : a.Person.BirthDate))).OrderBy(a => a.Id).ToArray();
+                a.Person.BirthDate))).OrderBy(a => a.Id).ToArray();
         var entries = movie.Reviews.Select(r => new ReviewEntry(r.Id, r.ReviewerId,
             new ReviewFields($"{r.Reviewer.Name} {r.Reviewer.LastName}", (int)r.Rating, r.Comment)))
             .OrderBy(r => r.Id).ToArray();
