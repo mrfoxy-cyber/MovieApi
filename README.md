@@ -31,6 +31,7 @@ links each walkthrough to its source files.
 | Change a procedure or the schema | [Migration guide](Database-Migrations-Guide.md) |
 | Maintain the generated guide | [Business rules](MovieAPI/ReadMe.md#business-rules) |
 | Choose a test, fixture or dataset | [Testing guide](MovieAPI/ReadMe.md#finding-tests) |
+| Read my reflection on Exercise 5 | [Reflection](#reflection-on-exercise-5) |
 
 ## Run tests
 
@@ -49,3 +50,59 @@ The full suite creates and removes isolated SQL Server LocalDB databases on Wind
 dotnet test MovieAPI/MovieAPI.slnx -c Release
 dotnet test MovieAPI.Tests --filter "Category!=Integration"
 ```
+
+## Reflection on Exercise 5
+
+### How did this differ from earlier exercises?
+
+In Exercise 3, I could follow a request from the controller straight to the database.
+When I split the API into layers, I had to think more carefully about what each part
+of the application needed to know.
+
+One thing that made this click for me was Swagger. At one point, while flattening
+`MovieDTO`, I noticed that the example request for a simple movie update included
+a list of actors. All I wanted to do was update the movie itself. With a separate
+`MovieUpdateDTO`, I can show exactly what a client can send in a PUT request.
+The GET response can still include the cast. Swagger makes those decisions visible
+in the documentation it generates.
+
+### What are the advantages of a layered architecture?
+
+I had a lot of fun building the [change frontier](MovieAPI/Documentation/change-frontier.html)
+and the [service interceptor](MovieAPI.Services/ServiceInterceptor.cs). They got me
+thinking about entropy in a codebase. As I add features, it’s easy for the details
+of how things work to spread into more and more places. Sometimes I can make
+everyday work easier by giving the complicated parts a place of their own.
+
+For example, the frontier collects what changed in a save, so when I’m working
+on a cast rule I can think in terms of actors added and removed. The interceptor
+handles when to ask the unit of work to save, so I don’t have to make that
+decision in every service method.
+
+What surprised me was how much time I spent thinking about database calls and
+conflicts. Do I really need another trip to the database? If I use a value I
+just read, what happens if another request changes it before I save?
+
+Even “a documentary can have at most ten actors” got complicated. Say it has
+nine and two requests come in at the same time, each adding a different actor.
+If both read nine and decide there’s room, I could end up with eleven. That’s
+why I wrapped the checks and the write in one transaction. When assigning an
+actor, I also lock the movie row so the second request waits for the first
+to finish. I even wrote a [test for that last spot](MovieAPI.Tests/BusinessRules/ConfiguredLimitIntegrationTests.cs)
+to check that one request succeeds and the other gets a conflict.
+
+There’s a learning curve, and I can see why someone opening the project for the
+first time might find it hard to follow. Once I got used to it, though, I could
+fit a whole chain of steps into one thought. “Yeah, that’s something I need to
+change in the unit of work.” I can go straight there without first having to
+hold every repository call and transaction step in my head.
+
+### How would I use this in a real project?
+
+I’d start by looking for decisions that several parts of the application need
+to make. In this API, both the movie endpoint and the background worker need
+to know how many reviews can stay visible for each movie. They use the same rule in
+[`ReviewRules.GetReviewLimit`](MovieAPI.Services/BusinessRules/ReviewRules.cs).
+If we decided to apply the lower limit in the year a movie turns 20 instead
+of 21, I’d change that comparison in one place and test both sides of the
+age limit. That’s where separating responsibilities pays off for me.
