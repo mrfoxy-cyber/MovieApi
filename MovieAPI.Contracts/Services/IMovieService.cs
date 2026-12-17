@@ -7,7 +7,9 @@ namespace MovieAPI.Contracts.Services
     /// <summary>Provides movie lookups and edits to callers through application contracts. Presentation selects the response shape for each API version.</summary>
     public interface IMovieService
     {
-        Task<PagedResult<MovieSummaryDTO>> GetMoviesAsync(string? genre = null, int? year = null, string? actor = null, string? title = null, PagingParameters? paging = null);
+        Task<PagedResult<MovieDTO>> GetMoviesAsync(string? genre = null, int? year = null, string? actor = null,
+            string? title = null, PagingParameters? paging = null, bool withActors = true, bool withReviews = true,
+            bool withDetails = true);
         Task<MovieDTO?> GetMovieByIdAsync(int id, bool withActors = false, bool withReviews = true, bool withDetails = true);
         Task<ServiceResult<bool>> PutMovieDetailsAsync(int id, MovieDetailsUpdateDTO request);
         Task<ServiceResult<bool>> DeleteMovieDetailsAsync(int id);

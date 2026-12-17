@@ -10,10 +10,11 @@ namespace MovieAPI.Contracts.Repositories
         /// <summary>Lock the movie and check the credit. Null means the movie does not exist.</summary>
         Task<bool?> GetForCastAssignmentAsync(int movieId, int actorId);
         Task<bool> AnyAsync(int id);
-        Task<PagedResult<MovieSummaryDTO>> GetFilteredAsync(string? genre, int? year, string? actor, string? title, PagingParameters paging);
+        Task<PagedResult<MovieDTO>> GetFilteredAsync(string? genre, int? year, string? actor, string? title,
+            PagingParameters paging, bool withActors = true, bool withReviews = true, bool withDetails = true);
         Task<MovieDTO?> GetSummaryAsync(int id);
         Task<int> CountActiveReviewsAsync(int id);
-        Task LoadRelatedDataAsync(IReadOnlyList<MovieDTO> movies);
+        Task LoadRelatedDataAsync(IReadOnlyList<MovieDTO> movies, bool withActors = true, bool withReviews = true);
         Task<MovieDTO?> GetWithActorsAsync(int id);
         Task<MovieDTO?> GetDetailsAsync(int id, bool withActors = true, bool withReviews = true, bool withDetails = true);
         Task<Languages?> GetLanguageAsync(int id);

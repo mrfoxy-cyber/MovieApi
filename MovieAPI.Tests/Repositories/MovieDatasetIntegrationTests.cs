@@ -1,4 +1,7 @@
-using MovieAPI.Data.Repositories;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using MovieAPI.Contracts.Pagination;
+using MovieAPI.Data;
 using MovieAPI.Tests.Fixtures;
 using Xunit;
 
@@ -10,6 +13,50 @@ namespace MovieAPI.Tests.Repositories;
 [Trait("Category", "Integration")]
 public class MovieDatasetIntegrationTests : DatabaseFixture
 {
+    [Fact]
+    public async Task MoviePageBatchesRequestedCollectionsAndSkipsUnrequestedQueries()
+    {
+        var movies = await CreateMoviesAsync("MixedGenres");
+        var commands = new List<string>();
+        var options = new DbContextOptionsBuilder<MovieContext>()
+            .UseSqlServer(Db.Database.GetConnectionString())
+            .LogTo(commands.Add, [RelationalEventId.CommandExecuted])
+            .Options;
+        await using var readDb = new MovieContext(options);
+        var repository = TestPersistence.Movies(readDb);
+        var paging = new PagingParameters { PageSize = 2 };
+
+        var page = await repository.GetFilteredAsync(null, null, null, null, paging);
+        Assert.Equal(4, commands.Count); // Count, page, cast and active reviews.
+        Assert.Equal(movies.Count, page.TotalItems);
+        Assert.Equal(2, page.Items.Count);
+        foreach (var item in page.Items)
+        {
+            var source = movies.Single(m => m.Id == item.Id);
+            Assert.Equal(source.Actors.Select(a => a.Id).Order(), item.Actors.Select(a => a.Id));
+            Assert.Equal(source.Reviews.Select(r => r.Id).Order(), item.Reviews.Select(r => r.Id));
+        }
+
+        commands.Clear();
+        var small = await repository.GetFilteredAsync(null, null, null, null, paging,
+            withActors: false, withReviews: false, withDetails: false);
+        Assert.Equal(2, commands.Count);
+        Assert.Equal(page.Items.Select(m => m.Id), small.Items.Select(m => m.Id));
+        Assert.All(small.Items, movie =>
+        {
+            Assert.Null(movie.Synopsis);
+            Assert.Empty(movie.Actors);
+            Assert.Empty(movie.Reviews);
+        });
+
+        commands.Clear();
+        paging.Page = 10;
+        var empty = await repository.GetFilteredAsync(null, null, null, null, paging);
+        Assert.Empty(empty.Items);
+        Assert.Equal(movies.Count, empty.TotalItems);
+        Assert.Single(commands);
+    }
+
     [Fact]
     public async Task LookupCanSkipStoredDetailsAndKeepCastAndReviews()
     {

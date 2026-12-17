@@ -79,6 +79,10 @@ public class SwaggerTests : DatabaseFixture
             if (version == 2)
             {
                 var lookupSchema = schemas.GetProperty("MovieLookupResponse");
+                var listParameters = paths.GetProperty("/api/v2/movies").GetProperty("get")
+                    .GetProperty("parameters").EnumerateArray().Select(p => p.GetProperty("name").GetString()).ToArray();
+                foreach (var flag in new[] { "withActors", "withReviews", "withDetails" })
+                    Assert.Contains(flag, listParameters);
                 Assert.False(lookupSchema.GetProperty("properties").TryGetProperty("reviewLimitNotice", out _));
                 foreach (var field in new[] { "actors", "reviews", "synopsis", "languageId", "language",
                              "budgetAmount", "currencyId", "currency" })

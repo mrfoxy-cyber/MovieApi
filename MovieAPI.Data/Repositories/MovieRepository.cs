@@ -71,12 +71,13 @@ namespace MovieAPI.Data.Repositories
         /// <summary>Combine the requested filters before counting and paging in movie ID order.</summary>
         /// <remarks>
         /// The actor filter matches the person's full name. A subquery selects matching movie IDs so a film
-        /// appears once even when two cast members share that name. The result contains only summaries,
-        /// so a larger cast does not increase the number of objects sent to the client.
+        /// appears once even when two cast members share that name. Filtering by actor is independent
+        /// of whether the caller wants the cast in the response.
         /// </remarks>
-        public async Task<PagedResult<MovieSummaryDTO>> GetFilteredAsync(string? genre, int? year, string? actor, string? title, PagingParameters paging)
+        public async Task<PagedResult<MovieDTO>> GetFilteredAsync(string? genre, int? year, string? actor, string? title,
+            PagingParameters paging, bool withActors = true, bool withReviews = true, bool withDetails = true)
         {
-            var query = MovieSummaries;
+            var query = QueryMovies(withDetails);
 
             if (!string.IsNullOrWhiteSpace(genre))
             {
@@ -104,60 +105,36 @@ namespace MovieAPI.Data.Repositories
                 query = query.Where(movie => movie.Title == movieTitle);
             }
 
-            return await query.Select(movie => new MovieSummaryDTO
-                                {
-                                    Id = movie.Id,
-                                    Title = movie.Title,
-                                    Year = movie.Year,
-                                    Duration = movie.Duration,
-                                    Country = movie.Country,
-                                    GenreId = movie.GenreId,
-                                    Genre = movie.Genre,
-                                    Synopsis = movie.Synopsis,
-                                    LanguageId = movie.LanguageId,
-                                    Language = movie.Language,
-                                    BudgetAmount = movie.BudgetAmount,
-                                    CurrencyId = movie.CurrencyId,
-                                    Currency = movie.Currency
-                                })
-                                .OrderBy(movie => movie.Id)
-                                .ToPagedResultAsync(paging);
+            var page = await query.OrderBy(movie => movie.Id).ToPagedResultAsync(paging);
+            await LoadRelatedDataAsync(page.Items, withActors, withReviews);
+            return page;
         }
 
         /// <summary>Load only the cast alongside the summary for callers that have no use for individual reviews.</summary>
         public Task<MovieDTO?> GetWithActorsAsync(int id) =>
             GetDetailsAsync(id, withActors: true, withReviews: false);
 
-        private Task<List<ActorDTO>> GetCastAsync(int id) => _context.ActorView
-            .Where(actor => _context.Actor.Any(stored => stored.Id == actor.Id &&
-                stored.Movies.Any(movie => movie.Id == id)))
-            .OrderBy(actor => actor.Id)
-            .ToListAsync();
-
         /// <summary>Read metadata and genre directly when the details view is unnecessary.</summary>
-        private Task<MovieDTO?> GetMetadataAsync(int id) =>
-            _context.MovieMetadata.Where(movie => movie.Id == id)
-                .Select(movie => new MovieDTO
-                {
-                    Id = movie.Id,
-                    Title = movie.Title,
-                    Year = movie.Year,
-                    Duration = movie.Duration,
-                    Country = movie.Country,
-                    GenreId = movie.GenreId,
-                    Genre = movie.Genre.Name
-                })
-                .SingleOrDefaultAsync();
+        private IQueryable<MovieDTO> QueryMovies(bool withDetails) =>
+            withDetails ? MovieSummaries : _context.MovieMetadata.Select(movie => new MovieDTO
+            {
+                Id = movie.Id,
+                Title = movie.Title,
+                Year = movie.Year,
+                Duration = movie.Duration,
+                Country = movie.Country,
+                GenreId = movie.GenreId,
+                Genre = movie.Genre.Name
+            });
 
         /// <summary>Load details, cast and active reviews independently.</summary>
         public async Task<MovieDTO?> GetDetailsAsync(int id, bool withActors = true, bool withReviews = true,
             bool withDetails = true)
         {
-            var result = withDetails ? await GetSummaryAsync(id) : await GetMetadataAsync(id);
+            var result = await QueryMovies(withDetails).SingleOrDefaultAsync(movie => movie.Id == id);
             if (result is null) return null;
 
-            if (withActors) result.Actors = await GetCastAsync(id);
-            if (withReviews) await LoadReviewsAsync([result], [id]);
+            await LoadRelatedDataAsync([result], withActors, withReviews);
             return result;
         }
 
@@ -167,11 +144,16 @@ namespace MovieAPI.Data.Repositories
         /// Two batched queries return nine related rows in that example and avoid a pair of queries per film.
         /// Outside a transaction the collections can reflect different moments if a writer commits between reads.
         /// </remarks>
-        public async Task LoadRelatedDataAsync(IReadOnlyList<MovieDTO> movies)
+        public async Task LoadRelatedDataAsync(IReadOnlyList<MovieDTO> movies, bool withActors = true, bool withReviews = true)
         {
-            if (movies.Count == 0) return;
+            if (movies.Count == 0 || (!withActors && !withReviews)) return;
             var movieIds = movies.Select(movie => movie.Id).ToArray();
+            if (withActors) await LoadCastAsync(movies, movieIds);
+            if (withReviews) await LoadReviewsAsync(movies, movieIds);
+        }
 
+        private async Task LoadCastAsync(IReadOnlyList<MovieDTO> movies, int[] movieIds)
+        {
             var cast = await (
                 from movie in _context.MovieMetadata.AsNoTracking()
                 where movieIds.Contains(movie.Id)
@@ -184,8 +166,6 @@ namespace MovieAPI.Data.Repositories
             var castByMovie = cast.ToLookup(item => item.MovieId, item => item.Actor);
             foreach (var movie in movies)
                 movie.Actors = castByMovie[movie.Id].ToList();
-
-            await LoadReviewsAsync(movies, movieIds);
         }
 
         private async Task LoadReviewsAsync(IReadOnlyList<MovieDTO> movies, int[] movieIds)

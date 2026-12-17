@@ -88,10 +88,14 @@ public class MovieLifecycleTests : DatabaseFixture
         foreach (var withDetails in new[] { false, true })
         {
             var query = $"?withActors={withActors}&withReviews={withReviews}&withDetails={withDetails}";
-            await CheckLookupAsync(query, withActors, withReviews, withDetails);
+            var lookup = await CheckLookupAsync(query, withActors, withReviews, withDetails);
+            var page = await client.GetFromJsonAsync<JsonElement>(
+                $"movies{query}&actor=Mira%20Dahl&genre=Coastal%20mystery&year=2024&title=The%20Tide%20Clock");
+            Assert.Equal(1, page.GetProperty("totalItems").GetInt32());
+            Assert.True(JsonElement.DeepEquals(lookup, Assert.Single(page.GetProperty("items").EnumerateArray())), query);
         }
 
-        async Task CheckLookupAsync(string suffix, bool expectActors, bool expectReviews, bool expectDetails)
+        async Task<JsonElement> CheckLookupAsync(string suffix, bool expectActors, bool expectReviews, bool expectDetails)
         {
             var lookup = await client.GetFromJsonAsync<JsonElement>(url + suffix);
             Assert.Equal(input.country, lookup.GetProperty("country").GetString());
@@ -109,6 +113,7 @@ public class MovieLifecycleTests : DatabaseFixture
                 Assert.Equal(new[] { first.Id, second.Id }, actors.EnumerateArray().Select(a => a.GetProperty("id").GetInt32()));
             if (expectReviews)
                 Assert.Equal(new[] { high.Id, low.Id }, activeReviews.EnumerateArray().Select(r => r.GetProperty("id").GetInt32()));
+            return lookup;
         }
 
         // Rejected writes must leave the movie and its relationships intact.

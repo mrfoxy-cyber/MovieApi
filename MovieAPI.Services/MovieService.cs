@@ -19,10 +19,12 @@ namespace MovieAPI.Services;
 /// </remarks>
 internal sealed class MovieService(IUnitOfwork unitOfWork) : IMovieService
 {
-    /// <summary>Pass filters and paging to one query so the total describes all matches before a page is selected.</summary>
-    public Task<PagedResult<MovieSummaryDTO>> GetMoviesAsync(string? genre = null, int? year = null,
-        string? actor = null, string? title = null, PagingParameters? paging = null) =>
-        unitOfWork.Movies.GetFilteredAsync(genre, year, actor, title, paging ?? new PagingParameters());
+    /// <summary>Filter and page the movies before loading the requested collections.</summary>
+    public Task<PagedResult<MovieDTO>> GetMoviesAsync(string? genre = null, int? year = null,
+        string? actor = null, string? title = null, PagingParameters? paging = null,
+        bool withActors = true, bool withReviews = true, bool withDetails = true) =>
+        unitOfWork.Movies.GetFilteredAsync(genre, year, actor, title, paging ?? new PagingParameters(),
+            withActors, withReviews, withDetails);
 
     public Task<MovieDTO?> GetMovieByIdAsync(int id, bool withActors = false, bool withReviews = true,
         bool withDetails = true) =>

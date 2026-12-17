@@ -214,7 +214,7 @@ public class V2ControllerTests
         var work = new TestUnitOfWork
         {
             Actors = RepositoryStub.For<IActorRepository>((_, _) => Task.FromResult(new PagedResult<ActorDTO>([], 0, 1, 10))),
-            Movies = RepositoryStub.For<IMovieRepository>((_, _) => Task.FromResult(new PagedResult<MovieSummaryDTO>([], 0, 1, 10))),
+            Movies = RepositoryStub.For<IMovieRepository>((_, _) => Task.FromResult(new PagedResult<MovieDTO>([], 0, 1, 10))),
             Reviews = RepositoryStub.For<IReviewRepository>((_, _) => Task.FromResult(new PagedResult<ReviewDTO>([], 0, 1, 10))),
             Genres = RepositoryStub.For<IGenreRepository>((_, _) => Task.FromResult(new PagedResult<GenreDTO>([], 0, 1, 10))),
             Persons = RepositoryStub.For<IPersonRepository>((_, _) => Task.FromResult(new PagedResult<PersonDTO>([], 0, 1, 10)))
@@ -243,13 +243,17 @@ public class V2ControllerTests
                 Assert.Equal("Drama", args![0]);
                 Assert.Equal(2020, args[1]);
                 Assert.Equal("Alex Rivera", args[2]);
-                return Task.FromResult(new PagedResult<MovieSummaryDTO>([], 0, 1, 10));
+                Assert.Equal("Example", args[3]);
+                Assert.Equal(false, args[5]);
+                Assert.Equal(true, args[6]);
+                Assert.Equal(false, args[7]);
+                return Task.FromResult(new PagedResult<MovieDTO>([], 0, 1, 10));
             })
         };
         await using var app = await StartApp(work);
         using var client = app.GetTestClient();
 
-        var response = await client.GetAsync("/api/v2/movies?genre=Drama&year=2020&actor=Alex%20Rivera");
+        var response = await client.GetAsync("/api/v2/movies?genre=Drama&year=2020&actor=Alex%20Rivera&title=Example&withActors=false&withDetails=false");
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
@@ -278,18 +282,14 @@ public class V2ControllerTests
     [Trait("Priority", "High")]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task MovieListOmitsCollectionsWhileMovieWithActorsIncludesThem(bool hasRelations)
+    public async Task MovieListDefaultsMatchSingleMovieWithActors(bool hasRelations)
     {
-        var summary = new MovieSummaryDTO
+        var movie = new MovieDTO
         {
             Id = 7, Title = "Example", Year = 2024, Duration = 6000, Country = "Sweden",
             GenreId = 1, Genre = "Drama", Synopsis = "A story",
             LanguageId = 2, Language = "English", BudgetAmount = 500_000m,
-            CurrencyId = 3, Currency = "SEK"
-        };
-        var movie = new MovieDTO
-        {
-            Id = summary.Id, Title = summary.Title,
+            CurrencyId = 3, Currency = "SEK",
             Actors = hasRelations ? [new ActorDTO { Id = 4, Name = "Alex", LastName = "Rivera" }] : [],
             Reviews = hasRelations ? [new ReviewDTO { Id = 5, ReviewerName = "Sam" }] : []
         };
@@ -298,7 +298,7 @@ public class V2ControllerTests
             Movies = RepositoryStub.For<IMovieRepository>((name, _) => name switch
             {
                 nameof(IMovieRepository.GetFilteredAsync) =>
-                    Task.FromResult(new PagedResult<MovieSummaryDTO>([summary], 1, 1, 10)),
+                    Task.FromResult(new PagedResult<MovieDTO>([movie], 1, 1, 10)),
                 nameof(IMovieRepository.GetDetailsAsync) => Task.FromResult<MovieDTO?>(movie),
                 _ => throw new InvalidOperationException(name)
             })
@@ -310,8 +310,6 @@ public class V2ControllerTests
         Assert.Equal(HttpStatusCode.OK, listResponse.StatusCode);
         using var listBody = JsonDocument.Parse(await listResponse.Content.ReadAsStringAsync());
         var item = listBody.RootElement.GetProperty("items")[0];
-        Assert.False(item.TryGetProperty("actors", out _));
-        Assert.False(item.TryGetProperty("reviews", out _));
         Assert.Equal(7, item.GetProperty("id").GetInt32());
         Assert.Equal("A story", item.GetProperty("synopsis").GetString());
         Assert.Equal("Sweden", item.GetProperty("country").GetString());
@@ -323,6 +321,7 @@ public class V2ControllerTests
         using var detailResponse = await client.GetAsync("/api/v2/movies/7?withActors=true");
         Assert.Equal(HttpStatusCode.OK, detailResponse.StatusCode);
         using var detailBody = JsonDocument.Parse(await detailResponse.Content.ReadAsStringAsync());
+        Assert.True(JsonElement.DeepEquals(item, detailBody.RootElement));
         Assert.False(detailBody.RootElement.TryGetProperty("reviewLimitNotice", out _));
         Assert.Equal(["actors", "reviews"], detailBody.RootElement.EnumerateObject().Select(p => p.Name).TakeLast(2));
         var actors = detailBody.RootElement.GetProperty("actors");

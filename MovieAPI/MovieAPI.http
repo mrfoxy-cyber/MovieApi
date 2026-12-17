@@ -1,8 +1,16 @@
 @MovieAPI_HostAddress = https://localhost:7262
 @movieId = 1
 
-### 1. Find a movie and copy its id into @movieId above
+### 1a. List movies with details, cast and active reviews. Copy an id into @movieId above
 GET {{MovieAPI_HostAddress}}/api/v2/movies
+Accept: application/json
+
+### 1b. Movie metadata only
+GET {{MovieAPI_HostAddress}}/api/v2/movies?withActors=false&withReviews=false&withDetails=false&page=1&pageSize=10
+Accept: application/json
+
+### 1c. Filter by genre and keep details without either collection
+GET {{MovieAPI_HostAddress}}/api/v2/movies?genre=Drama&withActors=false&withReviews=false
 Accept: application/json
 
 ### 2a. V2 returns details and active reviews by default

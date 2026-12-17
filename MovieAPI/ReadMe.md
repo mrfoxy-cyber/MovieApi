@@ -257,7 +257,7 @@ The [cast](../MovieAPI.Services/BusinessRules/ActorRules.cs) and
 [MovieLimitFacts](../MovieAPI.Core/Rules/MovieLimitFacts.cs). Services compiles each expression once
 for in-memory checks. `MovieLimitPlan.ActiveRules` selects which expressions apply to this save.
 [MovieLimitCheck](../MovieAPI.Data/Repositories/MovieLimitCheck.cs) projects the measurements
-and current limits into facts. [WhereAny](../MovieAPI.Data/Extensions/QueryableExtensions.c.cs)
+and current limits into facts. [WhereAny](../MovieAPI.Data/Extensions/QueryableExtensions.cs)
 combines the selected rules with `OR` in one SQL query. A movie that violates both limits
 appears once and can produce both errors.
 The [integration tests](../MovieAPI.Tests/BusinessRules/MovieSnapshotIntegrationTests.cs)
@@ -341,6 +341,9 @@ Use `/api/v2` as the prefix for these routes. The separate v3 API exposes only
 
 For paged lists, use `?page=1&pageSize=10`. Page numbers start at 1.
 The maximum page size is 100. Values below 1 return HTTP 400.
+[PagingParameters](../MovieAPI.Contracts/Pagination/PagingParameters.cs) defines these inputs.
+[ToPagedResultAsync](../MovieAPI.Data/Extensions/PaginationExtensions.cs) counts the matches
+and returns the requested page as a [PagedResult](../MovieAPI.Contracts/Pagination/PagedResult.cs).
 
 Review lists and nested reviews include active rows. GET by review ID returns
 HTTP 404 with `code` set to `REVIEW_ARCHIVED` or `REVIEW_NOT_FOUND`. DELETE removes
@@ -381,22 +384,28 @@ The nested movie sections live with their parent response.
 
 | HTTP result | Presentation type | JSON |
 |---|---|---|
+| GET `/api/v2/movies` | `PagedResult<MovieLookupResponse>` | A page of movies with details, cast and active reviews by default |
 | GET `/api/v2/movies/{id}` | `MovieLookupResponse` | Movie metadata with optional flat detail fields, `actors` and `reviews` |
 | GET `/api/v2/movies/{id}/details` | `MovieDetailResponse` | `movie` (`MovieMetadataResponse`), `details` (`MovieDetailsSectionResponse` or null), `actors` and `reviews` |
 | PATCH `/api/v2/movies/{id}` | `MoviePatchResponse` | The same fields plus `message`, `patchedFields` and `reviewLimitNotice` when a year change archived or restored reviews |
 | GET `/api/v3/movies/{id}` | `MovieV3Response` | `id`, `title` and `releaseYear` |
 | PUT or DELETE `/api/v2/actors/{id}` | `ActorChangeResponse` | `message` and `actorId` |
 
-For `GET /api/v2/movies/{id}`, choose the cast, reviews and details independently.
+Both v2 movie routes let you choose the cast, reviews and details independently.
+The list includes all three by default. The single movie lookup defaults to omitting the cast.
 
-| Parameter | Default | When false |
-|---|---|---|
-| `withActors` | `false` | Skip the cast query and omit `actors`. |
-| `withReviews` | `true` | Skip the review query and omit `reviews`. |
-| `withDetails` | `true` | Skip the details view and omit `synopsis`, `languageId`, `language`, `budgetAmount`, `currencyId` and `currency`. |
+| Parameter | List default | By ID default | When false |
+|---|---|---|---|
+| `withActors` | `true` | `false` | Skip loading the cast and omit `actors`. |
+| `withReviews` | `true` | `true` | Skip the review query and omit `reviews`. |
+| `withDetails` | `true` | `true` | Skip the details view and omit `synopsis`, `languageId`, `language`, `budgetAmount`, `currencyId` and `currency`. |
 
-Use `?withDetails=false&withReviews=false` for just the movie metadata, including
-country and genre. When requested, missing details appear as null fields and
+Use `GET /api/v2/movies?withActors=false&withReviews=false&withDetails=false`
+for a page of metadata, including country and genre. The `actor`, `genre`, `year`
+and `title` filters still apply. The API selects the page before loading the cast
+and active reviews in one query per requested collection.
+
+When requested, missing details appear as null fields and
 empty collections appear as arrays. The separate `/details` route always
 returns the nested details section, cast and active reviews.
 

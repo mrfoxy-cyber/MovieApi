@@ -4,7 +4,7 @@ using MovieAPI.Core.Models;
 
 namespace MovieAPI.Contracts.DTOs;
 
-// Movie list responses contain scalar details; collections belong to MovieDTO.
+// Shared scalar fields for movie summaries and lookups.
 public class MovieSummaryDTO
 {
     public int Id { get; set; }

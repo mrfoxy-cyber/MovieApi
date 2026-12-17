@@ -24,21 +24,29 @@ public class MoviesV2Controller(IServiceManager services) : ServiceControllerBas
     /// <param name="year">Release year.</param>
     /// <param name="actor">Actor's first and last name, for example Alex Rivera.</param>
     /// <param name="title">Exact movie title.</param>
-    /// <response code="200">A page of movie summaries ordered by ID, without actors or reviews.</response>
+    /// <param name="withActors">Defaults to true. Set to false to omit the cast. The actor filter still applies.</param>
+    /// <param name="withReviews">Defaults to true. Set to false to omit active reviews.</param>
+    /// <param name="withDetails">Defaults to true. Set to false to omit synopsis, languageId, language, budgetAmount, currencyId and currency.</param>
+    /// <response code="200">A page of movies ordered by ID with the requested fields.</response>
     /// <response code="400">A filter or paging parameter is invalid.</response>
     [HttpGet]
     [MapToApiVersion("2.0")]
-    [ProducesResponseType<PagedResult<MovieSummaryDTO>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<PagedResult<MovieLookupResponse>>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
-    public async Task<ActionResult<PagedResult<MovieSummaryDTO>>> GetMovies(
+    public async Task<ActionResult<PagedResult<MovieLookupResponse>>> GetMovies(
         [FromQuery] PagingParameters paging,
         [FromQuery] string? genre = null,
         [FromQuery] int? year = null,
         [FromQuery] string? actor = null,
-        [FromQuery] string? title = null)
+        [FromQuery] string? title = null,
+        [FromQuery] bool withActors = true,
+        [FromQuery] bool withReviews = true,
+        [FromQuery] bool withDetails = true)
     {
-        var result = await services.Movies.GetMoviesAsync(genre, year, actor, title, paging);
-        return Ok(result);
+        var page = await services.Movies.GetMoviesAsync(genre, year, actor, title, paging,
+            withActors, withReviews, withDetails);
+        var items = page.Items.Select(movie => MovieLookupResponse.From(movie, withActors, withReviews, withDetails)).ToArray();
+        return Ok(new PagedResult<MovieLookupResponse>(items, page.TotalItems, page.CurrentPage, page.PageSize));
     }
 
     /// <summary>Gets a movie with optional details, cast and active reviews.</summary>
