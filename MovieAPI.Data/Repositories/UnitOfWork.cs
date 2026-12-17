@@ -10,6 +10,7 @@ using MovieAPI.Contracts.Repositories;
 using MovieAPI.Contracts.ServiceResults;
 using MovieAPI.Core.Models;
 using MovieAPI.Core.Errors;
+using MovieAPI.Data.ChangeTracking;
 
 namespace MovieAPI.Data.Repositories
 {
@@ -161,7 +162,7 @@ namespace MovieAPI.Data.Repositories
         /// Resolve temporary IDs after the write while EF still has the generated keys.</remarks>
         private async Task<int> SavePendingChangesAsync()
         {
-            var changes = new TrackedChanges(_context.ChangeTracker);
+            var changes = _context.ChangeTracker.CaptureChanges();
             var frontier = changes.Frontier;
             _validation.ValidateFields(frontier).ThrowIfAny();
             var plan = _rules.PlanValidation(frontier);

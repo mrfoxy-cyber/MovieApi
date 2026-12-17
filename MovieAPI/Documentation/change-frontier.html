@@ -37,7 +37,7 @@
 
   <h2>Follow the values in the debugger</h2>
   <ol>
-    <li><strong>Capture.</strong> In <code>MovieAPI.Data/Repositories/TrackedChanges.cs</code>, inspect the added, modified and deleted entries passed to <code>ChangeFrontierBuilder.Capture</code>. Cast links use their two keys. Ordinary entities use their type and ID.</li>
+    <li><strong>Capture.</strong> Step into <code>_context.ChangeTracker.CaptureChanges()</code> in <code>UnitOfWork.SavePendingChangesAsync</code>. In <code>MovieAPI.Data/ChangeTracking/TrackedChanges.cs</code>, inspect the added, modified and deleted entries passed to <code>ChangeFrontierBuilder.Capture</code>. Cast links use their two keys. Ordinary entities use their type and ID.</li>
     <li><strong>Finish collecting.</strong> <code>ChangeFrontierBuilder.Build</code> knows about all insertions and removals. A new review can refer to a new movie even if EF visited the review first. References to principals inserted in the same save require no lookup. A principal deleted in the same save cannot satisfy a reference.</li>
     <li><strong>Validate and plan.</strong> In <code>UnitOfWork.SavePendingChangesAsync</code>, <code>ValidateFields</code> checks the written values. <code>BusinessRuleValidator.PlanValidation</code> uses that same frontier to select checks and IDs. It runs without a database connection.</li>
     <li><strong>Read stored facts.</strong> <code>PendingChangesReader</code> loads missing references, relationship facts or previous review values when requested. A rule can now compare what was stored with what this save proposes.</li>

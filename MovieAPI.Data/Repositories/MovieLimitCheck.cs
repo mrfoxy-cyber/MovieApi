@@ -5,6 +5,7 @@ using MovieAPI.Contracts.Validation;
 using MovieAPI.Core.Models;
 using MovieAPI.Core.Rules;
 using MovieAPI.Core.Snapshots;
+using MovieAPI.Data.ChangeTracking;
 using MovieAPI.Data.Extensions;
 
 namespace MovieAPI.Data.Repositories;

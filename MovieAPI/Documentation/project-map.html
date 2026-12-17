@@ -722,20 +722,12 @@
         </details>
         <details>
           <summary>Tracking</summary>
+          <p>HasPendingChanges</p>
           <details>
             <summary>ChangeTracker</summary>
-            <p>HasPendingChanges</p>
             <p>HasChanges</p>
-            <p>Added</p>
-            <p>Modified</p>
-            <p>Deleted</p>
-          </details>
-          <details>
-            <summary>TrackedChanges</summary>
-            <p>ChangeFrontierBuilder</p>
-            <p>Frontier</p>
-            <p>GeneratedKeys</p>
-            <p>SettingsChanged</p>
+            <p><a href="#change-tracking">CaptureChanges</a></p>
+            <p>AcceptAllChanges</p>
           </details>
         </details>
         <details>
@@ -1003,10 +995,31 @@
           <p>ReportRepository</p>
         </details>
       </details>
+      <details id="change-tracking">
+        <summary>ChangeTracking</summary>
+        <details>
+          <summary>ChangeTrackerExtensions</summary>
+          <p>CaptureChanges</p>
+          <p>Added</p>
+          <p>Modified</p>
+          <p>Deleted</p>
+        </details>
+        <details>
+          <summary>TrackedChanges</summary>
+          <p>Frontier</p>
+          <p>SettingsChanged</p>
+          <p>ResolveGeneratedKeys</p>
+        </details>
+        <details>
+          <summary>ChangeFrontierBuilder</summary>
+          <p>Capture</p>
+          <p>Build</p>
+          <p>GeneratedKeys</p>
+          <p><a href="change-frontier.html">Change frontier</a></p>
+        </details>
+      </details>
       <details>
-        <summary>Changes</summary>
-        <p>ChangeFrontierBuilder</p>
-        <p>TrackedChanges</p>
+        <summary>Save checks</summary>
         <p>PendingChangesReader</p>
         <p>MovieLimitCheck</p>
         <p>ReviewRefresh</p>

@@ -111,12 +111,14 @@ public sealed class GenerateBusinessRules : Task
             group = "Standard validation";
         else if (ns == "MovieAPI.Services.BusinessRules" || ns == "MovieAPI.Contracts.BusinessRules")
             group = "Business rules";
+        else if (ns == "MovieAPI.Data.ChangeTracking")
+            group = "Change tracking";
         else if (ns == "MovieAPI.Data.Repositories" || ns == "MovieAPI.Contracts.Repositories")
             group = "Repositories";
         else
             return null;
         if (type == "UnitOfWork" || type == "IUnitOfwork" || type == "UnitOfWorkAttribute" ||
-            type == "PendingChangesReader" || type == "TrackedChanges" || type == "MovieLimitCheck" ||
+            type == "PendingChangesReader" || type == "MovieLimitCheck" ||
             type == "ReviewRefresh" || type == "ServiceInterceptor")
             group = "Unit of work";
 

@@ -4,7 +4,7 @@ using Microsoft.EntityFrameworkCore.ChangeTracking;
 using MovieAPI.Core.Changes;
 using MovieAPI.Core.Models;
 
-namespace MovieAPI.Data.Repositories;
+namespace MovieAPI.Data.ChangeTracking;
 
 /// <summary>Collect scalar edits for one save. Only generated key handles survive capture in Data.</summary>
 internal sealed class ChangeFrontierBuilder

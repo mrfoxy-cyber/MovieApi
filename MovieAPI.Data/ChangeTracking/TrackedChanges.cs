@@ -4,7 +4,7 @@ using MovieAPI.Contracts.BusinessRules;
 using MovieAPI.Core.Changes;
 using MovieAPI.Core.Models;
 
-namespace MovieAPI.Data.Repositories;
+namespace MovieAPI.Data.ChangeTracking;
 
 /// <summary>Capture one save attempt. Only Data retains EF handles for keys that SQL has yet to assign.</summary>
 internal sealed class TrackedChanges

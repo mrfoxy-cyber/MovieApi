@@ -16,7 +16,7 @@ To follow links into the generated catalogue and its test scenarios, open the
 | Where does a concept fit in the solution? | [Project map](Documentation/project-map.html) | [MovieAPI.slnx](MovieAPI.slnx) and [Program](Program.cs) |
 | How do I add a rule and prove it works? | [Add a business rule](Documentation/add-business-rule.html) | [GenreRules](../MovieAPI.Services/BusinessRules/GenreRules.cs) and [coverage checks](../MovieAPI.Tests/MetaTests/Coverage/BusinessRuleCoverageTests.cs) |
 | Who saves a review and when can it roll back? | [Unit of work](Documentation/unit-of-work.html) | [ServiceInterceptor](../MovieAPI.Services/ServiceInterceptor.cs) and [UnitOfWork](../MovieAPI.Data/Repositories/UnitOfWork.cs) |
-| Why does a cast replacement skip the count? | [Change frontier](Documentation/change-frontier.html) | [ChangeFrontierBuilder](../MovieAPI.Data/Repositories/ChangeFrontierBuilder.cs) and [PlanValidation](../MovieAPI.Services/BusinessRules/BusinessRuleValidator.cs) |
+| Why does a cast replacement skip the count? | [Change frontier](Documentation/change-frontier.html) | [ChangeFrontierBuilder](../MovieAPI.Data/ChangeTracking/ChangeFrontierBuilder.cs) and [PlanValidation](../MovieAPI.Services/BusinessRules/BusinessRuleValidator.cs) |
 | How does one comparison run in SQL and C#? | [Rule expressions](Documentation/rule-expressions.html) | [MovieLimitPlan](../MovieAPI.Contracts/BusinessRules/ValidationPlan.cs) and [MovieLimitCheck](../MovieAPI.Data/Repositories/MovieLimitCheck.cs) |
 | Why did an archived review come back? | [Review visibility](Documentation/review-visibility.html) | [ReviewRules](../MovieAPI.Services/BusinessRules/ReviewRules.cs) and [ReviewRefresh](../MovieAPI.Data/Repositories/ReviewRefresh.cs) |
 
@@ -93,7 +93,7 @@ renaming use `ValidateGenreName` before staging a change. A rename checks that t
 target exists first.
 
 The unit of work also checks fields written by callers that bypass the API.
-[TrackedChanges](../MovieAPI.Data/Repositories/TrackedChanges.cs)
+[TrackedChanges](../MovieAPI.Data/ChangeTracking/TrackedChanges.cs)
 captures the [written values](../MovieAPI.Core/Changes/ChangeFrontier.cs) for `ValidateFields`
 before loading related rows. A partial write checks only the fields it changes.
 For example, correcting a last name leaves the first name alone.
@@ -188,12 +188,14 @@ checks one save using the facts supplied by Data. The API registers it through
 ### The change frontier
 
 Controllers bind the request. Services check its target and input, then repositories
-stage edits. At save time the unit of work uses [TrackedChanges](../MovieAPI.Data/Repositories/TrackedChanges.cs)
-to build a single immutable [change frontier](../MovieAPI.Core/Changes/ChangeFrontier.cs)
-from EF. The same path covers a request, a batch across repositories and a direct unit
+stage edits. At save time the unit of work calls
+[`_context.ChangeTracker.CaptureChanges()`](../MovieAPI.Data/ChangeTracking/ChangeTrackerExtensions.cs).
+The returned [TrackedChanges](../MovieAPI.Data/ChangeTracking/TrackedChanges.cs)
+holds the immutable [change frontier](../MovieAPI.Core/Changes/ChangeFrontier.cs)
+and temporary key handles. The same path covers a request, a batch across repositories and a direct unit
 of work save. Each retry builds a fresh frontier.
 
-[ChangeFrontierBuilder](../MovieAPI.Data/Repositories/ChangeFrontierBuilder.cs) visits each
+[ChangeFrontierBuilder](../MovieAPI.Data/ChangeTracking/ChangeFrontierBuilder.cs) visits each
 changed entry once. EF supplies the keys, foreign keys, length limits and modified flags.
 The builder maps written fields to typed edits and resolves references after it has seen
 every addition and deletion. This works even when EF tracks a review before its new movie.
