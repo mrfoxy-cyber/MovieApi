@@ -134,7 +134,7 @@ public class RepositoryQueryTests
         Assert.Equal(EntityState.Unchanged, context.Entry(reviewer).State);
         Assert.Equal(2, context.ChangeTracker.Entries().Count(entry => entry.State == EntityState.Added));
 
-        // Simulate the generated keys becoming available when the interceptor saves.
+        // Simulate the generated keys becoming available when the unit of work saves.
         genre.Id = 12;
         review.Id = 42;
         Assert.Equal((12, "Drama"), (genreResult().Id, genreResult().Name));

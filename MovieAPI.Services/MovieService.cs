@@ -34,7 +34,7 @@ internal sealed class MovieService(IUnitOfwork unitOfWork) : IMovieService
     /// <summary>Confirm the parent movie exists, then validate the details before staging a budget.</summary>
     /// <remarks>
     /// A successful result carries a creation flag so the controller can return 201 for new details
-    /// and 204 for a replacement. A false flag still represents a write that the interceptor must save.
+    /// and 204 for a replacement. A false flag still represents a successful write that ServiceTransaction must save.
     /// </remarks>
     [UnitOfWork]
     public async Task<ServiceResult<bool>> PutMovieDetailsAsync(int id, MovieDetailsUpdateDTO request)

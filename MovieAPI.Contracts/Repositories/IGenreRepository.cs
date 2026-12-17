@@ -11,7 +11,7 @@ public interface IGenreRepository
     Task<PagedResult<GenreDTO>> GetGenresWithoutMoviesAsync(PagingParameters paging);
     Task<GenreDTO?> GetGenreByMovieIdAsync(int movieId);
 
-    // Stage changes only; the interceptor saves them and then builds creation results.
+    // Stage changes only. ServiceTransaction completes creation results after saving.
     Func<GenreDTO> StageInsert(string name);
     Task<GenreDTO?> StageUpdateAsync(int genreId, string name);
     Task<bool> StageDeleteAsync(int genreId);

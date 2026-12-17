@@ -12,7 +12,7 @@ public interface IActorRepository
     Task<PagedResult<ActorDTO>> GetActorsByBirthYearAsync(int birthYear, PagingParameters paging);
     Task<PagedResult<ActorDTO>> GetActorsByMovieTitleAsync(string title, PagingParameters paging);
 
-    // Stage changes only. The creation callback verifies the stored actor after the interceptor saves.
+    // Stage changes only. The creation callback verifies the stored actor after the unit of work saves.
     Func<int, Task<ActorDTO>> StageInsert(ActorWrite request);
     Task<ActorDTO?> StageUpdateAsync(int actorId, ActorWrite request);
     Task StageDeleteAsync(int actorId);

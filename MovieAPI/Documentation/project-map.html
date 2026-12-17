@@ -262,6 +262,7 @@
         <p>ServiceManager</p>
         <p>ServiceInterceptor</p>
         <p>[UnitOfWork]</p>
+        <p><a href="#service-transaction">ServiceTransaction</a></p>
         <p><a href="#execute-write">ExecuteWriteAsync</a></p>
       </details>
       <details>
@@ -375,6 +376,19 @@
       <p class="location">MovieAPI.Data/Repositories</p>
       <details id="transactions">
         <summary>Transactions</summary>
+        <p class="location">MovieAPI.Data/Transactions</p>
+        <details>
+          <summary>TransactionalUnitOfWork&lt;MovieContext&gt;</summary>
+          <p>RunWriteAsync</p>
+          <p>RunInTransactionAsync</p>
+          <p>WithSavepointAsync</p>
+          <p>FlushAsync</p>
+        </details>
+        <details>
+          <summary>UnitOfWork overrides</summary>
+          <p>OnTransactionReset · settings</p>
+          <p>MapTransactionError · title and budget</p>
+        </details>
         <details>
           <summary>Isolation</summary>
           <details>
@@ -407,6 +421,7 @@
           </details>
           <details>
             <summary>Pending edits</summary>
+            <p>RunIsolatedWriteAsync</p>
             <p>CreateWriteScope</p>
             <p>ChangeTracker</p>
             <p>SetDbConnection</p>
@@ -709,6 +724,7 @@
         <summary>SaveChanges</summary>
         <details>
           <summary>SaveChangesAsync</summary>
+          <p>RunWriteAsync</p>
           <details>
             <summary>Standalone</summary>
             <p>RunInTransactionAsync</p>
@@ -749,6 +765,7 @@
         </details>
         <details>
           <summary>Database write</summary>
+          <p>FlushAsync</p>
           <p>MovieContext.SaveChangesAsync</p>
           <p>acceptAllChangesOnSuccess = false</p>
           <p>_saveVersion</p>
@@ -807,7 +824,9 @@
             <summary>Writes</summary>
             <p>[UnitOfWork]</p>
             <p>Task&lt;ServiceResult&lt;T&gt;&gt;</p>
-            <p>ExecuteWriteAsync</p>
+            <p>DispatchWriteAsync</p>
+            <p>ServiceFor</p>
+            <p><a href="#service-transaction">ServiceTransaction</a></p>
           </details>
         </details>
         <details id="execute-write">
@@ -815,8 +834,9 @@
           <details>
             <summary>Scope</summary>
             <p>HasPendingChanges</p>
-            <p>CreateWriteScope</p>
-            <p>RunWriteAsync</p>
+            <p>RunIsolatedWriteAsync</p>
+            <p>RunServiceWriteAsync</p>
+            <p><a href="#transactions">RunWriteAsync</a></p>
           </details>
           <details>
             <summary>Transaction</summary>
@@ -825,16 +845,21 @@
             <p>IsSuccess</p>
           </details>
         </details>
-        <details>
-          <summary>Result</summary>
+        <details id="service-transaction">
+          <summary>ServiceTransaction</summary>
+          <p class="location">MovieAPI.Services</p>
+          <p>RunAsync</p>
+          <p><a href="#execute-write">ExecuteWriteAsync</a></p>
           <details>
-            <summary>Success</summary>
+            <summary>InvokeAndSaveAsync</summary>
+            <p>Call service</p>
+            <p>IsSuccess</p>
             <p>HasPendingChanges</p>
-            <p>SaveChangesAsync</p>
+            <p><a href="#save-changes">SaveChangesAsync</a></p>
             <p>CompleteAfterSaveAsync</p>
           </details>
           <details>
-            <summary>Failure</summary>
+            <summary>After rollback</summary>
             <p>ServiceError.Validation</p>
             <p>ServiceError.Conflict</p>
           </details>

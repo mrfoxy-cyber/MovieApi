@@ -15,7 +15,7 @@ To follow links into the generated catalogue and its test scenarios, open the
 |---|---|---|
 | Where does a concept fit in the solution? | [Project map](Documentation/project-map.html) | [MovieAPI.slnx](MovieAPI.slnx) and [Program](Program.cs) |
 | How do I add a rule and prove it works? | [Add a business rule](Documentation/add-business-rule.html) | [GenreRules](../MovieAPI.Services/BusinessRules/GenreRules.cs) and [coverage checks](../MovieAPI.Tests/MetaTests/Coverage/BusinessRuleCoverageTests.cs) |
-| Who saves a review and when can it roll back? | [Unit of work](Documentation/unit-of-work.html) | [ServiceInterceptor](../MovieAPI.Services/ServiceInterceptor.cs) and [UnitOfWork](../MovieAPI.Data/Repositories/UnitOfWork.cs) |
+| Who saves a review and when can it roll back? | [Unit of work](Documentation/unit-of-work.html) | [ServiceTransaction](../MovieAPI.Services/ServiceTransaction.cs) and [UnitOfWork](../MovieAPI.Data/Repositories/UnitOfWork.cs) |
 | Why does a cast replacement skip the count? | [Change frontier](Documentation/change-frontier.html) | [ChangeFrontierBuilder](../MovieAPI.Data/ChangeTracking/ChangeFrontierBuilder.cs) and [PlanValidation](../MovieAPI.Services/BusinessRules/BusinessRuleValidator.cs) |
 | How does one comparison run in SQL and C#? | [Rule expressions](Documentation/rule-expressions.html) | [MovieLimitPlan](../MovieAPI.Contracts/BusinessRules/ValidationPlan.cs) and [MovieLimitCheck](../MovieAPI.Data/Repositories/MovieLimitCheck.cs) |
 | Why did an archived review come back? | [Review visibility](Documentation/review-visibility.html) | [ReviewRules](../MovieAPI.Services/BusinessRules/ReviewRules.cs) and [ReviewRefresh](../MovieAPI.Data/Repositories/ReviewRefresh.cs) |
@@ -59,10 +59,16 @@ wraps each write-capable service. Call it through its interface so the
 and binds handlers once per implementation. The cache holds no request data.
 Unmarked reads go directly to the service.
 
-The transaction includes the initial reads, staging, validation, save and deferred
-result completion. A rejected result skips saving. A successful result still
-completes when there are no edits. A deadlock can replay the operation, so keep
-external side effects outside the tagged method.
+For marked methods, [ServiceTransaction](../MovieAPI.Services/ServiceTransaction.cs)
+calls the service, saves pending changes on success and completes the result before
+commit. A rejected result skips saving. A successful result still completes when
+there are no edits.
+
+[UnitOfWork](../MovieAPI.Data/Repositories/UnitOfWork.cs) applies the movie rules
+and chooses the retry limit. Its base class,
+[TransactionalUnitOfWork](../MovieAPI.Data/Transactions/TransactionalUnitOfWork.cs),
+handles SQL transactions, savepoints and retries. A deadlock can replay the entire
+operation, so keep external side effects outside the tagged method.
 
 For a batch of related repository edits, stage them together and call
 `SaveChangesAsync` directly. If a tagged service finds unsaved caller edits,
@@ -108,7 +114,7 @@ to decide how to respond.
 ### Before staging a change
 
 [GenreService](../MovieAPI.Services/GenreService.cs) checks the name before staging
-a rename. A failed result keeps the interceptor from saving pending edits.
+a rename. A failed result keeps `ServiceTransaction` from saving pending edits.
 
 ```csharp
 var error = ValidationService.ValidateGenreName(request.Name);
@@ -151,7 +157,7 @@ timestamps together.
 | `ConflictError` | `BusinessRuleConflictException` | 409 with the conflict details |
 | `ActorInUseError` | `ActorHasMoviesException` | 409 with the actor-specific message |
 
-After rollback, [ServiceInterceptor](../MovieAPI.Services/ServiceInterceptor.cs)
+After rollback, [ServiceTransaction](../MovieAPI.Services/ServiceTransaction.cs)
 maps these exceptions to a failed `ServiceResult<T>`, preserving all field errors.
 Unsupported field descriptors and missing settings required for a save are internal
 errors and still raise exceptions. DTO annotations, entity setters and SQL constraints

@@ -6,7 +6,7 @@
       <table first="Project" second="Example responsibility">
         <row key="MovieApi.Presentation">MoviesV2Controller accepts JSON Patch and shapes the HTTP response. The same movie lookup supplies the flat v2 MovieLookupResponse, the nested MovieDetailResponse and the compact MovieV3Response. MoviePatchResponse adds a message, the submitted paths and any review visibility changes.</row>
         <row key="MovieAPI.Contracts">IMovieService accepts a typed MoviePatch. IMovieRepository describes reads and staged writes. IUnitOfwork defines the transaction and save operations. IValidationService and IBusinessRuleValidator read the same change frontier for each save. MovieLimitPlan carries the documentary rule expressions to Data.</row>
-        <row key="MovieAPI.Services">MovieService resolves references and proposes changes. ServiceInterceptor coordinates writes through IUnitOfwork. ValidationService checks input. BusinessRuleValidator applies catalog and review policies.</row>
+        <row key="MovieAPI.Services">MovieService resolves references and proposes changes. ServiceInterceptor routes marked methods to ServiceTransaction, which coordinates writes through IUnitOfwork. ValidationService checks input. BusinessRuleValidator applies catalog and review policies.</row>
         <row key="MovieAPI.Core">BusinessRuleSettings holds the configured limits. ChangeFrontier holds immutable edits for one save. The documentary rules share MovieLimitSnapshot and the review policy uses ReviewChangeSnapshot. Simple existence checks return only the facts needed for validation.</row>
         <row key="MovieAPI.Data">MovieRepository stages EF Core changes. TrackedChanges captures written fields and keys. PendingChangesReader fetches the stored facts requested by the validation plan. UnitOfWork owns the SQL Server transaction.</row>
         <row key="MovieAPI.Exercise5">Program registers the concrete implementations, the clock and the review worker. Development also enables Swagger and seeds sample data.</row>
@@ -26,14 +26,14 @@
   { "op": "replace", "path": "/details/budgetAmount", "value": 550000 }
 ]</example>
       <p>This example assumes the default limits, an existing Documentary genre, a movie with details and at most 10 cast members. Before the transaction starts, MoviePatchMapper converts the operations to typed replacements. Omitting a field leaves it alone. An explicit null can clear a nullable field such as country.</p>
-      <diagram src="/docs/write-path.svg" alt="Movie PATCH sequence. ServiceInterceptor starts a unit of work before MovieService stages edits. ValidationService checks fields. BusinessRuleValidator checks the combined changes. The validator returns an error to the unit of work, which stops the write and rolls back." />
+      <diagram src="/docs/write-path.svg" alt="Movie PATCH sequence. ServiceInterceptor routes the call through ServiceTransaction before MovieService stages edits. ValidationService checks fields. BusinessRuleValidator checks the combined changes. The validator returns an error to the unit of work, which stops the write and rolls back." />
       <steps>
         <step doc="ServiceManager" />
         <step doc="ServiceInterceptor.Invoke" />
         <step doc="MovieService.PatchMovieAsync" />
         <step doc="IMovieWrite" />
         <step doc="UnitOfWork.SavePendingChangesAsync" />
-        <step doc="ServiceInterceptor.RunInTransactionAsync" />
+        <step doc="ServiceTransaction.RunAsync" />
       </steps>
       <p>On success, the controller returns 200 with the nested movie and details, cast, active reviews and the paths the client supplied. A budget above the documentary limit returns 400. A title change that conflicts with another movie returns 409. A v3 movie lookup calls an unmarked method and skips the write transaction.</p>
       <reference href="#errors">How the caller handles validation errors and conflicts</reference>
@@ -153,13 +153,13 @@ WHERE Id = 1;</example>
     <topic id="errors" title="Who handles a validation error?">
       <p>Each check returns null or a ValidationError. ConflictError identifies a conflict. ActorInUseError also carries the actor ID. For a bound request, a missing route target takes precedence over invalid fields. Each stage reports its independent errors together and skips later stages on failure. The unit of work checks written fields, references, relationships and the minimum budget in order. After the write it checks the saved cast and budget together before refreshing reviews. A response with multiple errors groups them by field in errors and uses 409 if any check found a conflict, otherwise 400.</p>
       <table first="Caller" second="How the caller handles the result">
-        <row key="Application service">Before staging changes, return a failed ServiceResult. For example, GenreService rejects a blank name without calling StageInsert. ServiceInterceptor skips the save. ActorService may treat a duplicate credit as success when the caller explicitly allows it.</row>
+        <row key="Application service">Before staging changes, return a failed ServiceResult. For example, GenreService rejects a blank name without calling StageInsert. ServiceTransaction skips the save. ActorService may treat a duplicate credit as success when the caller explicitly allows it.</row>
         <row key="MovieRepository and TrackedChanges">Check the movie before assigning tracked fields and check each written value before loading related rows. Data uses ThrowIfAny for groups of errors and ThrowIfInvalid for individual checks.</row>
         <row key="UnitOfWork.BeforeSaveAsync" doc="UnitOfWork.BeforeSaveAsync" />
         <row key="ReviewRefresh">After SQL updates archive timestamps, check the affected destinations. Data raises a conflict before commit if a transfer or manual reactivation displaced a review. The edit and the archive changes roll back together.</row>
       </table>
       <p doc="ValidationErrorExtensions.ThrowIfInvalid" />
-      <p>Direct unit of work callers receive BusinessRuleValidationException or BusinessRuleConflictException. After rollback, ServiceInterceptor maps these exceptions to a failed ServiceResult, preserving the field errors. The controller returns 400 for invalid input or 409 for a conflict. ActorHasMoviesException keeps the actor-specific message.</p>
+      <p>Direct unit of work callers receive BusinessRuleValidationException or BusinessRuleConflictException. After rollback, ServiceTransaction maps these exceptions to a failed ServiceResult, preserving the field errors. The controller returns 400 for invalid input or 409 for a conflict. ActorHasMoviesException keeps the actor-specific message.</p>
       <p>Missing internal settings or an unsupported field descriptor indicate programming or configuration errors. Those exceptions still surface. HTTP request annotations and database constraints keep their own error paths.</p>
       <reference href="#write-path">Follow a PATCH through the transaction</reference>
       <reference href="#fields">Find the check for an input field</reference>
@@ -176,10 +176,10 @@ WHERE Id = 1;</example>
       <p>The unit of work starts SQL Server transactions at Serializable isolation. Before the first settings read, another connection may commit a new value. After the read, an update from 10 to 5 on another connection normally waits for commit or rollback. The next transaction can see 5 once that update commits. AsNoTracking controls EF tracking and leaves SQL locks in effect.</p>
       <p doc="UnitOfWork.ReadSettingsAsync" />
       <p>Holding locks prevents competing writers from both claiming the last cast place, at the cost of waiting and possible deadlocks.</p>
-      <p doc="UnitOfWork.RunInTransactionAsync" />
-      <p>A tagged service returns Task&lt;ServiceResult&lt;T&gt;&gt;. The interceptor checks IsSuccess before saving and completes deferred results inside the transaction. If a caller has unsaved edits, the service uses a separate tracker so the caller retains those edits.</p>
+      <p doc="TransactionalUnitOfWork.RunInTransactionAsync" />
+      <p>A tagged service returns Task&lt;ServiceResult&lt;T&gt;&gt;. ServiceTransaction checks IsSuccess before saving and completes deferred results inside the transaction. If a caller has unsaved edits, the service uses a separate tracker so the caller retains those edits.</p>
       <p doc="UnitOfWork.ExecuteWriteAsync" />
-      <p doc="UnitOfWork.WithSavepointAsync" />
+      <p doc="TransactionalUnitOfWork.WithSavepointAsync" />
       <reference href="https://learn.microsoft.com/en-us/sql/t-sql/statements/set-transaction-isolation-level-transact-sql?view=sql-server-ver17">SQL Server isolation levels</reference>
       <reference href="https://learn.microsoft.com/en-us/ef/core/querying/tracking">EF Core change tracking</reference>
     </topic>

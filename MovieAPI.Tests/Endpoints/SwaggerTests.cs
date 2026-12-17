@@ -145,7 +145,7 @@ public class SwaggerTests : DatabaseFixture
         Assert.Contains("href=\"#review-policy\"", guide);
         VerifyImplementationDocs(guide);
         await VerifyDiagramAsync(client, guide, "write-path",
-            "ServiceInterceptor", "UnitOfWork", "ValidationService", "BusinessRuleValidator", "Return error", "Commit", "Roll back");
+            "ServiceInterceptor", "ServiceTransaction", "UnitOfWork", "ValidationService", "BusinessRuleValidator", "Return error", "Commit", "Roll back");
         await VerifyDiagramAsync(client, guide, "review-refresh",
             "ReviewRefreshService", "UnitOfWork.AfterSaveAsync", "RunScheduledReviewRefreshAsync",
             "ReviewRefresh.ApplyAsync", "ReviewRules.GetReviewLimit", "dbo.RefreshActiveReviews");

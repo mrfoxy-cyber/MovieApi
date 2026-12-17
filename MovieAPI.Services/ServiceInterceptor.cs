@@ -2,7 +2,6 @@ using System.Reflection;
 using MovieAPI.Contracts.Repositories;
 using MovieAPI.Contracts.ServiceResults;
 using MovieAPI.Contracts.Services;
-using MovieAPI.Core.Errors;
 
 namespace MovieAPI.Services;
 
@@ -61,35 +60,15 @@ public class ServiceInterceptor<TService> : DispatchProxy where TService : class
             throw new InvalidOperationException($"[UnitOfWork] requires {method.Name} to return Task<ServiceResult<T>>.");
 
         return typeof(ServiceInterceptor<TService>)
-            .GetMethod(nameof(RunInTransactionAsync), BindingFlags.Static | BindingFlags.NonPublic)!
+            .GetMethod(nameof(DispatchWriteAsync), BindingFlags.Static | BindingFlags.NonPublic)!
             .MakeGenericMethod(result.GenericTypeArguments).CreateDelegate<Operation>(invoke);
     }
 
-    /// <summary>Run the service, save pending edits on success and complete the result before commit.</summary>
-    /// <remarks>Map business failures only after the unit of work has rolled back the operation.</remarks>
-    private static async Task<ServiceResult<T>> RunInTransactionAsync<T>(
-        MethodInvoker invoke, ServiceInterceptor<TService> proxy, object?[]? args)
-    {
-        try
-        {
-            return await proxy.work.ExecuteWriteAsync<T>(async work =>
-            {
-                var service = ReferenceEquals(work, proxy.work) ? proxy.service : proxy.create(work);
-                var result = await (Task<ServiceResult<T>>)invoke.Invoke(service, args.AsSpan())!;
-                if (!result.IsSuccess) return result;
+    private static Task<ServiceResult<T>> DispatchWriteAsync<T>(
+        MethodInvoker invoke, ServiceInterceptor<TService> proxy, object?[]? args) =>
+        ServiceTransaction.RunAsync<T>(proxy.work, scope =>
+            (Task<ServiceResult<T>>)invoke.Invoke(proxy.ServiceFor(scope), args.AsSpan())!);
 
-                var saved = work.HasPendingChanges() ? await work.SaveChangesAsync() : 0;
-                await result.CompleteAfterSaveAsync(saved);
-                return result;
-            });
-        }
-        catch (BusinessRuleValidationException ex)
-        {
-            return ServiceResult<T>.Failure(ServiceError.Validation, ex.Message, ex.Field, ex.Errors);
-        }
-        catch (BusinessRuleConflictException ex)
-        {
-            return ServiceResult<T>.Failure(ServiceError.Conflict, ex.Message, ex.Field, ex.Errors);
-        }
-    }
+    private TService ServiceFor(IUnitOfwork scope) =>
+        ReferenceEquals(scope, work) ? service : create(scope);
 }

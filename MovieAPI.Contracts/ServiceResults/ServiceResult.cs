@@ -35,7 +35,7 @@ public sealed class ServiceResult<T>
 
     public static ServiceResult<T> Success(T value) => new() { Value = value };
 
-    // The interceptor calls the factory after EF has populated database-generated values.
+    // ServiceTransaction calls the factory after EF has populated database-generated values.
     public static ServiceResult<T> SuccessAfterSave(Func<T> createValue) =>
         SuccessAfterSave(_ => Task.FromResult(createValue()));
 

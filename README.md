@@ -94,7 +94,8 @@ everyday work easier by giving the complicated parts a place of their own.
 
 For example, the frontier collects what changed in a save, so when I’m working
 on a cast rule I can think in terms of actors added and removed. The interceptor
-handles when to ask the unit of work to save, so I don’t have to make that
+routes marked methods to [ServiceTransaction](MovieAPI.Services/ServiceTransaction.cs).
+It decides when to ask the unit of work to save, so I don’t have to make that
 decision in every service method.
 
 What surprised me was how much time I spent thinking about database calls and

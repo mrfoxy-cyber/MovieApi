@@ -113,13 +113,15 @@ public sealed class GenerateBusinessRules : Task
             group = "Business rules";
         else if (ns == "MovieAPI.Data.ChangeTracking")
             group = "Change tracking";
+        else if (ns == "MovieAPI.Data.Transactions")
+            group = "Transactions";
         else if (ns == "MovieAPI.Data.Repositories" || ns == "MovieAPI.Contracts.Repositories")
             group = "Repositories";
         else
             return null;
         if (type == "UnitOfWork" || type == "IUnitOfwork" || type == "UnitOfWorkAttribute" ||
             type == "PendingChangesReader" || type == "MovieLimitCheck" ||
-            type == "ReviewRefresh" || type == "ServiceInterceptor")
+            type == "ReviewRefresh" || type == "ServiceInterceptor" || type == "ServiceTransaction")
             group = "Unit of work";
 
         var key = path.Substring(separator + 1);

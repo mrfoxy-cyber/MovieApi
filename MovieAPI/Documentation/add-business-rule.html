@@ -86,7 +86,7 @@ internal static ConflictError? ValidateDeletionCount(RelationshipPlan changes) =
   <p>In <code>BusinessRuleValidator.ValidateRelationships</code>, call it once before the loop over deleted genres. Keep the existing per-genre check for movies that still use a genre.</p>
   <pre><code>if (GenreRules.ValidateDeletionCount(changes) is { } error)
     yield return error;</code></pre>
-  <p>Run the test again. A direct unit of work save throws on conflict. For a tagged service write the interceptor maps the exception after rollback, and the controller can return HTTP 409. See <a href="unit-of-work.html">the transaction walkthrough</a>.</p>
+  <p>Run the test again. A direct unit of work save throws on conflict. For a tagged service write <code>ServiceTransaction</code> maps the exception after rollback, and the controller can return HTTP 409. See <a href="unit-of-work.html">the transaction walkthrough</a>.</p>
 
   <h2>4. Connect the rule to the generated guide</h2>
   <p>Add a sibling of <code>BR-010</code> in <code>MovieAPI.Core/Documentation/BusinessRules.xml</code>. The input names must match the frontier path and plan property exactly. Both rules use the same mapping.</p>
