@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Diagnostics;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -116,15 +117,18 @@ namespace MovieAPI.Data.Repositories
         /// Resolve temporary IDs after the write while EF still has the generated keys.</remarks>
         private async Task<int> SavePendingChangesAsync()
         {
-            Logger.LogDebug("Validating pending changes in transaction {TransactionId}", TransactionId);
+            var validationStart = Stopwatch.GetTimestamp();
             var changes = Context.ChangeTracker.CaptureChanges();
             var frontier = changes.Frontier;
 
             _validation.ValidateFields(frontier).ThrowIfAny();
             var plan = _rules.PlanValidation(frontier);
             var reviews = await BeforeSaveAsync(plan);
+            Logger.LogDebug("Validated pending changes in transaction {TransactionId} in {ValidationMs:F2} ms",
+                TransactionId, ElapsedMs(validationStart));
 
             var saved = await FlushAsync();
+            var postSaveStart = Stopwatch.GetTimestamp();
             if (changes.SettingsChanged) OnTransactionReset();
 
             if (plan.Limits.ActiveRules.Any())
@@ -136,7 +140,8 @@ namespace MovieAPI.Data.Repositories
             changes.ResolveGeneratedKeys(reviews);
             Context.ChangeTracker.AcceptAllChanges();
             await AfterSaveAsync(reviews);
-            Logger.LogDebug("Completed post-save checks in transaction {TransactionId}", TransactionId);
+            Logger.LogDebug("Completed post-save checks in transaction {TransactionId} in {PostSaveMs:F2} ms",
+                TransactionId, ElapsedMs(postSaveStart));
             return saved;
         }
 

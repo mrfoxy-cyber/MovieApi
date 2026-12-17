@@ -1,4 +1,5 @@
 using System.Data;
+using System.Diagnostics;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -20,6 +21,7 @@ public abstract class TransactionalUnitOfWork<TContext>(
     protected ILogger<TransactionalUnitOfWork<TContext>> Logger { get; } =
         logger ?? NullLogger<TransactionalUnitOfWork<TContext>>.Instance;
     protected Guid? TransactionId => (_owner ?? this).Context.Database.CurrentTransaction?.TransactionId;
+    protected static double ElapsedMs(long start) => Stopwatch.GetElapsedTime(start).TotalMilliseconds;
 
     protected abstract void OnTransactionReset();
     protected abstract Exception? MapTransactionError(Exception error);
@@ -34,9 +36,11 @@ public abstract class TransactionalUnitOfWork<TContext>(
         database.AutoSavepointsEnabled = false;
         try
         {
+            var start = Stopwatch.GetTimestamp();
             var saved = await Context.SaveChangesAsync(acceptAllChangesOnSuccess: false);
             owner._flushCount++;
-            Logger.LogDebug("Transaction {TransactionId} flushed changes. Entries saved: {EntryCount}", TransactionId, saved);
+            Logger.LogDebug("Transaction {TransactionId} flushed changes in {FlushMs:F2} ms. Entries saved: {EntryCount}",
+                TransactionId, ElapsedMs(start), saved);
             return saved;
         }
         finally { database.AutoSavepointsEnabled = previous; }
@@ -120,6 +124,7 @@ public abstract class TransactionalUnitOfWork<TContext>(
         for (var attempt = 0; ; attempt++)
         {
             var transactionId = existing?.TransactionId;
+            var attemptStart = Stopwatch.GetTimestamp();
             try
             {
                 // Keep the rows and ranges read by the operation stable until commit.
@@ -129,7 +134,8 @@ public abstract class TransactionalUnitOfWork<TContext>(
                 _owner = this;
                 transactionId = TransactionId;
                 if (opened is not null)
-                    Logger.LogDebug("Started serializable transaction {TransactionId} on attempt {Attempt}", transactionId, attempt + 1);
+                    Logger.LogDebug("Started serializable transaction {TransactionId} in {BeginMs:F2} ms on attempt {Attempt}",
+                        transactionId, ElapsedMs(attemptStart), attempt + 1);
                 else
                     Logger.LogDebug("Joined caller-owned transaction {TransactionId}", transactionId);
                 var result = await action();
@@ -140,8 +146,10 @@ public abstract class TransactionalUnitOfWork<TContext>(
                     // A simple rejection before saving can leave an external transaction open.
                     if (opened is not null || _rollbackOnly || _flushCount > 0)
                     {
+                        var rollbackStart = Stopwatch.GetTimestamp();
                         await (opened ?? existing!).RollbackAsync();
-                        Logger.LogDebug("Rolled back transaction {TransactionId} because the write was rejected", transactionId);
+                        Logger.LogDebug("Rolled back transaction {TransactionId} in {RollbackMs:F2} ms because the write was rejected",
+                            transactionId, ElapsedMs(rollbackStart));
                     }
                     else
                         Logger.LogDebug("Write rejected before saving. Caller-owned transaction {TransactionId} remains open", transactionId);
@@ -151,8 +159,10 @@ public abstract class TransactionalUnitOfWork<TContext>(
                     EnsureWritable();
                     if (opened is not null)
                     {
+                        var commitStart = Stopwatch.GetTimestamp();
                         await opened.CommitAsync();
-                        Logger.LogDebug("Committed transaction {TransactionId}. Save count: {SaveCount}", transactionId, _flushCount);
+                        Logger.LogDebug("Committed transaction {TransactionId} in {CommitMs:F2} ms. Save count: {SaveCount}",
+                            transactionId, ElapsedMs(commitStart), _flushCount);
                     }
                     else
                         Logger.LogDebug("Write completed. Caller controls commit of transaction {TransactionId}", transactionId);
@@ -166,7 +176,6 @@ public abstract class TransactionalUnitOfWork<TContext>(
                 Logger.LogDebug("SQL Server rolled back transaction {TransactionId} after a deadlock. Retrying on attempt {Attempt}",
                     transactionId, attempt + 2);
                 Context.ChangeTracker.Clear();
-                await Task.Delay(Random.Shared.Next(20, 100));
             }
             catch (Exception ex)
             {
@@ -177,8 +186,10 @@ public abstract class TransactionalUnitOfWork<TContext>(
                 // catch this exception and commit rows that failed verification.
                 if (existing?.GetDbTransaction().Connection is not null)
                 {
+                    var rollbackStart = Stopwatch.GetTimestamp();
                     await existing.RollbackAsync();
-                    Logger.LogDebug("Rolled back caller-owned transaction {TransactionId}", transactionId);
+                    Logger.LogDebug("Rolled back caller-owned transaction {TransactionId} in {RollbackMs:F2} ms",
+                        transactionId, ElapsedMs(rollbackStart));
                 }
                 if (MapTransactionError(ex) is { } mapped)
                     throw mapped;
@@ -191,7 +202,13 @@ public abstract class TransactionalUnitOfWork<TContext>(
                 _flushCount = 0;
                 if (existing is null || Context.Database.CurrentTransaction is null)
                     OnTransactionReset();
+                if (Logger.IsEnabled(LogLevel.Debug))
+                    Logger.LogDebug("Transaction {TransactionId} attempt {Attempt} took {AttemptMs:F2} ms in total",
+                        transactionId, attempt + 1, ElapsedMs(attemptStart));
             }
+
+            // Only a retryable deadlock reaches this point. Exclude the wait from both attempts.
+            await Task.Delay(Random.Shared.Next(20, 100));
         }
     }
 }

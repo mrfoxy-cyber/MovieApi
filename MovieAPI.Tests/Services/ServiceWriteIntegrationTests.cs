@@ -53,6 +53,24 @@ public class ServiceWriteIntegrationTests : DatabaseFixture
         Assert.True(save >= 0 && save < commit && commit < rollback);
         Assert.Single(messages, message => message.StartsWith("Committed transaction"));
         Assert.DoesNotContain(messages, message => message.Contains("Example"));
+
+        var attempts = capture.Entries.GroupBy(entry => entry.Fields["TransactionId"]).ToArray();
+        Assert.Equal(2, attempts.Length);
+        AssertTimings(attempts[0], "BeginMs", "ValidationMs", "FlushMs", "PostSaveMs", "CommitMs");
+        AssertTimings(attempts[1], "BeginMs", "RollbackMs");
+
+        static void AssertTimings(IEnumerable<LogCapture.Entry> entries, params string[] phases)
+        {
+            double Duration(string field)
+            {
+                var entry = Assert.Single(entries, item => item.Fields.ContainsKey(field));
+                return Assert.IsType<double>(entry.Fields[field]);
+            }
+
+            var total = Duration("AttemptMs");
+            foreach (var phase in phases)
+                Assert.InRange(Duration(phase), 0, total);
+        }
     }
 
     [Fact]
