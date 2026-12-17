@@ -13,6 +13,7 @@ To follow links into the generated catalogue and its test scenarios, open the
 
 | What do you want to understand? | Walkthrough | First place to look in the code |
 |---|---|---|
+| Where does a concept fit in the solution? | [Project map](Documentation/project-map.html) | [MovieAPI.slnx](MovieAPI.slnx) and [Program](Program.cs) |
 | How do I add a rule and prove it works? | [Add a business rule](Documentation/add-business-rule.html) | [GenreRules](../MovieAPI.Services/BusinessRules/GenreRules.cs) and [coverage checks](../MovieAPI.Tests/MetaTests/Coverage/BusinessRuleCoverageTests.cs) |
 | Who saves a review and when can it roll back? | [Unit of work](Documentation/unit-of-work.html) | [ServiceInterceptor](../MovieAPI.Services/ServiceInterceptor.cs) and [UnitOfWork](../MovieAPI.Data/Repositories/UnitOfWork.cs) |
 | Why does a cast replacement skip the count? | [Change frontier](Documentation/change-frontier.html) | [ChangeFrontierBuilder](../MovieAPI.Data/Repositories/ChangeFrontierBuilder.cs) and [PlanValidation](../MovieAPI.Services/BusinessRules/BusinessRuleValidator.cs) |
@@ -273,7 +274,7 @@ The unit of work then applies the refresh plan. SQL Server ranks reviews by
 creation time and ID and updates archive timestamps in bulk. Services checks the result before commit.
 A failed check rolls back both the edits and the refresh.
 For caller-owned transactions a savepoint preserves earlier work where supported. With SQL Server
-Multiple Active Result Sets (MARS) enabled, a failed save rolls back the entire transaction.
+[Multiple Active Result Sets (MARS)](Documentation/project-map.html#mars) enabled, a failed save rolls back the entire transaction.
 
 To change a limit or a conflict decision, start with a test against the validator using
 [immutable snapshots](../MovieAPI.Core/Snapshots) and the
@@ -393,16 +394,17 @@ The nested movie sections live with their parent response.
 
 Both v2 movie routes let you choose the cast, reviews and details independently.
 The list includes all three by default. The single movie lookup defaults to omitting the cast.
+On the list, adding `personId` also uses the cast and review flags to select movies.
 
 | Parameter | List default | By ID default | When false |
 |---|---|---|---|
-| `withActors` | `true` | `false` | Skip loading the cast and omit `actors`. |
-| `withReviews` | `true` | `true` | Skip the review query and omit `reviews`. |
+| `withActors` | `true` | `false` | Omit the `actors` collection. |
+| `withReviews` | `true` | `true` | Omit the `reviews` collection. |
 | `withDetails` | `true` | `true` | Skip the details view and omit `synopsis`, `languageId`, `language`, `budgetAmount`, `currencyId` and `currency`. |
 
 Use `GET /api/v2/movies?withActors=false&withReviews=false&withDetails=false`
-for a page of metadata, including country and genre. The `actor`, `genre`, `year`
-and `title` filters still apply. The API selects the page before loading the cast
+for a page of metadata, including country and genre. All search filters still
+apply. The API selects the page before loading the cast
 and active reviews in one query per requested collection.
 
 When requested, missing details appear as null fields and
@@ -410,6 +412,39 @@ empty collections appear as arrays. The separate `/details` route always
 returns the nested details section, cast and active reviews.
 
 Check the `MovieLookupResponse` model when regenerating a client from OpenAPI.
+
+### Filter movies by cast member
+
+Suppose Lucia Kull performs as Great Rossio and as Luna. Another actor's personal
+name is Great Rossio. Choose the field you want to search on `GET /api/v2/movies`.
+
+| Query | Matches |
+|---|---|
+| `?actor=Lucia%20Kull` | Movies credited to Lucia under either name |
+| `?stageName=Great%20Rossio` | Movies credited under the stage name Great Rossio |
+| `?actor=Great%20Rossio` | Movies featuring someone whose personal name is Great Rossio |
+| `?actorId=42` | Movies credited to the acting identity with ID 42 |
+
+Names can be shared. Use the actor ID from `GET /api/v2/actors` to select one identity.
+When combining these filters, a single cast member must match all of them.
+Each matching movie appears once. Set `withActors=false` to hide the cast while filtering.
+
+### Find movies a person acted in or reviewed
+
+Use the ID from `GET /api/v2/persons` as `personId` on `GET /api/v2/movies`.
+The same person can have several acting identities. The search covers them all.
+Only active reviews count. Each matching movie appears once, and its requested
+collections contain only the selected person's credits and active reviews.
+
+| Query | Movies returned |
+|---|---|
+| `?personId=7` | The person both acted in and reviewed the movie. Both flags default to true. |
+| `?personId=7&withReviews=false` | The person acted in the movie, regardless of reviews. |
+| `?personId=7&withActors=false` | The person reviewed the movie, regardless of acting credits. |
+| `?personId=7&withActors=false&withReviews=false` | The person acted in the movie, reviewed it, or did both. Neither collection appears. |
+
+`withDetails` controls the detail fields independently of the person's roles.
+Without `personId`, the flags only change the fields returned.
 
 ### Internal creation times
 

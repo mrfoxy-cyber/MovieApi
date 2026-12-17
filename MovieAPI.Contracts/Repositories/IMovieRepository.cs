@@ -11,10 +11,12 @@ namespace MovieAPI.Contracts.Repositories
         Task<bool?> GetForCastAssignmentAsync(int movieId, int actorId);
         Task<bool> AnyAsync(int id);
         Task<PagedResult<MovieDTO>> GetFilteredAsync(string? genre, int? year, string? actor, string? title,
-            PagingParameters paging, bool withActors = true, bool withReviews = true, bool withDetails = true);
+            PagingParameters paging, bool withActors = true, bool withReviews = true, bool withDetails = true,
+            string? stageName = null, int? actorId = null, int? personId = null);
         Task<MovieDTO?> GetSummaryAsync(int id);
         Task<int> CountActiveReviewsAsync(int id);
-        Task LoadRelatedDataAsync(IReadOnlyList<MovieDTO> movies, bool withActors = true, bool withReviews = true);
+        Task LoadRelatedDataAsync(IReadOnlyList<MovieDTO> movies, bool withActors = true, bool withReviews = true,
+            int? personId = null);
         Task<MovieDTO?> GetWithActorsAsync(int id);
         Task<MovieDTO?> GetDetailsAsync(int id, bool withActors = true, bool withReviews = true, bool withDetails = true);
         Task<Languages?> GetLanguageAsync(int id);

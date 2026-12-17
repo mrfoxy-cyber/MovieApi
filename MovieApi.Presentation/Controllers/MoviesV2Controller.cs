@@ -19,10 +19,15 @@ namespace MovieAPI.Presentation.Controllers;
 public class MoviesV2Controller(IServiceManager services) : ServiceControllerBase
 {
     /// <summary>Lists movies that match all supplied filters.</summary>
+    /// <remarks>Cast filters must match the same acting identity. With personId, the response includes only that person's credits and active reviews.
+    /// Both flags on requires both roles. Both flags off matches either role and omits both collections.</remarks>
     /// <param name="paging">Page number (default 1) and page size (default 10, maximum 100).</param>
     /// <param name="genre">Genre name.</param>
     /// <param name="year">Release year.</param>
-    /// <param name="actor">Actor's first and last name, for example Alex Rivera.</param>
+    /// <param name="actor">Personal first and last name across all acting identities, for example Lucia Kull.</param>
+    /// <param name="stageName">Exact stage name, for example Great Rossio. Only credits under that stage name match.</param>
+    /// <param name="actorId">Actor ID for one acting identity. This is the ID returned by GET /api/v2/actors.</param>
+    /// <param name="personId">Person ID from GET /api/v2/persons. Set withReviews=false for acting credits across stage names or withActors=false for active reviews by this person.</param>
     /// <param name="title">Exact movie title.</param>
     /// <param name="withActors">Defaults to true. Set to false to omit the cast. The actor filter still applies.</param>
     /// <param name="withReviews">Defaults to true. Set to false to omit active reviews.</param>
@@ -41,10 +46,13 @@ public class MoviesV2Controller(IServiceManager services) : ServiceControllerBas
         [FromQuery] string? title = null,
         [FromQuery] bool withActors = true,
         [FromQuery] bool withReviews = true,
-        [FromQuery] bool withDetails = true)
+        [FromQuery] bool withDetails = true,
+        [FromQuery] string? stageName = null,
+        [FromQuery] int? actorId = null,
+        [FromQuery] int? personId = null)
     {
         var page = await services.Movies.GetMoviesAsync(genre, year, actor, title, paging,
-            withActors, withReviews, withDetails);
+            withActors, withReviews, withDetails, stageName, actorId, personId);
         var items = page.Items.Select(movie => MovieLookupResponse.From(movie, withActors, withReviews, withDetails)).ToArray();
         return Ok(new PagedResult<MovieLookupResponse>(items, page.TotalItems, page.CurrentPage, page.PageSize));
     }

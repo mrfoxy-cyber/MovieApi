@@ -61,6 +61,10 @@ public class MovieLimitHttpTests : DatabaseFixture
         Assert.Equal(year, saved!.Movie.Year);
         Assert.Equal(ids.Skip(3), saved.Reviews.Select(r => r.Id));
         Assert.Equal(8, await Db.Review.CountAsync());
+        var oldestReviewer = movie.Reviews.Single(r => r.Id == ids[0]).ReviewerId;
+        var byReviewer = $"/api/v2/movies?personId={oldestReviewer}&withActors=false";
+        var archivedPage = await client.GetFromJsonAsync<JsonElement>(byReviewer);
+        Assert.Equal(0, archivedPage.GetProperty("totalItems").GetInt32());
 
         var review = new ReviewCreateDTO { ReviewerId = reviewer.ReviewerId, Rating = 4 };
         using var created = await client.PostAsJsonAsync(url + "/reviews", review);
@@ -100,6 +104,8 @@ public class MovieLimitHttpTests : DatabaseFixture
         Assert.Contains("Restored 3", result.GetProperty("reviewLimitNotice").GetString());
         Assert.Equal(ids, result.GetProperty("reviews").EnumerateArray().Select(r => r.GetProperty("id").GetInt32()));
         Assert.False(await Db.Review.AnyAsync(r => r.ArchivedAtUtc != null));
+        var restoredPage = await client.GetFromJsonAsync<JsonElement>(byReviewer);
+        Assert.Equal(movie.Id, Assert.Single(restoredPage.GetProperty("items").EnumerateArray()).GetProperty("id").GetInt32());
     }
 
     private static async Task AssertReviewUnavailableAsync(HttpClient client, string url, string code)

@@ -13,6 +13,30 @@ Accept: application/json
 GET {{MovieAPI_HostAddress}}/api/v2/movies?genre=Drama&withActors=false&withReviews=false
 Accept: application/json
 
+### 1d. Search a stage name independently of personal names
+GET {{MovieAPI_HostAddress}}/api/v2/movies?stageName=Great%20Rossio
+Accept: application/json
+
+### 1e. Select one acting identity using an ID from GET /api/v2/actors
+GET {{MovieAPI_HostAddress}}/api/v2/movies?actorId=1&withActors=false
+Accept: application/json
+
+### 1f. Use a person ID from GET /api/v2/persons to find movies they both acted in and reviewed
+GET {{MovieAPI_HostAddress}}/api/v2/movies?personId=1
+Accept: application/json
+
+### 1g. Acting credits across all of this person's stage names
+GET {{MovieAPI_HostAddress}}/api/v2/movies?personId=1&withReviews=false
+Accept: application/json
+
+### 1h. Movies with active reviews by this person
+GET {{MovieAPI_HostAddress}}/api/v2/movies?personId=1&withActors=false
+Accept: application/json
+
+### 1i. Metadata only for movies this person acted in or reviewed
+GET {{MovieAPI_HostAddress}}/api/v2/movies?personId=1&withActors=false&withReviews=false&withDetails=false
+Accept: application/json
+
 ### 2a. V2 returns details and active reviews by default
 GET {{MovieAPI_HostAddress}}/api/v2/movies/{{movieId}}
 Accept: application/json

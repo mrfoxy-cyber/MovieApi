@@ -21,10 +21,11 @@ public class MoviesV2ControllerTests
         var item = new MovieDTO { Id = 7, Title = "Example" };
         var page = new PagedResult<MovieDTO>([item], 4, 2, 3);
         var service = ControllerTestServices.Returns<IMovieService, PagedResult<MovieDTO>>(
-            nameof(IMovieService.GetMoviesAsync), page, "Drama", 2024, "Alex Rivera", "Example", paging, true, true, true);
+            nameof(IMovieService.GetMoviesAsync), page, "Drama", 2024, "Alex Rivera", "Example", paging,
+            true, true, true, null, null, 15);
         var controller = new MoviesV2Controller(new ControllerTestServices { Movies = service });
 
-        var response = await controller.GetMovies(paging, "Drama", 2024, "Alex Rivera", "Example");
+        var response = await controller.GetMovies(paging, "Drama", 2024, "Alex Rivera", "Example", personId: 15);
 
         var result = Assert.IsType<PagedResult<MovieLookupResponse>>(Assert.IsType<OkObjectResult>(response.Result).Value);
         Assert.Equal((4, 2, 3, 2), (result.TotalItems, result.CurrentPage, result.PageSize, result.TotalPages));

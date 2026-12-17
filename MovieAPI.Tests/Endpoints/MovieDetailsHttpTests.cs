@@ -20,6 +20,116 @@ namespace MovieAPI.Tests.Endpoints;
 public class MovieDetailsHttpTests : DatabaseFixture
 {
     [Fact]
+    public async Task MovieFiltersDistinguishStageNamesFromPersonalNamesAndMatchOneCredit()
+    {
+        var lucia = new Person { Name = "Lucia", LastName = "Kull" };
+        var rossio = new Person { Name = "Great", LastName = "Rossio" };
+        var first = await CreateMovieAsync();
+        var second = await CreateMovieAsync();
+        var third = await CreateMovieAsync();
+        var alias = new Actor { Person = lucia, StageName = "Great Rossio" };
+        first.Actors.Add(alias);
+        second.Actors.Add(new Actor { Person = lucia, StageName = "Luna" });
+        third.Actors.Add(new Actor { Person = rossio });
+        await Db.SaveChangesAsync();
+
+        await using var request = CreateContext();
+        await using var app = await V2ControllerTests.StartApp(TestPersistence.Work(request));
+        using var client = app.GetTestClient();
+
+        await CheckAsync("actor=Great%20Rossio", third.Id);
+        await CheckAsync("stageName=Great%20Rossio", first.Id);
+        await CheckAsync("actor=Lucia%20Kull", first.Id, second.Id);
+        await CheckAsync($"actorId={alias.Id}", first.Id);
+        await CheckAsync("actor=Lucia%20Kull&stageName=Great%20Rossio", first.Id);
+        await CheckAsync($"personId={lucia.Id}", first.Id, second.Id);
+        await CheckAsync($"personId={lucia.Id}&stageName=Luna", second.Id);
+
+        // Even when both people appear in one cast, a single credit must satisfy all filters.
+        third.Actors.Add(alias);
+        await Db.SaveChangesAsync();
+        await CheckAsync("actor=Great%20Rossio&stageName=Great%20Rossio");
+        await CheckAsync($"actorId={alias.Id}&stageName=Luna");
+        await CheckAsync("stageName=Great%20Rossio", first.Id, third.Id);
+        await CheckAsync($"personId={rossio.Id}&actorId={alias.Id}");
+
+        // A shared personal name must not broaden an ID search. Two credits still give one movie.
+        var otherLucia = new Person { Name = "Lucia", LastName = "Kull" };
+        var fourth = await CreateMovieAsync();
+        fourth.Actors.Add(new Actor { Person = otherLucia });
+        second.Actors.Add(alias);
+        await Db.SaveChangesAsync();
+        await CheckAsync($"personId={lucia.Id}", first.Id, second.Id, third.Id);
+        await CheckAsync($"personId={otherLucia.Id}", fourth.Id);
+        await CheckAsync($"personId={int.MaxValue}");
+
+        async Task CheckAsync(string filter, params int[] expected)
+        {
+            var page = await client.GetFromJsonAsync<JsonElement>(
+                $"/api/v2/movies?{filter}&withReviews=false&withDetails=false");
+            Assert.Equal(expected.Length, page.GetProperty("totalItems").GetInt32());
+            Assert.Equal(expected, page.GetProperty("items").EnumerateArray().Select(m => m.GetProperty("id").GetInt32()));
+        }
+    }
+
+    [Fact]
+    public async Task PersonFilterRequiresTheSamePersonInEachRequestedRole()
+    {
+        var people = await CreateReviewersAsync(2);
+        var author = people[0];
+        var other = people[1];
+        var first = await CreateMovieAsync();
+        var second = await CreateMovieAsync();
+        var castOnly = await CreateMovieAsync();
+        var unrelated = await CreateMovieAsync();
+        unrelated.Reviews.Add(new Review { Reviewer = other, Rating = Rating.Good });
+        var actor = new Actor { Person = author };
+        first.Actors.Add(actor);
+        first.Actors.Add(new Actor { Person = other });
+        castOnly.Actors.Add(actor);
+        castOnly.Reviews.Add(new Review { Reviewer = other, Rating = Rating.Excellent });
+        first.Reviews.Add(new Review { Reviewer = author, Rating = Rating.Good });
+        first.Reviews.Add(new Review { Reviewer = author, Rating = Rating.Excellent });
+        first.Reviews.Add(new Review { Reviewer = other, Rating = Rating.Fair });
+        second.Reviews.Add(new Review { Reviewer = author, Rating = Rating.Good });
+        await Db.SaveChangesAsync();
+
+        await using var request = CreateContext();
+        await using var app = await V2ControllerTests.StartApp(TestPersistence.Work(request));
+        using var client = app.GetTestClient();
+        var url = $"/api/v2/movies?personId={author.Id}";
+        var page = await client.GetFromJsonAsync<JsonElement>(url + "&withActors=false&pageSize=1&page=2");
+        Assert.Equal(2, page.GetProperty("totalItems").GetInt32());
+        var item = Assert.Single(page.GetProperty("items").EnumerateArray());
+        Assert.Equal(second.Id, item.GetProperty("id").GetInt32());
+        Assert.False(item.TryGetProperty("actors", out _));
+        Assert.Single(item.GetProperty("reviews").EnumerateArray());
+
+        var cast = await client.GetFromJsonAsync<JsonElement>(url + "&withReviews=false");
+        Assert.Equal(new[] { first.Id, castOnly.Id }, cast.GetProperty("items").EnumerateArray()
+            .Select(m => m.GetProperty("id").GetInt32()));
+
+        var both = await client.GetFromJsonAsync<JsonElement>(url);
+        Assert.Equal(1, both.GetProperty("totalItems").GetInt32());
+        var match = Assert.Single(both.GetProperty("items").EnumerateArray());
+        Assert.Equal(first.Id, match.GetProperty("id").GetInt32());
+        Assert.Equal(actor.Id, Assert.Single(match.GetProperty("actors").EnumerateArray()).GetProperty("id").GetInt32());
+        var reviews = match.GetProperty("reviews").EnumerateArray().ToArray();
+        Assert.Equal(2, reviews.Length);
+        Assert.All(reviews, r => Assert.Equal($"{author.Name} {author.LastName}", r.GetProperty("reviewerName").GetString()));
+
+        var either = await client.GetFromJsonAsync<JsonElement>(url + "&withActors=false&withReviews=false");
+        Assert.Equal(3, either.GetProperty("totalItems").GetInt32());
+        var items = either.GetProperty("items").EnumerateArray().ToArray();
+        Assert.Equal(new[] { first.Id, second.Id, castOnly.Id }, items.Select(m => m.GetProperty("id").GetInt32()));
+        Assert.All(items, m =>
+        {
+            Assert.False(m.TryGetProperty("actors", out _));
+            Assert.False(m.TryGetProperty("reviews", out _));
+        });
+    }
+
+    [Fact]
     public async Task CountryPatchDistinguishesOmittedEmptyAndNullInStorageAndJson()
     {
         var movie = await CreateMovieAsync(movieKey: "m01");

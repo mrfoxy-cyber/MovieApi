@@ -30,7 +30,7 @@ internal static class MovieDocumentation
         options.Document.AddDocumentTransformer((document, _, _) =>
         {
             document.Info.Title = "Movie API";
-            document.Info.Description = $"[Developer guides · How to add a business rule](/docs/add-business-rule.html) · [Business rules and test plan]({RulesPath}) · [Architecture]({RulesPath}#architecture) · [Validation and business rules]({RulesPath}#fields) · [Error handling]({RulesPath}#errors) · [Write sequence diagram]({RulesPath}#write-path)" +
+            document.Info.Description = $"[Project map](/docs/project-map.html) · [Developer guides · How to add a business rule](/docs/add-business-rule.html) · [Business rules and test plan]({RulesPath}) · [Architecture]({RulesPath}#architecture) · [Validation and business rules]({RulesPath}#fields) · [Error handling]({RulesPath}#errors) · [Write sequence diagram]({RulesPath}#write-path)" +
                                         $" · [Review refresh diagram]({RulesPath}#review-refresh) · [Why SQL Server ranks reviews]({RulesPath}#review-policy) · [Implementation documentation]({RulesPath}#implementation)";
             if (document.Info.Version == "2.0")
                 document.Info.Description = $"""
@@ -233,7 +233,7 @@ internal static class MovieDocumentation
             Path.Combine(AppContext.BaseDirectory, "BusinessRules.html"), "text/html; charset=utf-8"))
             .ExcludeFromDescription();
 
-        foreach (var page in new[] { "add-business-rule", "unit-of-work", "change-frontier", "rule-expressions", "review-visibility" })
+        foreach (var page in new[] { "project-map", "add-business-rule", "unit-of-work", "change-frontier", "rule-expressions", "review-visibility" })
         {
             var file = Path.Combine(AppContext.BaseDirectory, "Documentation", $"{page}.html");
             app.MapGet($"/docs/{page}.html", () => Results.File(file, "text/html; charset=utf-8")).ExcludeFromDescription();

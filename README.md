@@ -16,6 +16,9 @@ In Development, the API serves the [business rules and test plan](https://localh
 
 ## Find your way around
 
+Open the [project map](MovieAPI/Documentation/project-map.html) to explore the solution by keyword.
+The [development version](https://localhost:7262/docs/project-map.html) is also linked from Swagger.
+
 Start with [How to add a business rule](MovieAPI/Documentation/add-business-rule.html).
 Open the HTML file locally or use the [developer guides in Swagger](https://localhost:7262/docs/add-business-rule.html)
 while the API runs in Development. The [guide index](MovieAPI/ReadMe.md#developer-walkthroughs)

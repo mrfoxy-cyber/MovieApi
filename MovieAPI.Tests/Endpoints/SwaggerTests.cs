@@ -48,6 +48,7 @@ public class SwaggerTests : DatabaseFixture
             Assert.Equal($"{version}.0", info.GetProperty("version").GetString());
             var description = info.GetProperty("description").GetString();
             Assert.Contains("](/docs/business-rules)", description);
+            Assert.Contains("](/docs/project-map.html)", description);
             Assert.Contains("](/docs/add-business-rule.html)", description);
             Assert.Contains("/docs/business-rules#architecture", description);
             Assert.Contains("/docs/business-rules#fields", description);
@@ -81,8 +82,10 @@ public class SwaggerTests : DatabaseFixture
                 var lookupSchema = schemas.GetProperty("MovieLookupResponse");
                 var listParameters = paths.GetProperty("/api/v2/movies").GetProperty("get")
                     .GetProperty("parameters").EnumerateArray().Select(p => p.GetProperty("name").GetString()).ToArray();
-                foreach (var flag in new[] { "withActors", "withReviews", "withDetails" })
-                    Assert.Contains(flag, listParameters);
+                foreach (var parameter in new[] { "withActors", "withReviews", "withDetails", "actor",
+                             "stageName", "actorId", "personId" })
+                    Assert.Contains(parameter, listParameters);
+                Assert.DoesNotContain("reviewerId", listParameters);
                 Assert.False(lookupSchema.GetProperty("properties").TryGetProperty("reviewLimitNotice", out _));
                 foreach (var field in new[] { "actors", "reviews", "synopsis", "languageId", "language",
                              "budgetAmount", "currencyId", "currency" })
@@ -198,7 +201,7 @@ public class SwaggerTests : DatabaseFixture
 
     private static async Task VerifyDeveloperGuidesAsync(HttpClient client, string catalogue)
     {
-        string[] pages = ["add-business-rule", "unit-of-work", "change-frontier", "rule-expressions", "review-visibility"];
+        string[] pages = ["project-map", "add-business-rule", "unit-of-work", "change-frontier", "rule-expressions", "review-visibility"];
         foreach (var page in pages)
         {
             var path = $"/docs/{page}.html";

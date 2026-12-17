@@ -22,9 +22,10 @@ internal sealed class MovieService(IUnitOfwork unitOfWork) : IMovieService
     /// <summary>Filter and page the movies before loading the requested collections.</summary>
     public Task<PagedResult<MovieDTO>> GetMoviesAsync(string? genre = null, int? year = null,
         string? actor = null, string? title = null, PagingParameters? paging = null,
-        bool withActors = true, bool withReviews = true, bool withDetails = true) =>
+        bool withActors = true, bool withReviews = true, bool withDetails = true,
+        string? stageName = null, int? actorId = null, int? personId = null) =>
         unitOfWork.Movies.GetFilteredAsync(genre, year, actor, title, paging ?? new PagingParameters(),
-            withActors, withReviews, withDetails);
+            withActors, withReviews, withDetails, stageName, actorId, personId);
 
     public Task<MovieDTO?> GetMovieByIdAsync(int id, bool withActors = false, bool withReviews = true,
         bool withDetails = true) =>

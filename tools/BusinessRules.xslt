@@ -92,6 +92,7 @@
           <div class="layout">
             <nav aria-label="Business rules">
               <small>Developer guides</small>
+              <a href="/docs/project-map.html">Project map</a>
               <a href="/docs/add-business-rule.html">How to add a business rule</a>
               <a href="/docs/unit-of-work.html">Unit of work</a>
               <a href="/docs/change-frontier.html">Change frontier</a>

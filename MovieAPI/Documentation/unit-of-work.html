@@ -10,6 +10,7 @@
 <header>
   <p>Movie API <span>/</span> Developer guides</p>
   <nav aria-label="Developer guides">
+    <a href="project-map.html">Project map</a>
     <a href="add-business-rule.html">Add a rule</a>
     <a href="unit-of-work.html" aria-current="page">Unit of work</a>
     <a href="change-frontier.html">Change frontier</a>
@@ -56,6 +57,11 @@ public async Task&lt;ServiceResult&lt;ReviewDTO&gt;&gt; CreateReviewAsync(
   <p><strong>A standalone unit of work save</strong> validates staged edits and opens its own transaction when needed. It cannot replay the caller’s earlier steps, so it has no deadlock retries. It throws business exceptions directly. Calling EF’s <code>DbContext.SaveChangesAsync</code> directly bypasses this pipeline.</p>
   <p><strong>A nested write</strong> joins the existing transaction. A savepoint lets it undo only its own changes. If savepoints are unavailable, a failure after writing can require rolling back the whole transaction. A rejected result before any save can leave the earlier writes intact. The outer caller controls the final commit.</p>
   <p><strong>Unrelated pending edits</strong> cause <code>ExecuteWriteAsync</code> to create a separate tracking scope for the service and share an existing SQL transaction if there is one. This keeps the caller’s unsaved changes out of the service save.</p>
+
+  <h2 id="mars">Why does MARS affect rollback?</h2>
+  <p>Multiple Active Result Sets (MARS) lets a SQL Server connection start another query while the first query still has rows to read. The checked-in <code>MovieContext</code> connection string sets <code>MultipleActiveResultSets=true</code>. With that setting, <a href="https://learn.microsoft.com/en-us/ef/core/saving/transactions#savepoints">EF Core disables savepoints</a> even when only one query is running.</p>
+  <p>Suppose an outer transaction saves a movie and a nested write saves a review. If the review fails a later check, a savepoint would let the caller keep the movie. With MARS enabled, <code>WithSavepointAsync</code> rolls back both writes. For a rejected result before the nested save, <code>_saveVersion</code> stays unchanged and the unit of work can just clear pending edits.</p>
+  <p><a href="project-map.html#mars">Transactions → Savepoints → MARS</a></p>
 
   <h2>Verify a new write</h2>
   <p>Start in <code>MovieAPI.Services/ServiceInterceptor.cs</code> and <code>MovieAPI.Data/Repositories/UnitOfWork.cs</code>. The architecture tests check the attribute and return type. The service tests cover failure after saving, retry and pending edits.</p>

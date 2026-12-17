@@ -70,12 +70,12 @@ namespace MovieAPI.Data.Repositories
 
         /// <summary>Combine the requested filters before counting and paging in movie ID order.</summary>
         /// <remarks>
-        /// The actor filter matches the person's full name. A subquery selects matching movie IDs so a film
-        /// appears once even when two cast members share that name. Filtering by actor is independent
-        /// of whether the caller wants the cast in the response.
+        /// Apply the requested person roles before paging. Each movie appears once even when
+        /// the person has multiple credits or active reviews.
         /// </remarks>
         public async Task<PagedResult<MovieDTO>> GetFilteredAsync(string? genre, int? year, string? actor, string? title,
-            PagingParameters paging, bool withActors = true, bool withReviews = true, bool withDetails = true)
+            PagingParameters paging, bool withActors = true, bool withReviews = true, bool withDetails = true,
+            string? stageName = null, int? actorId = null, int? personId = null)
         {
             var query = QueryMovies(withDetails);
 
@@ -90,12 +90,40 @@ namespace MovieAPI.Data.Repositories
                 query = query.Where(movie => movie.Year == releaseYear);
             }
 
-            if (!string.IsNullOrWhiteSpace(actor))
+            if (personId is int person)
             {
-                var name = actor.Trim();
-                var matchingMovieIds = _context.Actor
-                    .Where(castMember => castMember.Person.Name + " " + castMember.Person.LastName == name)
-                    .SelectMany(castMember => castMember.Movies.Select(movie => movie.Id));
+                var reviewed = _context.ActiveReviews.Where(r => r.ReviewerId == person);
+                if (withReviews)
+                    query = query.Where(movie => reviewed.Any(r => r.MovieId == movie.Id));
+                else if (!withActors)
+                {
+                    // When both collections are hidden, either role qualifies the movie.
+                    query = query.Where(movie => reviewed.Any(r => r.MovieId == movie.Id) ||
+                        _context.MovieMetadata.Any(m => m.Id == movie.Id && m.Actors.Any(a => a.Person.Id == person)));
+                }
+            }
+
+            var castPersonId = withActors ? personId : null;
+            if (castPersonId.HasValue || actorId.HasValue ||
+                !string.IsNullOrWhiteSpace(actor) || !string.IsNullOrWhiteSpace(stageName))
+            {
+                var credits = _context.Actor.AsQueryable();
+                if (castPersonId is int personKey)
+                    credits = credits.Where(a => a.Person.Id == personKey);
+                if (actorId is int id)
+                    credits = credits.Where(a => a.Id == id);
+                if (!string.IsNullOrWhiteSpace(stageName))
+                {
+                    var alias = stageName.Trim();
+                    credits = credits.Where(a => a.StageName == alias);
+                }
+                if (!string.IsNullOrWhiteSpace(actor))
+                {
+                    var fullName = actor.Trim();
+                    credits = credits.Where(a => a.Person.Name + " " + a.Person.LastName == fullName);
+                }
+
+                var matchingMovieIds = credits.SelectMany(a => a.Movies.Select(movie => movie.Id));
                 query = query.Where(movie => matchingMovieIds.Contains(movie.Id));
             }
 
@@ -106,7 +134,7 @@ namespace MovieAPI.Data.Repositories
             }
 
             var page = await query.OrderBy(movie => movie.Id).ToPagedResultAsync(paging);
-            await LoadRelatedDataAsync(page.Items, withActors, withReviews);
+            await LoadRelatedDataAsync(page.Items, withActors, withReviews, personId);
             return page;
         }
 
@@ -144,20 +172,22 @@ namespace MovieAPI.Data.Repositories
         /// Two batched queries return nine related rows in that example and avoid a pair of queries per film.
         /// Outside a transaction the collections can reflect different moments if a writer commits between reads.
         /// </remarks>
-        public async Task LoadRelatedDataAsync(IReadOnlyList<MovieDTO> movies, bool withActors = true, bool withReviews = true)
+        public async Task LoadRelatedDataAsync(IReadOnlyList<MovieDTO> movies, bool withActors = true,
+            bool withReviews = true, int? personId = null)
         {
             if (movies.Count == 0 || (!withActors && !withReviews)) return;
             var movieIds = movies.Select(movie => movie.Id).ToArray();
-            if (withActors) await LoadCastAsync(movies, movieIds);
-            if (withReviews) await LoadReviewsAsync(movies, movieIds);
+            if (withActors) await LoadCastAsync(movies, movieIds, personId);
+            if (withReviews) await LoadReviewsAsync(movies, movieIds, personId);
         }
 
-        private async Task LoadCastAsync(IReadOnlyList<MovieDTO> movies, int[] movieIds)
+        private async Task LoadCastAsync(IReadOnlyList<MovieDTO> movies, int[] movieIds, int? personId)
         {
             var cast = await (
                 from movie in _context.MovieMetadata.AsNoTracking()
                 where movieIds.Contains(movie.Id)
                 from storedActor in movie.Actors
+                where personId == null || storedActor.Person.Id == personId
                 join actor in _context.ActorView on storedActor.Id equals actor.Id
                 orderby movie.Id, actor.Id
                 select new { MovieId = movie.Id, Actor = actor })
@@ -168,12 +198,16 @@ namespace MovieAPI.Data.Repositories
                 movie.Actors = castByMovie[movie.Id].ToList();
         }
 
-        private async Task LoadReviewsAsync(IReadOnlyList<MovieDTO> movies, int[] movieIds)
+        private async Task LoadReviewsAsync(IReadOnlyList<MovieDTO> movies, int[] movieIds, int? personId)
         {
+            var activeReviews = _context.ActiveReviews;
+            if (personId is int authorId)
+                activeReviews = activeReviews.Where(review => review.ReviewerId == authorId);
+
             var reviews = await (
                 from movie in _context.MovieMetadata.AsNoTracking()
                 where movieIds.Contains(movie.Id)
-                from review in _context.ActiveReviews.Where(review => review.MovieId == movie.Id)
+                from review in activeReviews.Where(review => review.MovieId == movie.Id)
                     .Select(ReviewRepository.Projection)
                 orderby movie.Id, review.Id
                 select new { MovieId = movie.Id, Review = review })
