@@ -9,8 +9,12 @@ public enum ServiceError
     Conflict
 }
 
-// Services describe an outcome; controllers choose the HTTP response.
-public sealed class ServiceResult<T>
+public interface IServiceResult
+{
+    bool IsSuccess { get; }
+}
+
+public sealed class ServiceResult<T> : IServiceResult
 {
     private Func<int, Task<T>>? createValueAfterSave;
     public T? Value

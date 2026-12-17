@@ -159,7 +159,7 @@ WHERE Id = 1;</example>
         <row key="ReviewRefresh">After SQL updates archive timestamps, check the affected destinations. Data raises a conflict before commit if a transfer or manual reactivation displaced a review. The edit and the archive changes roll back together.</row>
       </table>
       <p doc="ValidationErrorExtensions.ThrowIfInvalid" />
-      <p>Direct unit of work callers receive BusinessRuleValidationException or BusinessRuleConflictException. After rollback, ServiceTransaction maps these exceptions to a failed ServiceResult, preserving the field errors. The controller returns 400 for invalid input or 409 for a conflict. ActorHasMoviesException keeps the actor-specific message.</p>
+      <p>Direct unit of work callers receive BusinessRuleValidationException or BusinessRuleConflictException. ServiceTransaction maps these exceptions to a failed ServiceResult, preserving the field errors. A failed save or verification forces the surrounding operation to roll back. The controller returns 400 for invalid input or 409 for a conflict. ActorHasMoviesException keeps the actor-specific message.</p>
       <p>Missing internal settings or an unsupported field descriptor indicate programming or configuration errors. Those exceptions still surface. HTTP request annotations and database constraints keep their own error paths.</p>
       <reference href="#write-path">Follow a PATCH through the transaction</reference>
       <reference href="#fields">Find the check for an input field</reference>

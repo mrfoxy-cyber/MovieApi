@@ -8,7 +8,7 @@ namespace MovieAPI.Services;
 internal static class ServiceTransaction
 {
     /// <summary>Run the service, save pending edits on success and complete the result before commit.</summary>
-    /// <remarks>Translate business exceptions after the unit of work has handled rollback.</remarks>
+    /// <remarks>Map business exceptions to failures. A surrounding operation still has to roll back.</remarks>
     internal static async Task<ServiceResult<T>> RunAsync<T>(
         IUnitOfwork work, Func<IUnitOfwork, Task<ServiceResult<T>>> call)
     {

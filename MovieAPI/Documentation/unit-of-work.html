@@ -47,7 +47,7 @@ public async Task&lt;ServiceResult&lt;ReviewDTO&gt;&gt; CreateReviewAsync(
     <thead><tr><th>Observation</th><th>What to inspect</th></tr></thead>
     <tbody>
       <tr><td>The movie does not exist</td><td>The service returns a failed result before saving. The controller handles the missing target.</td></tr>
-      <tr><td>The write reached SQL and returned 400 or 409</td><td>A later check can still reject it. <code>ThrowIfAny</code> groups errors at that stage. A conflict takes precedence. <code>ServiceTransaction</code> maps validation and conflict exceptions after rollback.</td></tr>
+      <tr><td>The write reached SQL and returned 400 or 409</td><td>A later check can still reject it. <code>ThrowIfAny</code> groups errors at that stage. A conflict takes precedence. <code>ServiceTransaction</code> maps validation and conflict exceptions to failed results.</td></tr>
       <tr><td>A response lookup failed after inserting rows</td><td>Deferred completion is inside the transaction. An exception there also undoes the inserts.</td></tr>
       <tr><td>The method ran twice</td><td>On SQL Server deadlock 1205 an owning service operation can retry up to twice. It clears the tracker and rereads settings. Keep external effects such as sending email outside the replayable work.</td></tr>
     </tbody>
@@ -56,7 +56,7 @@ public async Task&lt;ServiceResult&lt;ReviewDTO&gt;&gt; CreateReviewAsync(
   <h2>Who owns the transaction?</h2>
   <p><a href="project-map.html#transactions">TransactionalUnitOfWork&lt;MovieContext&gt;</a> handles SQL transactions and retries. <code>UnitOfWork</code> chooses the retry limit, validates edits, resets cached settings and translates SQL errors for duplicate titles and minimum budgets.</p>
   <p><strong>A standalone unit of work save</strong> validates staged edits and opens its own transaction when needed. It cannot replay the caller’s earlier steps, so it has no deadlock retries. It throws business exceptions directly. Calling EF’s <code>DbContext.SaveChangesAsync</code> directly bypasses this pipeline.</p>
-  <p><strong>A nested write</strong> joins the existing transaction. The caller commits on success. A failed save or verification rolls back the entire transaction, including earlier saves. If a service returns a rejection before saving, the unit of work discards its pending edits and leaves earlier saves intact.</p>
+  <p><strong>Several writes in one operation</strong> share a single transaction. Returning a failed <code>ServiceResult</code> from <code>ExecuteInTransactionAsync</code> rolls back the operation. A caller can handle a rejection before the rejected call saves anything. Once a save or verification fails, the unit of work blocks further writes and rolls back even if the caller catches the error.</p>
   <p><strong>Unrelated pending edits</strong> cause <code>ExecuteWriteAsync</code> to create a separate tracking scope for the service and share an existing SQL transaction if there is one. This keeps the caller’s unsaved changes out of the service save.</p>
 
   <h2 id="rollback">What if archiving fails?</h2>

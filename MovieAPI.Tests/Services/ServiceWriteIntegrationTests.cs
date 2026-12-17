@@ -148,6 +148,8 @@ public class ServiceWriteIntegrationTests : DatabaseFixture
         var work = TestPersistence.Work(request);
         var services = ServiceManager.Create(work);
         var attemptedLaterWrite = false;
+        var saves = 0;
+        request.SavedChanges += (_, _) => saves++;
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => work.ExecuteInTransactionAsync(async () =>
         {
@@ -165,9 +167,92 @@ public class ServiceWriteIntegrationTests : DatabaseFixture
         }));
 
         Assert.True(attemptedLaterWrite);
+        Assert.Equal(2, saves);
+        Assert.Null(request.Database.CurrentTransaction);
         Assert.False(await Db.Actor.AnyAsync());
         Assert.False(await Db.Set<Person>().AnyAsync());
         Assert.Empty(await Db.Genre.Select(g => g.Name).ToListAsync());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ReturningAFailedServiceResultRollsBackEarlierSaves(bool afterSave)
+    {
+        await using var request = CreateContext();
+        var work = TestPersistence.Work(request);
+        var genres = ServiceManager.Create(work).Genres;
+
+        var result = await work.ExecuteInTransactionAsync(async () =>
+        {
+            var first = await genres.CreateGenreAsync(new() { Name = "Earlier" });
+            Assert.True(first.IsSuccess);
+            if (!afterSave) return await genres.DeleteGenreAsync(int.MaxValue);
+
+            return await work.ExecuteWriteAsync<bool>(async scope =>
+            {
+                scope.Genres.StageInsert("Rejected");
+                await scope.SaveChangesAsync();
+                return ServiceResult<bool>.Failure(ServiceError.Validation, "Invalid");
+            });
+        });
+
+        Assert.Equal(afterSave ? ServiceError.Validation : ServiceError.NotFound, result.Error);
+        Assert.Null(request.Database.CurrentTransaction);
+        Assert.Empty(await Db.Genre.Select(g => g.Name).ToListAsync());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task IgnoringANestedRejectionAfterSavingCannotCommit(bool separateTracker)
+    {
+        await using var request = CreateContext();
+        var work = TestPersistence.Work(request);
+        var reachedEnd = false;
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => work.ExecuteInTransactionAsync(async () =>
+        {
+            if (separateTracker) work.Genres.StageInsert("Pending");
+            var rejected = await work.ExecuteWriteAsync<bool>(async scope =>
+            {
+                scope.Genres.StageInsert("Rejected");
+                await scope.SaveChangesAsync();
+                return ServiceResult<bool>.Failure(ServiceError.Validation, "Invalid");
+            });
+            Assert.False(rejected.IsSuccess);
+            reachedEnd = true;
+            return true;
+        }));
+
+        Assert.True(reachedEnd);
+        Assert.Contains("rollback", error.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Null(request.Database.CurrentTransaction);
+        Assert.Empty(await Db.Genre.Select(g => g.Name).ToListAsync());
+        var next = await ServiceManager.Create(work).Genres.CreateGenreAsync(new() { Name = "Independent" });
+        Assert.True(next.IsSuccess);
+        Assert.Equal("Independent", await Db.Genre.Select(g => g.Name).SingleAsync());
+    }
+
+    [Fact]
+    public async Task CaughtSaveFailureCannotStartAnotherTransactionInsideTheCallback()
+    {
+        await CreateMovieAsync(movieKey: "m03");
+        await using var request = CreateContext();
+        var work = TestPersistence.Work(request);
+        var caught = false;
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => work.ExecuteInTransactionAsync(async () =>
+        {
+            (await request.Set<Budget>().SingleAsync()).Amount = 1_000_001m;
+            await Assert.ThrowsAsync<BusinessRuleValidationException>(work.SaveChangesAsync);
+            caught = true;
+            work.Genres.StageInsert("Escaped");
+            return await work.SaveChangesAsync();
+        }));
+
+        Assert.True(caught);
+        Assert.False(await Db.Genre.AnyAsync(g => g.Name == "Escaped"));
     }
 
     [Fact]

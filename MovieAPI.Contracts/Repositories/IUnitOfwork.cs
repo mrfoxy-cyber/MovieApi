@@ -28,7 +28,8 @@ namespace MovieAPI.Contracts.Repositories
 
         /// <summary>Run a replayable operation, including its checks and any saves.</summary>
         /// <remarks>
-        /// Nested calls share the outer transaction. Return validation failures before modifying data.
+        /// Calls share one transaction. Return a failed ServiceResult to roll back the operation.
+        /// After a failed save or verification, further writes and a successful commit are forbidden.
         /// The action can be repeated after a database deadlock, so keep external side effects outside it.
         /// </remarks>
         Task<T> ExecuteInTransactionAsync<T>(Func<Task<T>> action);

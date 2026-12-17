@@ -157,7 +157,7 @@ timestamps together.
 | `ConflictError` | `BusinessRuleConflictException` | 409 with the conflict details |
 | `ActorInUseError` | `ActorHasMoviesException` | 409 with the actor-specific message |
 
-After rollback, [ServiceTransaction](../MovieAPI.Services/ServiceTransaction.cs)
+[ServiceTransaction](../MovieAPI.Services/ServiceTransaction.cs)
 maps these exceptions to a failed `ServiceResult<T>`, preserving all field errors.
 Unsupported field descriptors and missing settings required for a save are internal
 errors and still raise exceptions. DTO annotations, entity setters and SQL constraints
@@ -281,8 +281,10 @@ The query holds no tracked movie graph. Memory use scales with staged edits and 
 The unit of work then applies the refresh plan. SQL Server ranks reviews by
 creation time and ID and updates archive timestamps in bulk. Services checks the result before commit.
 A failed check rolls back both the edits and the refresh.
-If the caller opened the transaction, a failed save or verification also rolls back
-earlier saves in that transaction. A service rejection before saving leaves those saves intact.
+Calls inside `ExecuteInTransactionAsync` share one SQL transaction. A failed save
+or verification prevents further writes and forces rollback even if the caller catches
+the exception. The caller can handle a pre-save rejection and continue. Returning a
+failed `ServiceResult` from the outer callback rolls back the operation.
 
 To change a limit or a conflict decision, start with a test against the validator using
 [immutable snapshots](../MovieAPI.Core/Snapshots) and the

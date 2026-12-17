@@ -87,11 +87,9 @@ namespace MovieAPI.Data.Repositories
         {
             if (!HasPendingChanges()) return RunServiceWriteAsync(action);
 
-            return RunIsolatedWriteAsync(Context.CreateWriteScope, scope =>
-            {
-                var isolated = new UnitOfWork(scope, _validation, _rules, _clock);
-                return isolated.RunServiceWriteAsync(action);
-            });
+            return RunIsolatedWriteAsync(Context.CreateWriteScope,
+                scope => new UnitOfWork(scope, _validation, _rules, _clock),
+                isolated => isolated.RunServiceWriteAsync(action));
         }
 
         private Task<ServiceResult<T>> RunServiceWriteAsync<T>(Func<IUnitOfwork, Task<ServiceResult<T>>> action) =>
@@ -198,6 +196,7 @@ namespace MovieAPI.Data.Repositories
         // BR-003 finish
 
         public Task<T> ExecuteInTransactionAsync<T>(Func<Task<T>> action) =>
-            RunInTransactionAsync(action, maxDeadlockRetries: 2);
+            RunWriteAsync(action, maxDeadlockRetries: 2,
+                accept: result => result is not IServiceResult { IsSuccess: false });
     }
 }
