@@ -19,23 +19,34 @@ namespace MovieAPI.Tests.BusinessRules;
 [Trait("Category", "Integration")]
 public class ReviewLimitIntegrationTests : DatabaseFixture
 {
-    [Fact]
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     [Trait("TestType", "Unit of work")]
     [Trait("BusinessRule", "BR-003")]
     [Trait("TestCase", "BR-003-T23")]
-    public async Task ArchiveFailureRollsBackReviewInsert()
+    public async Task ArchiveFailureRollsBackReviewInsertAndVisibilityChanges(bool nested)
     {
         var movie = await CreateMovieAsync(reviewCount: 10);
         var extra = await PrepareReviewAsync("r11");
         await Db.Database.ExecuteSqlRawAsync("""
             ALTER PROCEDURE dbo.RefreshActiveReviews @Limits nvarchar(max)
-            AS THROW 51009, 'Simulated archive failure.', 1;
+            AS
+            BEGIN
+                UPDATE dbo.Review SET ArchivedAtUtc = SYSUTCDATETIME();
+                THROW 51009, 'Simulated archive failure.', 1;
+            END
             """);
         var work = TestPersistence.Work(Db);
+        await using var outer = nested ? await Db.Database.BeginTransactionAsync() : null;
+        work.Genres.StageInsert("Earlier");
+        await work.SaveChangesAsync();
         await work.Reviews.StageInsertAsync(movie.Id,
             new ReviewWrite(extra.ReviewerId, 4));
         var failure = await Assert.ThrowsAsync<SqlException>(work.SaveChangesAsync);
         Assert.Equal(51009, failure.Number);
+        Assert.Null(Db.Database.CurrentTransaction);
+        Assert.Equal(!nested, await Db.Genre.AnyAsync(g => g.Name == "Earlier"));
         Assert.Equal(10, await Db.Review.CountAsync());
         Assert.Equal(10, await Db.CountReviewsAsync(movie.Id));
     }

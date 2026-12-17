@@ -67,7 +67,7 @@
         <p>ConnectionStrings</p>
         <p>MovieContext</p>
         <p>SQL Server</p>
-        <p><a href="#mars">MARS</a></p>
+        <p>MultipleActiveResultSets=true</p>
         <p>launchSettings.json</p>
       </details>
       <details>
@@ -381,7 +381,6 @@
           <summary>TransactionalUnitOfWork&lt;MovieContext&gt;</summary>
           <p>RunWriteAsync</p>
           <p>RunInTransactionAsync</p>
-          <p>WithSavepointAsync</p>
           <p>FlushAsync</p>
         </details>
         <details>
@@ -414,10 +413,7 @@
             <summary>Existing transaction</summary>
             <p>CurrentTransaction</p>
             <p>ExecuteInTransactionAsync</p>
-            <details>
-              <summary>Nested write</summary>
-              <p>WithSavepointAsync</p>
-            </details>
+            <p>RunWriteAsync</p>
           </details>
           <details>
             <summary>Pending edits</summary>
@@ -429,48 +425,20 @@
           </details>
         </details>
         <details>
-          <summary>Savepoints</summary>
-          <details>
-            <summary>WithSavepointAsync</summary>
-            <p>SupportsSavepoints</p>
-            <p>CreateSavepointAsync</p>
-            <p>RollbackToSavepointAsync</p>
-          </details>
-          <details id="mars">
-            <summary>MARS</summary>
-            <p>Multiple Active Result Sets</p>
-            <p>MultipleActiveResultSets=true</p>
-            <p>EF Core · No savepoints</p>
-            <details>
-              <summary>Rejection before save</summary>
-              <p>_saveVersion</p>
-              <p>ChangeTracker.Clear</p>
-            </details>
-            <details>
-              <summary>Failure after save</summary>
-              <p>RollbackAsync</p>
-              <p>Whole transaction</p>
-            </details>
-            <p><a href="unit-of-work.html#mars">Rollback example</a></p>
-            <p><a href="https://learn.microsoft.com/en-us/dotnet/framework/data/adonet/sql/enabling-multiple-active-result-sets">SQL Server · MARS</a></p>
-          </details>
-        </details>
-        <details>
           <summary>Rollback</summary>
           <details>
-            <summary>Triggers</summary>
-            <p>Rejection</p>
-            <p>Exception</p>
+            <summary>Rejection before save</summary>
+            <p>Discard pending edits</p>
+          </details>
+          <details>
+            <summary>Failed save or verification</summary>
+            <p>Roll back the whole transaction</p>
+            <p><a href="unit-of-work.html#rollback">Review archiving example</a></p>
           </details>
           <details>
             <summary>Cleanup</summary>
             <p>ChangeTracker.Clear</p>
             <p>_transactionSettings</p>
-          </details>
-          <details>
-            <summary>Targets</summary>
-            <p>Savepoint</p>
-            <p>Transaction</p>
           </details>
         </details>
         <details>
@@ -725,16 +693,7 @@
         <details>
           <summary>SaveChangesAsync</summary>
           <p>RunWriteAsync</p>
-          <details>
-            <summary>Standalone</summary>
-            <p>RunInTransactionAsync</p>
-            <p>SavePendingChangesAsync</p>
-          </details>
-          <details>
-            <summary>Nested</summary>
-            <p>WithSavepointAsync</p>
-            <p>SavePendingChangesAsync</p>
-          </details>
+          <p>SavePendingChangesAsync</p>
         </details>
         <details>
           <summary>Tracking</summary>
@@ -768,7 +727,7 @@
           <p>FlushAsync</p>
           <p>MovieContext.SaveChangesAsync</p>
           <p>acceptAllChangesOnSuccess = false</p>
-          <p>_saveVersion</p>
+          <p>_flushCount</p>
           <p>SettingsChanged</p>
         </details>
         <details>
@@ -841,7 +800,6 @@
           <details>
             <summary>Transaction</summary>
             <p>RunInTransactionAsync</p>
-            <p>WithSavepointAsync</p>
             <p>IsSuccess</p>
           </details>
         </details>
@@ -1081,7 +1039,6 @@
         <details>
           <summary>Connection</summary>
           <p><a href="#transactions">Transactions</a></p>
-          <p><a href="#mars">MARS</a></p>
         </details>
       </details>
       <details>

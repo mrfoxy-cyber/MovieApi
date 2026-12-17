@@ -19,14 +19,9 @@ namespace MovieAPI.Tests.Services;
 public class ServiceWriteIntegrationTests : DatabaseFixture
 {
     [Fact]
-    public async Task RejectionBeforeSavingPreservesEarlierWritesEvenWithoutSavepoints()
+    public async Task RejectionBeforeSavingPreservesEarlierWrites()
     {
-        var connection = new SqlConnectionStringBuilder(Db.Database.GetConnectionString())
-        {
-            MultipleActiveResultSets = true
-        };
-        await using var request = new MovieContext(new DbContextOptionsBuilder<MovieContext>()
-            .UseSqlServer(connection.ConnectionString).Options);
+        await using var request = CreateContext();
         await using var outer = await request.Database.BeginTransactionAsync();
         var genres = ServiceManager.Create(TestPersistence.Work(request)).Genres;
         var earlier = await genres.CreateGenreAsync(new() { Name = "Earlier" });
@@ -84,6 +79,36 @@ public class ServiceWriteIntegrationTests : DatabaseFixture
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RejectionAfterSavingEndsTheSharedTransaction(bool pendingEdits)
+    {
+        await using var request = CreateContext();
+        await using var outer = await request.Database.BeginTransactionAsync();
+        var work = TestPersistence.Work(request);
+        work.Genres.StageInsert("Earlier");
+        await work.SaveChangesAsync();
+        if (pendingEdits) work.Genres.StageInsert("Pending");
+
+        var result = await work.ExecuteWriteAsync<bool>(async scope =>
+        {
+            scope.Genres.StageInsert("Rejected");
+            await scope.SaveChangesAsync();
+            return ServiceResult<bool>.Failure(ServiceError.Validation, "Invalid");
+        });
+
+        Assert.False(result.IsSuccess);
+        Assert.Null(request.Database.CurrentTransaction);
+        Assert.False(await Db.Genre.AnyAsync());
+        Assert.Equal(pendingEdits, work.HasPendingChanges());
+        if (pendingEdits)
+        {
+            await work.SaveChangesAsync();
+            Assert.Equal("Pending", await Db.Genre.Select(g => g.Name).SingleAsync());
+        }
+    }
+
+    [Theory]
     [InlineData(false, false)]
     [InlineData(true, false)]
     [InlineData(true, true)]
@@ -108,11 +133,41 @@ public class ServiceWriteIntegrationTests : DatabaseFixture
         Assert.Equal(ServiceError.Conflict, result.Error);
         Assert.Equal("Verification failed", result.Message);
         Assert.Empty(request.ChangeTracker.Entries());
-        if (nested && !mars) await outer!.CommitAsync();
-        else Assert.Null(request.Database.CurrentTransaction);
-        Assert.Equal(!mars, await Db.Genre.AnyAsync(g => g.Name == "Earlier"));
+        Assert.Null(request.Database.CurrentTransaction);
+        Assert.Equal(!nested, await Db.Genre.AnyAsync(g => g.Name == "Earlier"));
         Assert.False(await Db.Actor.AnyAsync());
         Assert.False(await Db.Set<Person>().AnyAsync());
+    }
+
+    [Fact]
+    public async Task LaterWriteCannotCommitAfterNestedRollbackInTheSameOperation()
+    {
+        var verify = new RejectVerification();
+        await using var request = new MovieContext(new DbContextOptionsBuilder<MovieContext>()
+            .UseSqlServer(Db.Database.GetConnectionString()).AddInterceptors(verify).Options);
+        var work = TestPersistence.Work(request);
+        var services = ServiceManager.Create(work);
+        var attemptedLaterWrite = false;
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => work.ExecuteInTransactionAsync(async () =>
+        {
+            var first = await services.Genres.CreateGenreAsync(new() { Name = "Before rollback" });
+            Assert.True(first.IsSuccess);
+
+            request.SavedChanges += (_, _) => verify.AfterSave = true;
+            var actor = await services.Actors.CreateActorAsync(new() { Name = "Alex", LastName = "Rivera" });
+            Assert.Equal(ServiceError.Conflict, actor.Error);
+            Assert.Equal("Verification failed", actor.Message);
+
+            // The outer operation is still running. This write must not commit independently.
+            attemptedLaterWrite = true;
+            return await services.Genres.CreateGenreAsync(new() { Name = "After rollback" });
+        }));
+
+        Assert.True(attemptedLaterWrite);
+        Assert.False(await Db.Actor.AnyAsync());
+        Assert.False(await Db.Set<Person>().AnyAsync());
+        Assert.Empty(await Db.Genre.Select(g => g.Name).ToListAsync());
     }
 
     [Fact]

@@ -67,7 +67,7 @@ there are no edits.
 [UnitOfWork](../MovieAPI.Data/Repositories/UnitOfWork.cs) applies the movie rules
 and chooses the retry limit. Its base class,
 [TransactionalUnitOfWork](../MovieAPI.Data/Transactions/TransactionalUnitOfWork.cs),
-handles SQL transactions, savepoints and retries. A deadlock can replay the entire
+handles SQL transactions and retries. A deadlock can replay the entire
 operation, so keep external side effects outside the tagged method.
 
 For a batch of related repository edits, stage them together and call
@@ -281,8 +281,8 @@ The query holds no tracked movie graph. Memory use scales with staged edits and 
 The unit of work then applies the refresh plan. SQL Server ranks reviews by
 creation time and ID and updates archive timestamps in bulk. Services checks the result before commit.
 A failed check rolls back both the edits and the refresh.
-For caller-owned transactions a savepoint preserves earlier work where supported. With SQL Server
-[Multiple Active Result Sets (MARS)](Documentation/project-map.html#mars) enabled, a failed save rolls back the entire transaction.
+If the caller opened the transaction, a failed save or verification also rolls back
+earlier saves in that transaction. A service rejection before saving leaves those saves intact.
 
 To change a limit or a conflict decision, start with a test against the validator using
 [immutable snapshots](../MovieAPI.Core/Snapshots) and the

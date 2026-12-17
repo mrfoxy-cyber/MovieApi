@@ -179,7 +179,7 @@ WHERE Id = 1;</example>
       <p doc="TransactionalUnitOfWork.RunInTransactionAsync" />
       <p>A tagged service returns Task&lt;ServiceResult&lt;T&gt;&gt;. ServiceTransaction checks IsSuccess before saving and completes deferred results inside the transaction. If a caller has unsaved edits, the service uses a separate tracker so the caller retains those edits.</p>
       <p doc="UnitOfWork.ExecuteWriteAsync" />
-      <p doc="TransactionalUnitOfWork.WithSavepointAsync" />
+      <p doc="TransactionalUnitOfWork.RunWriteAsync" />
       <reference href="https://learn.microsoft.com/en-us/sql/t-sql/statements/set-transaction-isolation-level-transact-sql?view=sql-server-ver17">SQL Server isolation levels</reference>
       <reference href="https://learn.microsoft.com/en-us/ef/core/querying/tracking">EF Core change tracking</reference>
     </topic>
@@ -297,7 +297,7 @@ WHERE Id = 1;</example>
       <test id="BR-003-T19">Changing the threshold through the unit of work refreshes visibility even with scheduling off. History records the schedule and SQL rejects invalid values.</test>
       <test id="BR-003-T21">A combined settings update archives only the five oldest reviews of the older movie, once each.</test>
       <test id="BR-003-T22">Raising the older limit above the general limit restores older reviews. A later direct settings edit waits for reconciliation.</test>
-      <test id="BR-003-T23">A procedure failure after EF saves rolls the new review back and leaves all ten existing reviews active.</test>
+      <test id="BR-003-T23">If archiving fails after changing review timestamps, the transaction rolls back the insert and keeps all ten existing reviews active.</test>
       <test id="BR-003-T24">Validation and review refresh share one settings read per standalone save. A later save sees updated limits, a partial edit uses the saved settings, and a reviewer name change needs no settings read.</test>
       <test id="BR-003-T26">Saving a settings edit invalidates the previous limits. A rollback discards the edited values and standalone reads stay fresh.</test>
       <test id="BR-003-T09">Two pending reviews with one place left archive one. Rolling back restores the original active set.</test>
@@ -420,7 +420,7 @@ WHERE Id = 1;</example>
       <test id="BR-006-T10">Renaming GBP to USD fails for an existing over-budget documentary. Correcting the amount in the same save allows the rename.</test>
       <test id="BR-006-T11">Lowering the maximum below a stored amount requires correcting the budget in the same save.</test>
       <test id="BR-006-T14">A rejected SQL write rolls back and the same context can save a corrected budget.</test>
-      <test id="BR-006-T15">A caller cannot commit a rejected budget, with or without savepoints.</test>
+      <test id="BR-006-T15">A rejected budget rolls back all saves in the same transaction, even if the caller catches the error.</test>
       <test id="BR-006-T12">A new currency (GBP) accepts 1,000,000 and rejects 1,000,000.0001. The accepted amount and currency remain unchanged.</test>
     </requiredTests>
     <requiredTests type="Direct SQL">

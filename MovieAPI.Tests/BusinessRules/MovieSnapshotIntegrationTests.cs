@@ -155,12 +155,8 @@ public class MovieSnapshotIntegrationTests : DatabaseFixture
 
         await Assert.ThrowsAsync<BusinessRuleValidationException>(work.SaveChangesAsync);
         Assert.Empty(request.ChangeTracker.Entries());
-        if (mars)
-            Assert.Null(request.Database.CurrentTransaction);
-        else
-            await transaction.CommitAsync();
-
-        Assert.Equal(!mars, await Db.Genre.AnyAsync(g => g.Name == "Earlier"));
+        Assert.Null(request.Database.CurrentTransaction);
+        Assert.False(await Db.Genre.AnyAsync(g => g.Name == "Earlier"));
         Assert.False(await Db.Genre.AnyAsync(g => g.Name == "Rejected"));
         Assert.Equal(movie.Details!.Budget.Amount, await Db.Set<Budget>().Select(b => b.Amount).SingleAsync());
     }

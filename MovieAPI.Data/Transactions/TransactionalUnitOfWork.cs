@@ -8,7 +8,8 @@ namespace MovieAPI.Data.Transactions;
 /// <summary>Manage serializable SQL Server transactions for a single EF Core context.</summary>
 public abstract class TransactionalUnitOfWork<TContext>(TContext context) where TContext : DbContext
 {
-    private long _saveVersion;
+    // A rejected service result can occur before any save in a caller-owned transaction.
+    private long _flushCount;
 
     protected TContext Context { get; } = context;
 
@@ -18,9 +19,16 @@ public abstract class TransactionalUnitOfWork<TContext>(TContext context) where 
     /// <summary>Write pending rows while retaining original values for checks before commit.</summary>
     protected async Task<int> FlushAsync()
     {
-        var saved = await Context.SaveChangesAsync(acceptAllChangesOnSuccess: false);
-        _saveVersion++;
-        return saved;
+        var database = Context.Database;
+        var previous = database.AutoSavepointsEnabled;
+        database.AutoSavepointsEnabled = false;
+        try
+        {
+            var saved = await Context.SaveChangesAsync(acceptAllChangesOnSuccess: false);
+            _flushCount++;
+            return saved;
+        }
+        finally { database.AutoSavepointsEnabled = previous; }
     }
 
     /// <summary>Stage work on a fresh context while sharing an existing transaction.</summary>
@@ -28,32 +36,33 @@ public abstract class TransactionalUnitOfWork<TContext>(TContext context) where 
         Func<TContext> createScope, Func<TContext, Task<T>> action)
     {
         await using var scope = createScope();
-        if (Context.Database.CurrentTransaction is { } transaction)
+        var transaction = Context.Database.CurrentTransaction;
+        if (transaction is not null)
         {
             scope.Database.SetDbConnection(Context.Database.GetDbConnection());
             await scope.Database.UseTransactionAsync(transaction.GetDbTransaction());
         }
 
         try { return await action(scope); }
-        finally { OnTransactionReset(); }
+        finally
+        {
+            OnTransactionReset();
+            // A rollback on the separate tracker also ends the caller's SQL transaction.
+            if (transaction is not null && transaction.GetDbTransaction().Connection is null)
+                await Context.Database.UseTransactionAsync(null);
+        }
     }
 
-    /// <summary>Nested writes use a savepoint. Only a transaction owner can replay an operation.</summary>
-    protected Task<T> RunWriteAsync<T>(Func<Task<T>> action, int maxDeadlockRetries,
-        Func<T, bool>? accept = null) =>
-        Context.Database.CurrentTransaction is { } transaction
-            ? WithSavepointAsync(transaction, action, accept)
-            : RunInTransactionAsync(action, maxDeadlockRetries, accept);
-
-    /// <summary>Protect earlier saves when joined writes fail. Without savepoints SQL Server must roll back the transaction.</summary>
-    private async Task<T> WithSavepointAsync<T>(IDbContextTransaction transaction, Func<Task<T>> action,
+    /// <summary>A failed save or verification rolls back the entire transaction, including earlier saves. A rejection before saving only discards the pending edits.</summary>
+    protected async Task<T> RunWriteAsync<T>(Func<Task<T>> action, int maxDeadlockRetries,
         Func<T, bool>? accept = null)
     {
-        var before = _saveVersion;
-        var savepoint = Guid.NewGuid().ToString("N");
-        if (transaction.SupportsSavepoints)
-            await transaction.CreateSavepointAsync(savepoint);
+        if (Context.Database.CurrentTransaction is not { } transaction)
+            return await RunInTransactionAsync(action, maxDeadlockRetries, accept);
 
+        // A review edit and its archive updates must succeed together. Consider a savepoint
+        // here only if a batch needs to keep earlier saves when this operation fails.
+        var before = _flushCount;
         T result;
         try
         {
@@ -61,33 +70,25 @@ public abstract class TransactionalUnitOfWork<TContext>(TContext context) where 
         }
         catch
         {
+            Context.ChangeTracker.Clear();
             await RollbackAsync();
             throw;
         }
 
         if (accept is not null && !accept(result))
         {
-            // A normal rejection before saving has no SQL writes to undo. In particular,
-            // preserve the caller's earlier saves when MARS disables savepoints.
-            if (!transaction.SupportsSavepoints && _saveVersion == before)
-                Context.ChangeTracker.Clear();
-            else
+            Context.ChangeTracker.Clear();
+            if (_flushCount != before)
                 await RollbackAsync();
         }
         return result;
 
         async Task RollbackAsync()
         {
-            Context.ChangeTracker.Clear();
             OnTransactionReset();
-            // SQL Server may already have rolled back a deadlock victim.
+            // An inner save or SQL Server may already have ended the transaction.
             if (transaction.GetDbTransaction().Connection is not null)
-            {
-                if (transaction.SupportsSavepoints)
-                    await transaction.RollbackToSavepointAsync(savepoint);
-                else
-                    await transaction.RollbackAsync();
-            }
+                await transaction.RollbackAsync();
         }
     }
 
