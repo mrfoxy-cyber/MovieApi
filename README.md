@@ -14,6 +14,22 @@ Use the .NET 10 SDK and SQL Server. The checked-in configuration uses Windows Lo
 
 In Development, the API serves the [business rules and test plan](https://localhost:7262/docs/business-rules) and the [v2](https://localhost:7262/openapi/v2.json) and [v3](https://localhost:7262/openapi/v3.json) OpenAPI documents. The build generates the guide from XML, source code and test annotations.
 
+### Read application logs
+
+MovieAPI writes [structured events](MovieAPI.Contracts/Diagnostics/OperationLog.cs) through `ILogger`. The console displays UTC time and the log level on each line. A future file provider can read the fields directly without parsing the console text. Framework and EF Core messages keep their own formats.
+
+| Field | Meaning |
+|---|---|
+| `TimestampUtc` | ISO 8601 time when the application recorded the event. |
+| `Title` | Short description for display. |
+| `Category` | `Controller`, `Transaction` or `Worker`. The existing logger names still control filtering. |
+| `SourceClass`, `Operation` | Class and action or phase name. Group timings by these fields. |
+| `Outcome` | Result of this event, such as `Succeeded`, `Rejected`, `Committed`, `RolledBack` or `Failed`. |
+| `ElapsedMs` | Numeric duration in milliseconds, or null for events without a timer. Subtract it from the event timestamp to estimate the start time. |
+| `TraceId` | Connects events from the same HTTP request or scheduled run, including retries. |
+
+The logging provider also receives the severity and event ID (1000 for controllers, 2000 for transactions and 3000 for worker errors). HTTP events include `Method`, `Path` and `StatusCode`. Transaction events include `TransactionId` and `Attempt`. For transaction duration, filter on `Operation = Attempt`. Adding the phases to the total would count the same time twice.
+
 ### Time controller actions
 
 Put `[LogTime]` on a controller to time all its actions, or on selected actions for narrower coverage. Use `[LogTime("Lookup")]` on an action to override its name. The [MVC filter](MovieApi.Presentation/Controllers/ControllerTimingFilter.cs) records one event per marked action, with the HTTP method, path, action result status and elapsed milliseconds. Timing excludes response serialization. The filter omits query strings and request bodies.
@@ -22,7 +38,7 @@ Successful writes log at `Information`. Reads, rejected writes and empty movie p
 
 ### Trace a transaction
 
-In Development, submit a write and follow its transaction ID in the console. The timestamp shows local time. Each completed phase reports elapsed milliseconds. Each retry gets a separate attempt total that excludes the wait between attempts.
+In Development, submit a write and follow its trace ID in the console. Each completed phase reports elapsed milliseconds. Each retry gets a separate transaction ID and an attempt total that excludes the wait between attempts.
 
 The [transaction interceptor](MovieAPI.Data/Transactions/TransactionLogInterceptor.cs) reads `[LogTime]` on [ISaveSteps](MovieAPI.Data/Repositories/UnitOfWork.cs) and [ITransactionSteps](MovieAPI.Data/Transactions/TransactionAttempt.cs). To time another step, mark its `Task` or `Task<T>` declaration on the interface and call it through `steps`. A direct call to a private helper bypasses the proxy.
 

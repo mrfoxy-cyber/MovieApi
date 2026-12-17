@@ -541,14 +541,17 @@ public class V2ControllerTests
         Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
 
-        var actions = capture.Entries.Where(entry => entry.Fields.ContainsKey("ElapsedMs")).ToList();
+        var actions = capture.Entries.Where(entry => entry.Fields.GetValueOrDefault("Category") is "Controller").ToList();
         Assert.All(actions, entry =>
         {
+            entry.AssertStandardFields("Controller");
+            Assert.Equal(nameof(GenresV2Controller), entry.Fields["SourceClass"]);
             Assert.True(Assert.IsType<double>(entry.Fields["ElapsedMs"]) >= 0);
             Assert.DoesNotContain("Private", entry.Message);
         });
         var write = Assert.Single(actions, entry => entry.Level == LogLevel.Information);
-        Assert.Equal("CreateGenre", write.Fields["Action"]);
+        Assert.Equal("CreateGenre", write.Fields["Operation"]);
+        Assert.Equal("Succeeded", write.Fields["Outcome"]);
         Assert.Equal(201, write.Fields["StatusCode"]);
         Assert.Equal(genre.Id, write.Fields["Id"]);
         if (environment == "Production")
@@ -559,10 +562,11 @@ public class V2ControllerTests
 
         Assert.Equal(3, actions.Count);
         Assert.Equal(LogLevel.Debug, actions[0].Level);
-        Assert.Equal("GetGenres", actions[0].Fields["Action"]);
+        Assert.Equal("GetGenres", actions[0].Fields["Operation"]);
         Assert.Equal(1, actions[0].Fields["Count"]);
         Assert.Equal(LogLevel.Debug, actions[1].Level);
         Assert.Equal(404, actions[1].Fields["StatusCode"]);
+        Assert.Equal("NotFound", actions[1].Fields["Outcome"]);
     }
 
     [Fact]

@@ -1,11 +1,27 @@
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
+using Xunit;
 
 namespace MovieAPI.Tests.TestDoubles;
 
 internal sealed class LogCapture(string environment) : ILoggerProvider, ILogger
 {
-    public sealed record Entry(LogLevel Level, string Message, IReadOnlyDictionary<string, object?> Fields);
+    public sealed record Entry(LogLevel Level, string Message, IReadOnlyDictionary<string, object?> Fields)
+    {
+        public string Operation => Assert.IsType<string>(Fields["Operation"]);
+
+        public void AssertStandardFields(string category)
+        {
+            Assert.Equal(category, Fields["Category"]);
+            foreach (var field in new[] { "Title", "SourceClass", "Operation", "Outcome", "TraceId" })
+                Assert.NotEmpty(Assert.IsType<string>(Fields[field]));
+            var timestamp = Assert.IsType<string>(Fields["TimestampUtc"]);
+            Assert.EndsWith("Z", timestamp);
+            Assert.True(DateTimeOffset.TryParse(timestamp, out _));
+            if (Fields["ElapsedMs"] is { } elapsed)
+                Assert.True(Assert.IsType<double>(elapsed) >= 0);
+        }
+    }
     public List<Entry> Entries { get; } = [];
 
     public void Configure(ILoggingBuilder builder)

@@ -63,14 +63,14 @@ internal class TransactionLogInterceptor<TSteps> : DispatchProxy where TSteps : 
     {
         var start = Stopwatch.GetTimestamp();
         await (Task)call.Invoke(_target, args.AsSpan())!;
-        _attempt.Completed(log, phase, Stopwatch.GetElapsedTime(start).TotalMilliseconds);
+        _attempt.Completed(log, _target.GetType().Name, phase, Stopwatch.GetElapsedTime(start).TotalMilliseconds);
     }
 
     private async Task<TResult> InvokeResultAsync<TResult>(MethodInvoker call, object?[]? args, string phase, ILogger log)
     {
         var start = Stopwatch.GetTimestamp();
         var result = await (Task<TResult>)call.Invoke(_target, args.AsSpan())!;
-        _attempt.Completed(log, phase, Stopwatch.GetElapsedTime(start).TotalMilliseconds, result);
+        _attempt.Completed(log, _target.GetType().Name, phase, Stopwatch.GetElapsedTime(start).TotalMilliseconds, result);
         return result;
     }
 }

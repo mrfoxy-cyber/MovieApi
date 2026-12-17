@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using MovieAPI.Contracts.Diagnostics;
 using MovieAPI.Contracts.Repositories;
 using MovieAPI.Core.Models;
 
@@ -24,6 +26,8 @@ public sealed class ReviewRefreshService(
         var interval = TimeSpan.FromMinutes(BusinessRuleSettings.DefaultReviewRefreshIntervalMinutes);
         while (!stoppingToken.IsCancellationRequested)
         {
+            using var activity = new Activity(nameof(ReviewRefreshService)).Start();
+            var start = Stopwatch.GetTimestamp();
             try
             {
                 await using var scope = scopes.CreateAsyncScope();
@@ -38,9 +42,16 @@ public sealed class ReviewRefreshService(
             }
             catch (Exception error)
             {
-                logger.LogError(error, "Review refresh failed. Retrying in {Minutes} minutes.", interval.TotalMinutes);
+                var entry = new OperationLog("Scheduled review refresh failed", "Worker", nameof(ReviewRefreshService),
+                    nameof(IUnitOfwork.RunScheduledReviewRefreshAsync), "Failed", Stopwatch.GetElapsedTime(start).TotalMilliseconds)
+                {
+                    { "ExceptionType", error.GetType().Name },
+                    { "RetryAfterMinutes", interval.TotalMinutes }
+                };
+                logger.Log(LogLevel.Error, new EventId(3000, "Worker"), entry, error, OperationLog.Format);
             }
 
+            activity.Stop();
             await WaitForNextRunAsync(interval, stoppingToken);
         }
     }

@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -108,6 +109,7 @@ public abstract class TransactionalUnitOfWork<TContext>(
     private async Task<T> RunInTransactionAsync<T>(Func<Task<T>> action, int maxDeadlockRetries,
         Func<T, bool>? accept = null)
     {
+        using var fallback = Activity.Current is null ? new Activity("MovieAPI.Transaction").Start() : null;
         var existing = Context.Database.CurrentTransaction;
         for (var attempt = 0; ; attempt++)
         {

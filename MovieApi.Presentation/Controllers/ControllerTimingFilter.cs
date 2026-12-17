@@ -34,28 +34,42 @@ public sealed class ControllerTimingFilter(ILoggerFactory factory) : IAsyncActio
         }
 
         var name = marker.Phase ?? action.ActionName;
+        using var fallback = Activity.Current is null ? new Activity(name).Start() : null;
         var start = Stopwatch.GetTimestamp();
         var executed = await next();
         var ms = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
-        if (executed.Exception is { } error && !executed.ExceptionHandled)
-        {
-            logger.LogDebug("{Action} failed with {ExceptionType} after {ElapsedMs:F2} ms", name, error.GetType().Name, ms);
-            return;
-        }
-
-        var status = (executed.Result as IStatusCodeActionResult)?.StatusCode ?? context.HttpContext.Response.StatusCode;
+        var error = executed.ExceptionHandled ? null : executed.Exception;
+        var status = error is null
+            ? (executed.Result as IStatusCodeActionResult)?.StatusCode ?? context.HttpContext.Response.StatusCode
+            : (int?)null;
         var value = (executed.Result as ObjectResult)?.Value;
         var changed = write && status is >= 200 and < 300 && value is not MoviePatchResponse { PatchedFields.Length: 0 };
-        // Query strings and bodies can contain personal data. Only include the path and selected result metadata.
-        if (changed && executed.Result is CreatedAtActionResult created && created.RouteValues?["id"] is int id)
-            logger.LogInformation("{Action} {Method} {Path} returned {StatusCode} in {ElapsedMs:F2} ms. Created ID {Id}",
-                name, request.Method, request.Path.Value, status, ms, id);
-        else if (value is IPagedResult page)
-            logger.LogDebug("{Action} {Method} {Path} returned {StatusCode} in {ElapsedMs:F2} ms. Page {Page}, {Count} of {TotalItems} items",
-                name, request.Method, request.Path.Value, status, ms, page.CurrentPage, page.Count, page.TotalItems);
-        else
-            logger.Log(changed ? LogLevel.Information : LogLevel.Debug,
-                "{Action} {Method} {Path} returned {StatusCode} in {ElapsedMs:F2} ms",
-                name, request.Method, request.Path.Value, status, ms);
+        var level = changed ? LogLevel.Information : LogLevel.Debug;
+        if (!logger.IsEnabled(level)) return;
+
+        var (title, outcome) = status switch
+        {
+            null or >= 500 => ("Controller action failed", "Failed"),
+            404 => ("Resource not found", "NotFound"),
+            >= 400 => ("Request rejected", "Rejected"),
+            201 => ("Resource created", "Succeeded"),
+            _ => ("Controller action completed", "Succeeded")
+        };
+        var entry = new OperationLog(title, "Controller", action.ControllerTypeInfo.Name, name, outcome, ms)
+        {
+            { "Method", request.Method },
+            { "Path", request.Path.Value },
+            { "StatusCode", status }
+        };
+        if (error is not null) entry.Add("ExceptionType", error.GetType().Name);
+        if (executed.Result is CreatedAtActionResult created && created.RouteValues?["id"] is int id)
+            entry.Add("Id", id);
+        if (value is IPagedResult page)
+        {
+            entry.Add("Page", page.CurrentPage);
+            entry.Add("Count", page.Count);
+            entry.Add("TotalItems", page.TotalItems);
+        }
+        logger.Log(level, new EventId(1000, "Controller"), entry, null, OperationLog.Format);
     }
 }

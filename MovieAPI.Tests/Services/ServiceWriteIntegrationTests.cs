@@ -1,4 +1,6 @@
 using System.Data.Common;
+using System.Net.Http.Json;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -11,6 +13,7 @@ using MovieAPI.Core.Errors;
 using MovieAPI.Core.Models;
 using MovieAPI.Data;
 using MovieAPI.Services;
+using MovieAPI.Tests.Endpoints;
 using MovieAPI.Tests.Fixtures;
 using MovieAPI.Tests.TestDoubles;
 using Xunit;
@@ -52,42 +55,57 @@ public class ServiceWriteIntegrationTests : DatabaseFixture
             return;
         }
 
-        Assert.All(capture.Entries, entry => Assert.Equal(LogLevel.Debug, entry.Level));
+        Assert.All(capture.Entries, entry =>
+        {
+            entry.AssertStandardFields("Transaction");
+            Assert.Equal(LogLevel.Debug, entry.Level);
+            Assert.DoesNotContain("Example", entry.Message);
+        });
         if (flushOnly)
         {
             var entry = Assert.Single(capture.Entries);
             Assert.IsType<Guid>(entry.Fields["TransactionId"]);
-            Assert.IsType<double>(entry.Fields["FlushMs"]);
+            Assert.Equal("Flush", entry.Operation);
+            Assert.IsType<double>(entry.Fields["ElapsedMs"]);
+            Assert.Equal("UnitOfWork", entry.Fields["SourceClass"]);
             Assert.Equal(1, entry.Fields["EntryCount"]);
             Assert.Equal("Example", await Db.Genre.Select(g => g.Name).SingleAsync());
             return;
         }
 
-        var messages = capture.Entries.Select(entry => entry.Message).ToList();
-        var save = messages.FindIndex(message => message.Contains("Entries saved: 1"));
-        var commit = messages.FindIndex(message => message.StartsWith("Committed transaction"));
-        var rollback = messages.FindIndex(message => message.StartsWith("Rolled back transaction"));
-        Assert.True(save >= 0 && save < commit && commit < rollback);
-        Assert.Single(messages, message => message.StartsWith("Committed transaction"));
-        Assert.DoesNotContain(messages, message => message.Contains("Example"));
-
         var attempts = capture.Entries.GroupBy(entry => entry.Fields["TransactionId"]).ToArray();
         Assert.Equal(2, attempts.Length);
-        AssertTimings(attempts[0], "BeginMs", "ValidationMs", "FlushMs", "PostSaveMs", "CommitMs");
-        AssertTimings(attempts[1], "BeginMs", "RollbackMs");
+        AssertTimings(attempts[0], "Committed", "Begin", "Validation", "Flush", "PostSave", "Commit");
+        AssertTimings(attempts[1], "RolledBack", "Begin", "Rollback");
 
-        static void AssertTimings(IEnumerable<LogCapture.Entry> entries, params string[] phases)
+        static void AssertTimings(IEnumerable<LogCapture.Entry> entries, string outcome, params string[] phases)
         {
-            double Duration(string field)
-            {
-                var entry = Assert.Single(entries, item => item.Fields.ContainsKey(field));
-                return Assert.IsType<double>(entry.Fields[field]);
-            }
-
-            var total = Duration("AttemptMs");
-            foreach (var phase in phases)
-                Assert.InRange(Duration(phase), 0, total);
+            var timed = entries.Where(entry => entry.Fields["ElapsedMs"] is not null).ToArray();
+            Assert.Equal(phases.Append("Attempt"), timed.Select(entry => entry.Operation));
+            Assert.Equal(outcome, timed[^1].Fields["Outcome"]);
+            var total = Assert.IsType<double>(timed[^1].Fields["ElapsedMs"]);
+            foreach (var step in timed)
+                Assert.InRange(Assert.IsType<double>(step.Fields["ElapsedMs"]), 0, total);
         }
+    }
+
+    [Fact]
+    public async Task ControllerAndDatabaseLogsShareTheRequestTraceId()
+    {
+        var capture = new LogCapture("Development");
+        using var factory = LoggerFactory.Create(capture.Configure);
+        await using var request = CreateContext();
+        await using var app = await V2ControllerTests.StartApp(TestPersistence.Work(request, factory), capture);
+        using var client = app.GetTestClient();
+        using var response = await client.PostAsJsonAsync("/api/v2/genres", new { Name = "PrivateGenre" });
+        response.EnsureSuccessStatusCode();
+
+        var events = capture.Entries.Where(e => e.Fields.GetValueOrDefault("Category") is "Controller" or "Transaction").ToList();
+        Assert.Single(events, e => e.Operation == "CreateGenre");
+        Assert.Single(events, e => e.Operation == "Commit");
+        var trace = Assert.Single(events.Select(e => e.Fields["TraceId"]).Distinct());
+        Assert.NotEmpty(Assert.IsType<string>(trace));
+        Assert.DoesNotContain(events, e => e.Message.Contains("PrivateGenre"));
     }
 
     [Fact]
@@ -326,9 +344,9 @@ public class ServiceWriteIntegrationTests : DatabaseFixture
         }));
 
         Assert.True(caught);
-        Assert.Contains(capture.Entries, entry => entry.Fields.ContainsKey("FlushMs"));
-        Assert.DoesNotContain(capture.Entries, entry => entry.Fields.ContainsKey("PostSaveMs") || entry.Fields.ContainsKey("CommitMs"));
-        Assert.Single(capture.Entries, entry => entry.Fields.ContainsKey("AttemptMs"));
+        Assert.Contains(capture.Entries, entry => entry.Operation == "Flush");
+        Assert.DoesNotContain(capture.Entries, entry => entry.Operation is "PostSave" or "Commit");
+        Assert.Equal("Failed", Assert.Single(capture.Entries, entry => entry.Operation == "Attempt").Fields["Outcome"]);
         Assert.False(await Db.Genre.AnyAsync(g => g.Name == "Escaped"));
     }
 
@@ -358,10 +376,13 @@ public class ServiceWriteIntegrationTests : DatabaseFixture
         var result = await genres.CreateGenreAsync(new() { Name = "Retry" });
         await competingWrite!;
         Assert.Equal(2, attempts.Count);
-        var totals = capture.Entries.Where(entry => entry.Fields.ContainsKey("AttemptMs")).ToArray();
+        var totals = capture.Entries.Where(entry => entry.Operation == "Attempt").ToArray();
         Assert.Equal(2, totals.Length);
+        Assert.Equal("Retrying", totals[0].Fields["Outcome"]);
+        Assert.Equal("Committed", totals[1].Fields["Outcome"]);
+        Assert.Equal(totals[0].Fields["TraceId"], totals[1].Fields["TraceId"]);
         Assert.NotEqual(totals[0].Fields["TransactionId"], totals[1].Fields["TransactionId"]);
-        var commit = Assert.Single(capture.Entries, entry => entry.Fields.ContainsKey("CommitMs"));
+        var commit = Assert.Single(capture.Entries, entry => entry.Operation == "Commit");
         Assert.Equal(totals[1].Fields["TransactionId"], commit.Fields["TransactionId"]);
         Assert.NotEqual(attempts[0], attempts[1]);
         Assert.Equal(attempts[1], result.Value!.Id);

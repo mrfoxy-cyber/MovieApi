@@ -5,6 +5,7 @@ using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using MovieAPI.BackgroundServices;
 using MovieAPI.Contracts.Repositories;
@@ -14,6 +15,7 @@ using MovieAPI.Core.Models;
 using MovieAPI.Data;
 using MovieAPI.Services;
 using MovieAPI.Tests.Fixtures;
+using MovieAPI.Tests.TestDoubles;
 using Xunit;
 
 namespace MovieAPI.Tests.BusinessRules;
@@ -316,6 +318,30 @@ public class ReviewRefreshTests : DatabaseFixture
             UPDATE dbo.Review SET ArchivedAtUtc = NULL;
             UPDATE dbo.MovieMetadata SET [Year] = YEAR(SYSUTCDATETIME()) - 21;
             """);
+    }
+
+    [Fact]
+    public async Task WorkerFailureLogsTheOperationAndRetryInterval()
+    {
+        var clock = new TestClock();
+        var capture = new LogCapture("Production");
+        using var factory = LoggerFactory.Create(capture.Configure);
+        await using var services = new ServiceCollection()
+            .AddScoped<IUnitOfwork>(_ => throw new InvalidOperationException("Refresh unavailable"))
+            .BuildServiceProvider();
+        using var worker = new ReviewRefreshService(services.GetRequiredService<IServiceScopeFactory>(),
+            clock, factory.CreateLogger<ReviewRefreshService>());
+        await worker.StartAsync(CancellationToken.None);
+        await clock.ExpectDelayAsync(BusinessRuleSettings.DefaultReviewRefreshIntervalMinutes);
+        await worker.StopAsync(CancellationToken.None);
+
+        var failure = Assert.Single(capture.Entries);
+        failure.AssertStandardFields("Worker");
+        Assert.Equal(LogLevel.Error, failure.Level);
+        Assert.Equal(nameof(ReviewRefreshService), failure.Fields["SourceClass"]);
+        Assert.Equal("Failed", failure.Fields["Outcome"]);
+        Assert.Equal(nameof(InvalidOperationException), failure.Fields["ExceptionType"]);
+        Assert.Equal((double)BusinessRuleSettings.DefaultReviewRefreshIntervalMinutes, failure.Fields["RetryAfterMinutes"]);
     }
 
     // Intercept only the context under test. Check one settings read and any refresh it drives.

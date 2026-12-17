@@ -26,6 +26,7 @@ internal sealed class TransactionAttempt(DbContext context, ILoggerFactory facto
     private readonly ILogger _log = factory.CreateLogger(Category);
     private readonly long _start = Stopwatch.GetTimestamp();
     private Guid? _id;
+    private string _outcome = "Completed";
     public long SaveCount { get; set; }
     public bool RequiresRollback { get; private set; }
 
@@ -38,77 +39,84 @@ internal sealed class TransactionAttempt(DbContext context, ILoggerFactory facto
         return transaction;
     }
 
-    public Task CommitAsync(IDbContextTransaction transaction) => transaction.CommitAsync();
-    public Task RollbackAsync(IDbContextTransaction transaction) => transaction.RollbackAsync();
+    public async Task CommitAsync(IDbContextTransaction transaction)
+    {
+        await transaction.CommitAsync();
+        _outcome = "Committed";
+    }
+
+    public async Task RollbackAsync(IDbContextTransaction transaction)
+    {
+        await transaction.RollbackAsync();
+        _outcome = "RolledBack";
+    }
 
     public void JoinCaller(IDbContextTransaction transaction)
     {
         _id = transaction.TransactionId;
-        PhaseLogger("Begin").LogDebug("Joined caller-owned transaction {TransactionId}", _id);
+        Write(PhaseLogger("Begin"), "Joined caller-owned transaction", "Begin", "Joined");
     }
 
-    public void Joined() => _log.LogDebug("Joining transaction {TransactionId} for a nested write", _id);
+    public void Joined() => Write(_log, "Nested write joined transaction", "NestedWrite", "Joined");
 
     public void RequireRollback(bool rejected)
     {
         RequiresRollback = true;
-        if (rejected)
-            _log.LogDebug("Nested write rejected after saving. Transaction {TransactionId} requires rollback", _id);
-        else
-            _log.LogDebug("Transaction {TransactionId} requires rollback after a nested write failed", _id);
+        Write(_log, rejected ? "Nested write rejected after saving" : "Nested write failed",
+            "NestedWrite", "RollbackRequired");
     }
 
     public void CallerRetainsControl(bool accepted)
     {
-        if (accepted)
-            _log.LogDebug("Write completed. Caller controls commit of transaction {TransactionId}", _id);
-        else
-            _log.LogDebug("Write rejected before saving. Caller-owned transaction {TransactionId} remains open", _id);
+        _outcome = accepted ? "PendingCommit" : "Rejected";
+        Write(_log, "Caller retains transaction control", "CallerWrite", _outcome);
     }
 
-    public void Retrying() =>
-        _log.LogDebug("SQL Server rolled back transaction {TransactionId} after a deadlock. Retrying on attempt {Attempt}",
-            _id, number + 1);
+    public void Retrying()
+    {
+        _outcome = "Retrying";
+        Write(_log, "Retrying after SQL deadlock", "Deadlock", _outcome);
+    }
 
-    public void Failed(Exception error) =>
-        _log.LogDebug("Transaction {TransactionId} failed with {ExceptionType} on attempt {Attempt}",
-            _id, error.GetType().Name, number);
+    public void Failed(Exception error)
+    {
+        _outcome = "Failed";
+        Write(_log, "Transaction failed", "Failure", _outcome, error: error);
+    }
 
     public void Finished() =>
-        PhaseLogger("Attempt").LogDebug("Transaction {TransactionId} attempt {Attempt} took {AttemptMs:F2} ms in total",
-            _id, number, Stopwatch.GetElapsedTime(_start).TotalMilliseconds);
+        Write(PhaseLogger("Attempt"), "Transaction attempt finished", "Attempt", _outcome,
+            Stopwatch.GetElapsedTime(_start).TotalMilliseconds);
 
     public ILogger PhaseLogger(string phase) => factory.CreateLogger($"{Category}.{phase}");
 
-    // Keep the structured fields used by existing logs. New phases get a safe default without arguments or results.
-    public void Completed(ILogger log, string phase, double ms, object? result = null)
+    public void Completed(ILogger log, string sourceClass, string phase, double ms, object? result = null)
     {
-        switch (phase)
+        var title = phase switch
         {
-            case "Begin":
-                log.LogDebug("Started serializable transaction {TransactionId} in {BeginMs:F2} ms on attempt {Attempt}",
-                    _id, ms, number);
-                break;
-            case "Validation":
-                log.LogDebug("Validated pending changes in transaction {TransactionId} in {ValidationMs:F2} ms", _id, ms);
-                break;
-            case "Flush" when result is int count:
-                log.LogDebug("Transaction {TransactionId} flushed changes in {FlushMs:F2} ms. Entries saved: {EntryCount}",
-                    _id, ms, count);
-                break;
-            case "PostSave":
-                log.LogDebug("Completed post-save checks in transaction {TransactionId} in {PostSaveMs:F2} ms", _id, ms);
-                break;
-            case "Commit":
-                log.LogDebug("Committed transaction {TransactionId} in {CommitMs:F2} ms. Save count: {SaveCount}",
-                    _id, ms, SaveCount);
-                break;
-            case "Rollback":
-                log.LogDebug("Rolled back transaction {TransactionId} in {RollbackMs:F2} ms", _id, ms);
-                break;
-            default:
-                log.LogDebug("Transaction {TransactionId} completed {Phase} in {ElapsedMs:F2} ms", _id, phase, ms);
-                break;
-        }
+            "Begin" => "Started serializable transaction",
+            "Validation" => "Validated pending changes",
+            "Flush" => "Flushed database changes",
+            "PostSave" => "Completed post-save checks",
+            "Commit" => "Committed transaction",
+            "Rollback" => "Rolled back transaction",
+            _ => "Completed transaction step"
+        };
+        Write(log, title, phase, "Succeeded", ms, sourceClass, result);
+    }
+
+    private void Write(ILogger log, string title, string operation, string outcome, double? ms = null,
+        string sourceClass = nameof(TransactionAttempt), object? result = null, Exception? error = null)
+    {
+        if (!log.IsEnabled(LogLevel.Debug)) return;
+        var entry = new OperationLog(title, "Transaction", sourceClass, operation, outcome, ms)
+        {
+            { "TransactionId", _id },
+            { "Attempt", number }
+        };
+        if (operation == "Flush" && result is int count) entry.Add("EntryCount", count);
+        if (operation == "Commit") entry.Add("SaveCount", SaveCount);
+        if (error is not null) entry.Add("ExceptionType", error.GetType().Name);
+        log.Log(LogLevel.Debug, new EventId(2000, "Transaction"), entry, null, OperationLog.Format);
     }
 }
