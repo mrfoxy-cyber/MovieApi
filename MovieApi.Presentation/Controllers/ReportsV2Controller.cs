@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Mvc;
 using Asp.Versioning;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Logging;
 using MovieAPI.Contracts.Services;
 using MovieAPI.Contracts.DTOs.Reports;
 using MovieAPI.Core.Errors;
@@ -19,7 +20,7 @@ namespace MovieAPI.Presentation.Controllers;
 [Route("api/reports")]
 [ApiVersion("2.0")]
 [Route("api/v{version:apiVersion}/reports")]
-public class ReportsV2Controller(IServiceManager services) : ControllerBase
+public class ReportsV2Controller(IServiceManager services, ILogger<ReportsV2Controller> logger) : ControllerBase
 {
     /// <summary>Finds up to five top-rated movies per genre.</summary>
     /// <remarks>
@@ -34,7 +35,7 @@ public class ReportsV2Controller(IServiceManager services) : ControllerBase
     [ProducesResponseType<PagedResult<MovieReportDTO>>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<PagedResult<MovieReportDTO>>> GetTopFivePerGenre([FromQuery] PagingParameters paging) =>
-        Ok(await services.Reports.GetTopFivePerGenreAsync(paging));
+        ReportPage(nameof(GetTopFivePerGenre), await services.Reports.GetTopFivePerGenreAsync(paging));
 
     /// <summary>Calculates the average review score for each genre.</summary>
     /// <remarks>
@@ -50,7 +51,7 @@ public class ReportsV2Controller(IServiceManager services) : ControllerBase
     [ProducesResponseType<PagedResult<GenreReportDTO>>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<PagedResult<GenreReportDTO>>> GetAverageRatings([FromQuery] PagingParameters paging) =>
-        Ok(await services.Reports.GetAverageRatingsAsync(paging));
+        ReportPage(nameof(GetAverageRatings), await services.Reports.GetAverageRatingsAsync(paging));
 
     /// <summary>Ranks actors by the number of movies they appear in.</summary>
     /// <remarks>
@@ -64,7 +65,7 @@ public class ReportsV2Controller(IServiceManager services) : ControllerBase
     [ProducesResponseType<PagedResult<ActorReportDTO>>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<PagedResult<ActorReportDTO>>> GetMostActiveActors([FromQuery] PagingParameters paging) =>
-        Ok(await services.Reports.GetMostActiveActorsAsync(paging));
+        ReportPage(nameof(GetMostActiveActors), await services.Reports.GetMostActiveActorsAsync(paging));
 
     /// <summary>Finds the longest movie for each production country.</summary>
     /// <remarks>
@@ -78,7 +79,7 @@ public class ReportsV2Controller(IServiceManager services) : ControllerBase
     [ProducesResponseType<PagedResult<MovieReportDTO>>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<PagedResult<MovieReportDTO>>> GetLongestPerCountry([FromQuery] PagingParameters paging) =>
-        Ok(await services.Reports.GetLongestPerCountryAsync(paging));
+        ReportPage(nameof(GetLongestPerCountry), await services.Reports.GetLongestPerCountryAsync(paging));
 
     /// <summary>Finds the movie with the most reviews.</summary>
     /// <remarks>
@@ -93,6 +94,7 @@ public class ReportsV2Controller(IServiceManager services) : ControllerBase
     public async Task<ActionResult<MovieReportDTO>> GetMovieWithMostReviews()
     {
         var movie = await services.Reports.GetMovieWithMostReviewsAsync();
+        logger.LogDebug("Most reviewed movie lookup completed. Found: {Found}", movie is not null);
         return movie is null
             ? Problem(statusCode: 404, title: ApiMessages.ResourceNotFoundTitle, detail: ErrorMessages.NoReviewedMovies)
             : Ok(movie);
@@ -110,5 +112,11 @@ public class ReportsV2Controller(IServiceManager services) : ControllerBase
     [ProducesResponseType<PagedResult<GenreReportDTO>>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<PagedResult<GenreReportDTO>>> GetPopularGenres([FromQuery] PagingParameters paging) =>
-        Ok(await services.Reports.GetPopularGenresAsync(paging));
+        ReportPage(nameof(GetPopularGenres), await services.Reports.GetPopularGenresAsync(paging));
+
+    private OkObjectResult ReportPage<T>(string report, PagedResult<T> page)
+    {
+        logger.LogDebug("Returning {Count} rows on page {Page} of {Report}", page.Items.Count, page.CurrentPage, report);
+        return Ok(page);
+    }
 }

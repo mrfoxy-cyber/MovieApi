@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Logging.Abstractions;
 using MovieAPI.Contracts.Services;
 using MovieAPI.Contracts.DTOs;
 using MovieAPI.Contracts.Pagination;
@@ -11,6 +12,9 @@ namespace MovieAPI.Tests.Controllers;
 [Trait("Priority", "Normal")]
 public class ActorsV2ControllerTests
 {
+    private static ActorsV2Controller CreateController(IActorService service) =>
+        new(new ControllerTestServices { Actors = service }, NullLogger<ActorsV2Controller>.Instance);
+
     [Fact]
     public async Task GetActorsReturnsRequestedPage()
     {
@@ -19,7 +23,7 @@ public class ActorsV2ControllerTests
         var page = new PagedResult<ActorDTO>([item], 4, 2, 3);
         var service = ControllerTestServices.Returns<IActorService, PagedResult<ActorDTO>>(
             nameof(IActorService.GetAllActorsAsync), page, paging);
-        var controller = new ActorsV2Controller(new ControllerTestServices { Actors = service });
+        var controller = CreateController(service);
 
         var response = await controller.GetActors(paging);
 
@@ -31,7 +35,7 @@ public class ActorsV2ControllerTests
     {
         var service = ControllerTestServices.Returns<IActorService, ActorDTO?>(
             nameof(IActorService.GetActorByIdAsync), null, 3);
-        var controller = new ActorsV2Controller(new ControllerTestServices { Actors = service });
+        var controller = CreateController(service);
 
         var response = await controller.GetActorById(3);
 
@@ -45,7 +49,7 @@ public class ActorsV2ControllerTests
         var saved = new ActorDTO { Id = 3, Name = request.Name, LastName = request.LastName };
         var service = ControllerTestServices.Returns<IActorService, ServiceResult<ActorDTO>>(
             nameof(IActorService.CreateActorAsync), ServiceResult<ActorDTO>.Success(saved), request);
-        var controller = new ActorsV2Controller(new ControllerTestServices { Actors = service });
+        var controller = CreateController(service);
 
         var response = await controller.CreateActor(request);
 
@@ -61,7 +65,7 @@ public class ActorsV2ControllerTests
         var request = new ActorUpdateDTO { Name = "Alex", LastName = "Rivera" };
         var service = ControllerTestServices.Returns<IActorService, ServiceResult<ActorDTO>>(
             nameof(IActorService.UpdateActorAsync), ServiceResult<ActorDTO>.NotFound("Missing"), 3, request);
-        var controller = new ActorsV2Controller(new ControllerTestServices { Actors = service });
+        var controller = CreateController(service);
 
         var response = await controller.PutActor(3, request);
 
@@ -77,7 +81,7 @@ public class ActorsV2ControllerTests
         var service = ControllerTestServices.Returns<IActorService, ServiceResult<bool>>(
             nameof(IActorService.DeleteActorAsync), ServiceResult<bool>.Failure(ServiceError.Conflict,
                 MovieAPI.Core.Errors.ErrorMessages.ActorHasMovies(3)), 3);
-        var controller = new ActorsV2Controller(new ControllerTestServices { Actors = service });
+        var controller = CreateController(service);
 
         var response = await controller.DeleteActor(3);
 
@@ -91,7 +95,7 @@ public class ActorsV2ControllerTests
     {
         var service = ControllerTestServices.Returns<IActorService, ServiceResult<bool>>(
             nameof(IActorService.AddActorToMovieAsync), ServiceResult<bool>.Success(true), 7, 3, false);
-        var controller = new ActorsV2Controller(new ControllerTestServices { Actors = service });
+        var controller = CreateController(service);
 
         var response = await controller.AddActorToMovie(7, 3);
 

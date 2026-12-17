@@ -515,7 +515,7 @@ public class V2ControllerTests
 
     [Fact]
     [Trait("Priority", "Normal")]
-    public void V2ControllersDependOnlyOnServiceManager()
+    public void V2ControllersDependOnlyOnServiceManagerAndTheirTypedLogger()
     {
         foreach (var controller in new[]
         {
@@ -524,8 +524,9 @@ public class V2ControllerTests
         })
         {
             var constructor = Assert.Single(controller.GetConstructors());
-            var parameter = Assert.Single(constructor.GetParameters());
-            Assert.Equal(typeof(IServiceManager), parameter.ParameterType);
+            Assert.Collection(constructor.GetParameters(),
+                services => Assert.Equal(typeof(IServiceManager), services.ParameterType),
+                logger => Assert.Equal(typeof(ILogger<>).MakeGenericType(controller), logger.ParameterType));
         }
     }
 

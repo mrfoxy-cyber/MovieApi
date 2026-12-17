@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Logging.Abstractions;
 using MovieAPI.Contracts.Services;
 using MovieAPI.Contracts.DTOs;
 using MovieAPI.Contracts.Pagination;
@@ -11,6 +12,9 @@ namespace MovieAPI.Tests.Controllers;
 [Trait("Priority", "Normal")]
 public class ReviewsV2ControllerTests
 {
+    private static ReviewsV2Controller CreateController(IReviewService service) =>
+        new(new ControllerTestServices { Reviews = service }, NullLogger<ReviewsV2Controller>.Instance);
+
     [Fact]
     public async Task GetAllReviewsReturnsRequestedPage()
     {
@@ -19,7 +23,7 @@ public class ReviewsV2ControllerTests
         var page = new PagedResult<ReviewDTO>([item], 4, 2, 3);
         var service = ControllerTestServices.Returns<IReviewService, PagedResult<ReviewDTO>>(
             nameof(IReviewService.GetAllReviewsAsync), page, paging);
-        var controller = new ReviewsV2Controller(new ControllerTestServices { Reviews = service });
+        var controller = CreateController(service);
 
         var response = await controller.GetAllReviews(paging);
 
@@ -35,7 +39,7 @@ public class ReviewsV2ControllerTests
         ReviewLookupResult result = archived ? new ReviewLookupResult.Archived() : new ReviewLookupResult.NotFound();
         var service = ControllerTestServices.Returns<IReviewService, ReviewLookupResult>(
             nameof(IReviewService.GetReviewByIdAsync), result, 4);
-        var controller = new ReviewsV2Controller(new ControllerTestServices { Reviews = service });
+        var controller = CreateController(service);
 
         var response = await controller.GetReviewById(4);
 
@@ -54,7 +58,7 @@ public class ReviewsV2ControllerTests
         var page = new PagedResult<ReviewDTO>([], 2, 2, 3);
         var service = ControllerTestServices.Returns<IReviewService, ServiceResult<PagedResult<ReviewDTO>>>(
             nameof(IReviewService.GetReviewsByMovieIdAsync), ServiceResult<PagedResult<ReviewDTO>>.Success(page), 7, paging);
-        var controller = new ReviewsV2Controller(new ControllerTestServices { Reviews = service });
+        var controller = CreateController(service);
 
         var response = await controller.GetReviews(7, paging);
 
@@ -68,7 +72,7 @@ public class ReviewsV2ControllerTests
         var saved = new ReviewDTO { Id = 4, ReviewerName = "Alex Rivera", Rating = 5 };
         var service = ControllerTestServices.Returns<IReviewService, ServiceResult<ReviewDTO>>(
             nameof(IReviewService.CreateReviewAsync), ServiceResult<ReviewDTO>.Success(saved), 7, request);
-        var controller = new ReviewsV2Controller(new ControllerTestServices { Reviews = service });
+        var controller = CreateController(service);
 
         var response = await controller.CreateReview(7, request);
 
@@ -86,7 +90,7 @@ public class ReviewsV2ControllerTests
         var result = deleted ? ServiceResult<bool>.Success(true) : ServiceResult<bool>.NotFound("Missing");
         var service = ControllerTestServices.Returns<IReviewService, ServiceResult<bool>>(
             nameof(IReviewService.DeleteReviewAsync), result, 4);
-        var controller = new ReviewsV2Controller(new ControllerTestServices { Reviews = service });
+        var controller = CreateController(service);
 
         var response = await controller.DeleteReview(4);
 

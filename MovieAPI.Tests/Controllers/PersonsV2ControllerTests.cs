@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Logging.Abstractions;
 using MovieAPI.Contracts.Services;
 using MovieAPI.Contracts.ServiceResults;
 using MovieAPI.Contracts.DTOs;
@@ -11,6 +12,9 @@ namespace MovieAPI.Tests.Controllers;
 [Trait("Priority", "Normal")]
 public class PersonsV2ControllerTests
 {
+    private static PersonsV2Controller CreateController(IPersonService service) =>
+        new(new ControllerTestServices { Persons = service }, NullLogger<PersonsV2Controller>.Instance);
+
     [Fact]
     public async Task GetPersonsReturnsRequestedPage()
     {
@@ -19,7 +23,7 @@ public class PersonsV2ControllerTests
         var page = new PagedResult<PersonDTO>([item], 4, 2, 3);
         var service = ControllerTestServices.Returns<IPersonService, PagedResult<PersonDTO>>(
             nameof(IPersonService.GetAllPersonsAsync), page, paging);
-        var controller = new PersonsV2Controller(new ControllerTestServices { Persons = service });
+        var controller = CreateController(service);
 
         var response = await controller.GetPersons(paging);
 
@@ -31,7 +35,7 @@ public class PersonsV2ControllerTests
     {
         var service = ControllerTestServices.Returns<IPersonService, PersonDTO?>(
             nameof(IPersonService.GetPersonByIdAsync), null, 3);
-        var controller = new PersonsV2Controller(new ControllerTestServices { Persons = service });
+        var controller = CreateController(service);
 
         var response = await controller.GetPersonById(3);
 
@@ -45,7 +49,7 @@ public class PersonsV2ControllerTests
         var saved = new PersonDTO { Id = 3, Name = request.Name, LastName = request.LastName };
         var service = ControllerTestServices.Returns<IPersonService, ServiceResult<PersonDTO>>(
             nameof(IPersonService.UpdatePersonAsync), ServiceResult<PersonDTO>.Success(saved), 3, request);
-        var controller = new PersonsV2Controller(new ControllerTestServices { Persons = service });
+        var controller = CreateController(service);
 
         var response = await controller.UpdatePerson(3, request);
 

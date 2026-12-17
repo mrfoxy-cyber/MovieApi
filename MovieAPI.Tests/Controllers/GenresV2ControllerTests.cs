@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Logging.Abstractions;
 using MovieAPI.Contracts.Services;
 using MovieAPI.Contracts.DTOs;
 using MovieAPI.Contracts.Pagination;
@@ -11,6 +12,9 @@ namespace MovieAPI.Tests.Controllers;
 [Trait("Priority", "Normal")]
 public class GenresV2ControllerTests
 {
+    private static GenresV2Controller CreateController(IGenreService service) =>
+        new(new ControllerTestServices { Genres = service }, NullLogger<GenresV2Controller>.Instance);
+
     [Fact]
     public async Task GetGenresReturnsRequestedPage()
     {
@@ -19,7 +23,7 @@ public class GenresV2ControllerTests
         var page = new PagedResult<GenreDTO>([item], 4, 2, 3);
         var service = ControllerTestServices.Returns<IGenreService, PagedResult<GenreDTO>>(
             nameof(IGenreService.GetAllGenresAsync), page, paging);
-        var controller = new GenresV2Controller(new ControllerTestServices { Genres = service });
+        var controller = CreateController(service);
 
         var response = await controller.GetGenres(paging);
 
@@ -31,7 +35,7 @@ public class GenresV2ControllerTests
     {
         var service = ControllerTestServices.Returns<IGenreService, GenreDTO?>(
             nameof(IGenreService.GetGenreByIdAsync), null, 2);
-        var controller = new GenresV2Controller(new ControllerTestServices { Genres = service });
+        var controller = CreateController(service);
 
         var response = await controller.GetGenreById(2);
 
@@ -45,7 +49,7 @@ public class GenresV2ControllerTests
         var saved = new GenreDTO { Id = 2, Name = request.Name };
         var service = ControllerTestServices.Returns<IGenreService, ServiceResult<GenreDTO>>(
             nameof(IGenreService.CreateGenreAsync), ServiceResult<GenreDTO>.Success(saved), request);
-        var controller = new GenresV2Controller(new ControllerTestServices { Genres = service });
+        var controller = CreateController(service);
 
         var response = await controller.CreateGenre(request);
 
@@ -62,7 +66,7 @@ public class GenresV2ControllerTests
         var saved = new GenreDTO { Id = 2, Name = request.Name };
         var service = ControllerTestServices.Returns<IGenreService, ServiceResult<GenreDTO>>(
             nameof(IGenreService.UpdateGenreAsync), ServiceResult<GenreDTO>.Success(saved), 2, request);
-        var controller = new GenresV2Controller(new ControllerTestServices { Genres = service });
+        var controller = CreateController(service);
 
         var response = await controller.UpdateGenre(2, request);
 
@@ -74,7 +78,7 @@ public class GenresV2ControllerTests
     {
         var service = ControllerTestServices.Returns<IGenreService, ServiceResult<bool>>(
             nameof(IGenreService.DeleteGenreAsync), ServiceResult<bool>.Success(true), 2);
-        var controller = new GenresV2Controller(new ControllerTestServices { Genres = service });
+        var controller = CreateController(service);
 
         var response = await controller.DeleteGenre(2);
 

@@ -2,13 +2,17 @@ using System.Data.Common;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using MovieAPI.Contracts.DTOs;
+using MovieAPI.Contracts.Repositories;
 using MovieAPI.Contracts.ServiceResults;
 using MovieAPI.Core.Errors;
 using MovieAPI.Core.Models;
 using MovieAPI.Data;
 using MovieAPI.Services;
 using MovieAPI.Tests.Fixtures;
+using MovieAPI.Tests.TestDoubles;
 using Xunit;
 
 namespace MovieAPI.Tests.Services;
@@ -18,6 +22,39 @@ namespace MovieAPI.Tests.Services;
 [Trait("Category", "Integration")]
 public class ServiceWriteIntegrationTests : DatabaseFixture
 {
+    [Theory]
+    [InlineData("Development")]
+    [InlineData("Production")]
+    public async Task TransactionDebugLogsDistinguishCommitFromRejection(string environment)
+    {
+        var capture = new LogCapture(environment);
+        await using var services = new ServiceCollection()
+            .AddLogging(capture.Configure)
+            .AddScoped<MovieContext>(_ => CreateContext())
+            .AddMovieUnitOfWork()
+            .BuildServiceProvider();
+        await using var scope = services.CreateAsyncScope();
+        var genres = ServiceManager.Create(scope.ServiceProvider.GetRequiredService<IUnitOfwork>()).Genres;
+
+        Assert.True((await genres.CreateGenreAsync(new() { Name = "Example" })).IsSuccess);
+        Assert.False((await genres.CreateGenreAsync(new() { Name = " " })).IsSuccess);
+
+        if (environment == "Production")
+        {
+            Assert.Empty(capture.Entries);
+            return;
+        }
+
+        Assert.All(capture.Entries, entry => Assert.Equal(LogLevel.Debug, entry.Level));
+        var messages = capture.Entries.Select(entry => entry.Message).ToList();
+        var save = messages.FindIndex(message => message.Contains("Entries saved: 1"));
+        var commit = messages.FindIndex(message => message.StartsWith("Committed transaction"));
+        var rollback = messages.FindIndex(message => message.StartsWith("Rolled back transaction"));
+        Assert.True(save >= 0 && save < commit && commit < rollback);
+        Assert.Single(messages, message => message.StartsWith("Committed transaction"));
+        Assert.DoesNotContain(messages, message => message.Contains("Example"));
+    }
+
     [Fact]
     public async Task RejectionBeforeSavingPreservesEarlierWrites()
     {

@@ -1,6 +1,7 @@
 ﻿using System;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 using MovieAPI.Contracts.BusinessRules;
 using MovieAPI.Contracts.Validation;
@@ -35,7 +36,8 @@ namespace MovieAPI.Data.Repositories
         public IReportRepository Reports { get; }
 
         public UnitOfWork(MovieContext context, IValidationService validation,
-            IBusinessRuleValidator rules, TimeProvider? clock = null) : base(context)
+            IBusinessRuleValidator rules, TimeProvider? clock = null,
+            ILogger<TransactionalUnitOfWork<MovieContext>>? logger = null) : base(context, logger)
         {
             _validation = validation;
             _rules = rules;
@@ -88,7 +90,7 @@ namespace MovieAPI.Data.Repositories
             if (!HasPendingChanges()) return RunServiceWriteAsync(action);
 
             return RunIsolatedWriteAsync(Context.CreateWriteScope,
-                scope => new UnitOfWork(scope, _validation, _rules, _clock),
+                scope => new UnitOfWork(scope, _validation, _rules, _clock, Logger),
                 isolated => isolated.RunServiceWriteAsync(action));
         }
 
@@ -114,6 +116,7 @@ namespace MovieAPI.Data.Repositories
         /// Resolve temporary IDs after the write while EF still has the generated keys.</remarks>
         private async Task<int> SavePendingChangesAsync()
         {
+            Logger.LogDebug("Validating pending changes in transaction {TransactionId}", TransactionId);
             var changes = Context.ChangeTracker.CaptureChanges();
             var frontier = changes.Frontier;
 
@@ -133,6 +136,7 @@ namespace MovieAPI.Data.Repositories
             changes.ResolveGeneratedKeys(reviews);
             Context.ChangeTracker.AcceptAllChanges();
             await AfterSaveAsync(reviews);
+            Logger.LogDebug("Completed post-save checks in transaction {TransactionId}", TransactionId);
             return saved;
         }
 

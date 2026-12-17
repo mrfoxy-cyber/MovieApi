@@ -1,12 +1,13 @@
 using Asp.Versioning;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.JsonPatch.SystemTextJson;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.AspNetCore.Http;
-using MovieAPI.Contracts.Services;
-using MovieAPI.Contracts.ServiceResults;
+using Microsoft.Extensions.Logging;
 using MovieAPI.Contracts.DTOs;
-using MovieAPI.Presentation.Responses;
 using MovieAPI.Contracts.Pagination;
+using MovieAPI.Contracts.ServiceResults;
+using MovieAPI.Contracts.Services;
+using MovieAPI.Presentation.Responses;
 
 namespace MovieAPI.Presentation.Controllers;
 
@@ -16,7 +17,7 @@ namespace MovieAPI.Presentation.Controllers;
 [ApiVersion("2.0")]
 [ApiVersion("3.0")]
 [Route("api/v{version:apiVersion}/movies")]
-public class MoviesV2Controller(IServiceManager services) : ServiceControllerBase
+public class MoviesV2Controller(IServiceManager services, ILogger<MoviesV2Controller> logger) : ServiceControllerBase
 {
     /// <summary>Lists movies that match all supplied filters.</summary>
     /// <remarks>Cast filters must match the same acting identity. With personId, the response includes only that person's credits and active reviews.
@@ -51,9 +52,11 @@ public class MoviesV2Controller(IServiceManager services) : ServiceControllerBas
         [FromQuery] int? actorId = null,
         [FromQuery] int? personId = null)
     {
+        logger.LogDebug("Fetching movies on page {Page} with page size {PageSize}", paging.Page, paging.PageSize);
         var page = await services.Movies.GetMoviesAsync(genre, year, actor, title, paging,
             withActors, withReviews, withDetails, stageName, actorId, personId);
         var items = page.Items.Select(movie => MovieLookupResponse.From(movie, withActors, withReviews, withDetails)).ToArray();
+        logger.LogDebug("Returning {Count} of {TotalItems} matching movies", items.Length, page.TotalItems);
         return Ok(new PagedResult<MovieLookupResponse>(items, page.TotalItems, page.CurrentPage, page.PageSize));
     }
 
@@ -73,7 +76,9 @@ public class MoviesV2Controller(IServiceManager services) : ServiceControllerBas
     public async Task<IActionResult> GetMovie(int id, [FromQuery] bool withActors = false,
         [FromQuery] bool withReviews = true, [FromQuery] bool withDetails = true)
     {
+        logger.LogDebug("Fetching movie {MovieId} for V2", id);
         var movie = await services.Movies.GetMovieByIdAsync(id, withActors, withReviews, withDetails);
+        logger.LogDebug("V2 lookup for movie {MovieId} completed. Found: {Found}", id, movie is not null);
         return movie is null ? NotFound() : Ok(MovieLookupResponse.From(movie, withActors, withReviews, withDetails));
     }
 
@@ -89,6 +94,7 @@ public class MoviesV2Controller(IServiceManager services) : ServiceControllerBas
     public async Task<ActionResult<MovieV3Response>> GetMovieV3(int id)
     {
         var movie = await services.Movies.GetMovieByIdAsync(id, withReviews: false, withDetails: false);
+        logger.LogDebug("V3 lookup for movie {MovieId} completed. Found: {Found}", id, movie is not null);
         if (movie is null) return NotFound();
 
         return Ok(new MovieV3Response
@@ -110,6 +116,7 @@ public class MoviesV2Controller(IServiceManager services) : ServiceControllerBas
     public async Task<ActionResult<MovieDetailResponse>> GetMovieDetails(int id)
     {
         var movie = await services.Movies.GetMovieByIdAsync(id, withActors: true);
+        logger.LogDebug("Details lookup for movie {MovieId} completed. Movie found: {Found}", id, movie is not null);
         if (movie is null) return NotFound();
         return Ok(MovieDetailResponse.From(movie));
     }
@@ -133,6 +140,7 @@ public class MoviesV2Controller(IServiceManager services) : ServiceControllerBas
     {
         var result = await services.Movies.PutMovieDetailsAsync(id, request);
         if (!result.IsSuccess) return ToErrorResult(result);
+        logger.LogInformation("Saved details for movie {MovieId}. Created: {Created}", id, result.Value);
         return result.Value ? CreatedAtAction(nameof(GetMovieDetails), new { id }, null) : NoContent();
     }
 
@@ -144,8 +152,12 @@ public class MoviesV2Controller(IServiceManager services) : ServiceControllerBas
     [MapToApiVersion("2.0")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
-    public async Task<IActionResult> DeleteMovieDetails(int id) =>
-        DeleteResponse(await services.Movies.DeleteMovieDetailsAsync(id));
+    public async Task<IActionResult> DeleteMovieDetails(int id)
+    {
+        var result = await services.Movies.DeleteMovieDetailsAsync(id);
+        if (result.IsSuccess) logger.LogInformation("Deleted details for movie {MovieId}", id);
+        return DeleteResponse(result);
+    }
 
     /// <summary>Creates a movie with a unique title.</summary>
     /// <remarks>You can add details later with PUT /api/v2/movies/{id}/details. If you supply both genre fields, they must identify the same genre.</remarks>
@@ -166,6 +178,7 @@ public class MoviesV2Controller(IServiceManager services) : ServiceControllerBas
         var result = await services.Movies.CreateMovieAsync(request);
         if (!result.IsSuccess) return ToErrorResult(result);
 
+        logger.LogInformation("Created movie {MovieId}", result.Value!.Id);
         return CreatedAtAction(nameof(GetMovie), new { id = result.Value!.Id }, result.Value);
     }
 
@@ -189,6 +202,7 @@ public class MoviesV2Controller(IServiceManager services) : ServiceControllerBas
     {
         var result = await services.Movies.UpdateMovieAsync(id, request);
         if (!result.IsSuccess) return ToErrorResult(result);
+        logger.LogInformation("Updated movie {MovieId}", id);
         if (result.Value?.ReviewLimitNotice is { } notice)
             Response.Headers["X-Review-Limit-Notice"] = notice;
         return NoContent();
@@ -227,6 +241,8 @@ public class MoviesV2Controller(IServiceManager services) : ServiceControllerBas
 
         var fields = patchDocument.Operations.Select(operation => operation.path!)
             .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        if (fields.Length > 0)
+            logger.LogInformation("Patched movie {MovieId} across {FieldCount} fields", id, fields.Length);
         return Ok(new MoviePatchResponse(fields, result.Value!));
     }
 
@@ -240,6 +256,8 @@ public class MoviesV2Controller(IServiceManager services) : ServiceControllerBas
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> DeleteMovie(int id)
     {
-        return DeleteResponse(await services.Movies.DeleteMovieAsync(id));
+        var result = await services.Movies.DeleteMovieAsync(id);
+        if (result.IsSuccess) logger.LogInformation("Deleted movie {MovieId}", id);
+        return DeleteResponse(result);
     }
 }

@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Mvc;
 using Asp.Versioning;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Logging;
 using MovieAPI.Contracts.Services;
 using MovieAPI.Contracts.DTOs;
 using MovieAPI.Contracts.Pagination;
@@ -11,7 +12,7 @@ namespace MovieAPI.Presentation.Controllers;
 [ApiController]
 [ApiVersion("2.0")]
 [Route("api/v{version:apiVersion}/persons")]
-public class PersonsV2Controller(IServiceManager services) : ServiceControllerBase
+public class PersonsV2Controller(IServiceManager services, ILogger<PersonsV2Controller> logger) : ServiceControllerBase
 {
     /// <summary>Lists people in the catalog.</summary>
     /// <param name="paging">Page number (default 1) and page size (default 10, maximum 100).</param>
@@ -22,6 +23,7 @@ public class PersonsV2Controller(IServiceManager services) : ServiceControllerBa
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<PagedResult<PersonDTO>>> GetPersons([FromQuery] PagingParameters paging)
     {
+        logger.LogDebug("Fetching people on page {Page} with page size {PageSize}", paging.Page, paging.PageSize);
         return Ok(await services.Persons.GetAllPersonsAsync(paging));
     }
 
@@ -35,6 +37,7 @@ public class PersonsV2Controller(IServiceManager services) : ServiceControllerBa
     public async Task<ActionResult<PersonDTO>> GetPersonById(int id)
     {
         var person = await services.Persons.GetPersonByIdAsync(id);
+        logger.LogDebug("Lookup for person {PersonId} completed. Found: {Found}", id, person is not null);
         if (person is null) return NotFound();
         return Ok(person);
     }
@@ -55,6 +58,7 @@ public class PersonsV2Controller(IServiceManager services) : ServiceControllerBa
     public async Task<ActionResult<PersonDTO>> UpdatePerson(int id, PersonUpdateDTO request)
     {
         var result = await services.Persons.UpdatePersonAsync(id, request);
+        if (result.IsSuccess) logger.LogInformation("Updated person {PersonId}", id);
         return result.IsSuccess ? Ok(result.Value) : WriteError(result);
     }
 }
