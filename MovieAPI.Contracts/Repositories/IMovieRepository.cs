@@ -15,7 +15,7 @@ namespace MovieAPI.Contracts.Repositories
         Task<int> CountActiveReviewsAsync(int id);
         Task LoadRelatedDataAsync(IReadOnlyList<MovieDTO> movies);
         Task<MovieDTO?> GetWithActorsAsync(int id);
-        Task<MovieDTO?> GetDetailsAsync(int id);
+        Task<MovieDTO?> GetDetailsAsync(int id, bool withActors = true, bool withReviews = true, bool withDetails = true);
         Task<Languages?> GetLanguageAsync(int id);
         Task<Currencies?> GetCurrencyAsync(int id);
         /// <summary>Stage a new movie and return a function that reads its generated ID after saving.</summary>

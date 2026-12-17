@@ -2,6 +2,7 @@ using System.Text.Json.Serialization.Metadata;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.Extensions.DependencyInjection;
 using MovieAPI.Contracts.DTOs;
+using MovieAPI.Presentation.Responses;
 
 namespace MovieAPI.Presentation;
 
@@ -24,6 +25,15 @@ public static class MovieJson
             var json = options.JsonSerializerOptions;
             json.TypeInfoResolver = json.TypeInfoResolver!.WithAddedModifier(info =>
             {
+                if (info.Type == typeof(MovieLookupResponse))
+                {
+                    // Requested details stay present as nulls when the movie has no details yet.
+                    foreach (var property in info.Properties)
+                        if (property.Name is "synopsis" or "languageId" or "language" or "budgetAmount" or "currencyId" or "currency")
+                            property.ShouldSerialize = (movie, _) => ((MovieLookupResponse)movie).WithDetails;
+                    return;
+                }
+
                 if (info.Type != typeof(MovieDTO)) return;
                 foreach (var property in info.Properties)
                 {

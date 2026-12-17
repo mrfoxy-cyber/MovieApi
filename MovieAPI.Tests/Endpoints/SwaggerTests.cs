@@ -78,7 +78,17 @@ public class SwaggerTests : DatabaseFixture
             var schemas = document.GetProperty("components").GetProperty("schemas");
             if (version == 2)
             {
+                var lookupSchema = schemas.GetProperty("MovieLookupResponse");
+                Assert.False(lookupSchema.GetProperty("properties").TryGetProperty("reviewLimitNotice", out _));
+                foreach (var field in new[] { "actors", "reviews", "synopsis", "languageId", "language",
+                             "budgetAmount", "currencyId", "currency" })
+                {
+                    Assert.True(lookupSchema.GetProperty("properties").TryGetProperty(field, out _));
+                    if (lookupSchema.TryGetProperty("required", out var requiredFields))
+                        Assert.DoesNotContain(field, requiredFields.EnumerateArray().Select(p => p.GetString()));
+                }
                 var details = schemas.GetProperty("MovieDetailResponse").GetProperty("properties");
+                Assert.False(details.TryGetProperty("reviewLimitNotice", out _));
                 foreach (var field in new[] { "movie", "details", "actors", "reviews" })
                     Assert.True(details.TryGetProperty(field, out _), field);
                 Assert.True(schemas.TryGetProperty("MoviePatchResponse", out _));

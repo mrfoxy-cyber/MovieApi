@@ -5,8 +5,28 @@
 GET {{MovieAPI_HostAddress}}/api/v2/movies
 Accept: application/json
 
-### 2. Compare the flat v2 MovieDTO with the compact v3 MovieV3Response
+### 2a. V2 returns details and active reviews by default
 GET {{MovieAPI_HostAddress}}/api/v2/movies/{{movieId}}
+Accept: application/json
+
+### 2b. Include the cast alongside active reviews
+GET {{MovieAPI_HostAddress}}/api/v2/movies/{{movieId}}?withActors=true
+Accept: application/json
+
+### 2c. Omit both collections
+GET {{MovieAPI_HostAddress}}/api/v2/movies/{{movieId}}?withReviews=false
+Accept: application/json
+
+### 2d. Include the cast and details without reviews
+GET {{MovieAPI_HostAddress}}/api/v2/movies/{{movieId}}?withActors=true&withReviews=false
+Accept: application/json
+
+### 2e. Skip details and keep active reviews
+GET {{MovieAPI_HostAddress}}/api/v2/movies/{{movieId}}?withDetails=false
+Accept: application/json
+
+### 2f. Movie metadata only
+GET {{MovieAPI_HostAddress}}/api/v2/movies/{{movieId}}?withDetails=false&withReviews=false
 Accept: application/json
 
 ### 3. V3 returns only id, title and releaseYear

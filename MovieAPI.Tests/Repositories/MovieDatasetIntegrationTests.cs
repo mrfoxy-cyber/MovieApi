@@ -11,6 +11,27 @@ namespace MovieAPI.Tests.Repositories;
 public class MovieDatasetIntegrationTests : DatabaseFixture
 {
     [Fact]
+    public async Task LookupCanSkipStoredDetailsAndKeepCastAndReviews()
+    {
+        var movie = await CreateMovieAsync(movieKey: "m01", reviewCount: 1);
+        Assert.NotNull(movie.Details);
+        await using var readDb = CreateContext();
+        var saved = await TestPersistence.Movies(readDb).GetDetailsAsync(movie.Id, withDetails: false);
+
+        Assert.NotNull(saved);
+        Assert.Equal(movie.Title, saved.Title);
+        Assert.Equal(movie.GenreId, saved.GenreId);
+        Assert.Null(saved.Synopsis);
+        Assert.Null(saved.LanguageId);
+        Assert.Null(saved.Language);
+        Assert.Null(saved.BudgetAmount);
+        Assert.Null(saved.CurrencyId);
+        Assert.Null(saved.Currency);
+        Assert.NotEmpty(saved.Actors);
+        Assert.Single(saved.Reviews);
+    }
+
+    [Fact]
     [SkipNameFor("p01")]
     public async Task RenameAppearsInBothCastAndReviews()
     {

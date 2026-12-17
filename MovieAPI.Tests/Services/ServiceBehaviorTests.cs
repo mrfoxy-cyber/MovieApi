@@ -12,37 +12,30 @@ namespace MovieAPI.Tests.Services;
 
 public class ServiceBehaviorTests
 {
-    private sealed class FixedClock(int year) : TimeProvider
-    {
-        public override DateTimeOffset GetUtcNow() => new(year, 1, 1, 0, 0, 0, TimeSpan.Zero);
-    }
-
     [Fact]
     [Trait("Priority", "Critical")]
-    public async Task ReviewNoticesUseTheConfiguredClockAtTheAgeBoundary()
+    public async Task TitleOnlyPutSkipsReviewCounts()
     {
-        var movie = new MovieDTO
-        {
-            Id = 7,
-            Year = 2000,
-            Reviews = Enumerable.Range(1, 6)
-                .Select(id => new ReviewDTO { Id = id, ReviewerName = "Viewer" }).ToList()
-        };
+        var movie = new MovieDTO { Id = 7, Title = "Original", Year = 2000, Duration = 120, GenreId = 1, Genre = "Drama" };
         var work = new TestUnitOfWork
         {
-            Movies = RepositoryStub.For<IMovieRepository>((method, _) =>
+            PendingChanges = true,
+            Movies = RepositoryStub.For<IMovieRepository>((method, _) => method switch
             {
-                Assert.Equal(nameof(IMovieRepository.GetDetailsAsync), method);
-                return Task.FromResult<MovieDTO?>(movie.Copy());
+                nameof(IMovieRepository.GetSummaryAsync) => Task.FromResult<MovieDTO?>(movie),
+                nameof(IMovieRepository.StageUpdateAsync) => Task.CompletedTask,
+                _ => throw new InvalidOperationException(method)
             })
         };
 
-        var atLimit = await ServiceManager.Create(work, new FixedClock(2020)).Movies.GetMovieByIdAsync(7);
-        var older = await ServiceManager.Create(work, new FixedClock(2021)).Movies.GetMovieByIdAsync(7);
+        var result = await ServiceManager.Create(work).Movies.UpdateMovieAsync(movie.Id, new MovieUpdateDTO
+        {
+            Title = "Renamed", Year = movie.Year, Duration = movie.Duration, GenreId = movie.GenreId, Genre = movie.Genre
+        });
 
-        Assert.Null(atLimit!.ReviewLimitNotice);
-        Assert.Equal(MovieAPI.Core.Errors.ErrorMessages.ReviewLimitExceeded(6, 5), older!.ReviewLimitNotice);
-        Assert.Equal(0, work.SaveCalls);
+        Assert.True(result.IsSuccess, result.Message);
+        Assert.Null(result.Value!.ReviewLimitNotice);
+        Assert.Equal(1, work.SaveCalls);
     }
 
     [Theory]

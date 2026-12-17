@@ -55,9 +55,6 @@ public static class ErrorMessages
     public static string GenreIdentityMismatch(int id, string actualName, string? requestedName) =>
         $"Genre ID {id} belongs to '{actualName}', but you sent '{requestedName}'.";
 
-    public static string ReviewLimitExceeded(long count, int limit) =>
-        $"This movie has {count} active reviews, exceeding the limit of {limit}. The next refresh will archive the oldest reviews.";
-
     public static string ReviewsArchived(int count, int active) =>
         $"Archived {count} of the oldest reviews. {active} remain active. All ratings still count.";
 

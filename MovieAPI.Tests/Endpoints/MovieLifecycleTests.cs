@@ -60,6 +60,11 @@ public class MovieLifecycleTests : DatabaseFixture
         Assert.Empty(initial.Actors);
         Assert.Empty(initial.Reviews);
 
+        string[] detailFields = ["synopsis", "languageId", "language", "budgetAmount", "currencyId", "currency"];
+        var beforeDetails = await client.GetFromJsonAsync<JsonElement>(url);
+        foreach (var field in detailFields)
+            Assert.Equal(JsonValueKind.Null, beforeDetails.GetProperty(field).ValueKind);
+
         var details = new { synopsis = "A lighthouse keeper follows a missing tide.", sample.LanguageId,
             budgetAmount = 125000m, sample.CurrencyId };
         await ExpectAsync(client.PutAsJsonAsync(detailsUrl, details), HttpStatusCode.Created);
@@ -75,6 +80,36 @@ public class MovieLifecycleTests : DatabaseFixture
             new { reviewerId = people.Items[0].Id, rating = 5, comment = "Loved the ending." });
         var low = await CreateAsync<ReviewDTO>(client, reviews,
             new { reviewerId = people.Items[1].Id, rating = 3, comment = "Slow start." });
+
+        await CheckLookupAsync("", expectActors: false, expectReviews: true, expectDetails: true);
+        await CheckLookupAsync("?withDetails=false", expectActors: false, expectReviews: true, expectDetails: false);
+        foreach (var withActors in new[] { false, true })
+        foreach (var withReviews in new[] { false, true })
+        foreach (var withDetails in new[] { false, true })
+        {
+            var query = $"?withActors={withActors}&withReviews={withReviews}&withDetails={withDetails}";
+            await CheckLookupAsync(query, withActors, withReviews, withDetails);
+        }
+
+        async Task CheckLookupAsync(string suffix, bool expectActors, bool expectReviews, bool expectDetails)
+        {
+            var lookup = await client.GetFromJsonAsync<JsonElement>(url + suffix);
+            Assert.Equal(input.country, lookup.GetProperty("country").GetString());
+            Assert.Equal(genre.Name, lookup.GetProperty("genre").GetString());
+            foreach (var field in detailFields)
+                Assert.Equal(expectDetails, lookup.TryGetProperty(field, out _));
+            if (expectDetails)
+            {
+                Assert.Equal(details.synopsis, lookup.GetProperty("synopsis").GetString());
+                Assert.Equal(details.budgetAmount, lookup.GetProperty("budgetAmount").GetDecimal());
+            }
+            Assert.Equal(expectActors, lookup.TryGetProperty("actors", out var actors));
+            Assert.Equal(expectReviews, lookup.TryGetProperty("reviews", out var activeReviews));
+            if (expectActors)
+                Assert.Equal(new[] { first.Id, second.Id }, actors.EnumerateArray().Select(a => a.GetProperty("id").GetInt32()));
+            if (expectReviews)
+                Assert.Equal(new[] { high.Id, low.Id }, activeReviews.EnumerateArray().Select(r => r.GetProperty("id").GetInt32()));
+        }
 
         // Rejected writes must leave the movie and its relationships intact.
         await ExpectAsync(client.PostAsJsonAsync("movies", input), HttpStatusCode.Conflict);

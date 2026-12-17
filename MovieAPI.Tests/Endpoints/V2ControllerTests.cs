@@ -278,7 +278,7 @@ public class V2ControllerTests
     [Trait("Priority", "High")]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task MovieListOmitsCollectionsWhileSingleMovieIncludesThem(bool hasRelations)
+    public async Task MovieListOmitsCollectionsWhileMovieWithActorsIncludesThem(bool hasRelations)
     {
         var summary = new MovieSummaryDTO
         {
@@ -320,7 +320,7 @@ public class V2ControllerTests
         Assert.Equal("SEK", item.GetProperty("currency").GetString());
         Assert.Equal(1, listBody.RootElement.GetProperty("totalItems").GetInt32());
 
-        using var detailResponse = await client.GetAsync("/api/v2/movies/7");
+        using var detailResponse = await client.GetAsync("/api/v2/movies/7?withActors=true");
         Assert.Equal(HttpStatusCode.OK, detailResponse.StatusCode);
         using var detailBody = JsonDocument.Parse(await detailResponse.Content.ReadAsStringAsync());
         Assert.False(detailBody.RootElement.TryGetProperty("reviewLimitNotice", out _));
@@ -845,6 +845,9 @@ public class V2ControllerTests
             {
                 Assert.Equal(nameof(IMovieRepository.GetDetailsAsync), name);
                 Assert.Equal(7, args![0]);
+                Assert.Equal(false, args[1]);
+                Assert.Equal(version == 2, args[2]);
+                Assert.Equal(version == 2, args[3]);
                 return Task.FromResult<MovieDTO?>(movie);
             })
         };
@@ -863,7 +866,7 @@ public class V2ControllerTests
             Assert.Equal(3, result.EnumerateObject().Count());
         else
         {
-            Assert.True(result.TryGetProperty("actors", out _));
+            Assert.False(result.TryGetProperty("actors", out _));
             Assert.True(result.TryGetProperty("reviews", out _));
         }
     }

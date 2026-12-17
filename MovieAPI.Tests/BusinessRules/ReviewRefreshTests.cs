@@ -31,7 +31,7 @@ public class ReviewRefreshTests : DatabaseFixture
     [Trait("BusinessRule", "BR-003")]
     [Trait("TestType", "Service integration")]
     [Trait("TestCase", "BR-003-T25")]
-    public async Task MovieNoticeAndValidationShareOneSettingsQueryAcrossNestedSaves()
+    public async Task MovieReadsAndTitleEditsSkipSettingsUntilYearCorrectionNeedsARefresh()
     {
         var movie = await CreateMovieAsync(reviewCount: 6);
         await Db.Database.ExecuteSqlRawAsync("UPDATE dbo.BusinessRuleSettings SET MaxReviewsPerMovie = 4");
@@ -40,13 +40,18 @@ public class ReviewRefreshTests : DatabaseFixture
         var work = TestPersistence.Work(request);
         var movies = ServiceManager.Create(work).Movies;
 
+        var lookup = await movies.GetMovieByIdAsync(movie.Id);
+        Assert.Equal(6, lookup!.Reviews.Count);
+        Assert.Null(lookup.ReviewLimitNotice);
+        commands.AssertNoReadsOrRefreshes();
+
         var title = new MoviePatch { Title = new("Changed title") };
         var result = await movies.PatchMovieAsync(movie.Id, title);
         Assert.True(result.IsSuccess, result.Message);
-        Assert.Equal(ErrorMessages.ReviewLimitExceeded(6, 4), result.Value!.ReviewLimitNotice);
-        commands.AssertRun(enabled: false);
+        Assert.Null(result.Value!.ReviewLimitNotice);
+        commands.AssertNoReadsOrRefreshes();
 
-        // A new transaction sees the changed limit. Both service writes share that read.
+        // The year correction reuses the settings read inside this transaction.
         await Db.Database.ExecuteSqlRawAsync("UPDATE dbo.BusinessRuleSettings SET MaxReviewsPerMovie = 7");
         await work.ExecuteInTransactionAsync(async () =>
         {
@@ -54,6 +59,8 @@ public class ReviewRefreshTests : DatabaseFixture
             var renamed = await movies.PatchMovieAsync(movie.Id, rename);
             Assert.True(renamed.IsSuccess, renamed.Message);
             Assert.Null(renamed.Value!.ReviewLimitNotice);
+            commands.AssertNoReadsOrRefreshes();
+            Assert.Equal(7, (await work.GetBusinessRuleSettingsAsync()).MaxReviewsPerMovie);
 
             var year = new MoviePatch { Year = new(DateTime.UtcNow.Year - 21) };
             var corrected = await movies.PatchMovieAsync(movie.Id, year);

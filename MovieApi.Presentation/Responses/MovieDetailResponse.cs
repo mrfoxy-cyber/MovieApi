@@ -1,4 +1,3 @@
-using System.Text.Json.Serialization;
 using MovieAPI.Contracts.DTOs;
 
 namespace MovieAPI.Presentation.Responses;
@@ -15,14 +14,10 @@ public sealed record MovieDetailsSectionResponse(string Synopsis, int LanguageId
 public record MovieDetailResponse(MovieMetadataResponse Movie, MovieDetailsSectionResponse? Details,
     List<ActorDTO> Actors, List<ReviewDTO> Reviews)
 {
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public string? ReviewLimitNotice { get; init; }
-
     public static MovieDetailResponse From(MovieDTO source) => new(
         new MovieMetadataResponse(source.Id, source.Title, source.Year, source.Duration, source.Country,
             source.GenreId, source.Genre),
         source.Synopsis is null ? null : new MovieDetailsSectionResponse(source.Synopsis, source.LanguageId!.Value,
             source.Language, source.BudgetAmount!.Value, source.CurrencyId!.Value, source.Currency),
-        source.Actors, source.Reviews)
-    { ReviewLimitNotice = source.ReviewLimitNotice };
+        source.Actors, source.Reviews);
 }

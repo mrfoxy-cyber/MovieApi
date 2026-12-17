@@ -41,27 +41,24 @@ public class MoviesV2Controller(IServiceManager services) : ServiceControllerBas
         return Ok(result);
     }
 
-    /// <summary>Gets a movie with its cast and reviews.</summary>
+    /// <summary>Gets a movie with optional details, cast and active reviews.</summary>
     /// <param name="id">The movie ID.</param>
-    /// <param name="withActors">V2 includes the cast whether this flag is true or false.</param>
-    /// <response code="200">The full V2 movie, including its release year as <c>year</c>.</response>
-    /// <response code="400">The withActors parameter must be true or false.</response>
+    /// <param name="withActors">Set to true to include the cast. If false or omitted, the response omits the actors field.</param>
+    /// <param name="withReviews">Defaults to true. Set to false to omit reviews.</param>
+    /// <param name="withDetails">Defaults to true. Set to false to omit synopsis, languageId, language, budgetAmount, currencyId and currency.</param>
+    /// <response code="200">The V2 movie, including its release year as <c>year</c>.</response>
+    /// <response code="400">The withActors, withReviews and withDetails parameters must be true or false.</response>
     /// <response code="404">No movie has this ID.</response>
     [HttpGet("{id:int}")]
     [MapToApiVersion("2.0")]
-    [ProducesResponseType<MovieDTO>(StatusCodes.Status200OK)]
+    [ProducesResponseType<MovieLookupResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
-    public async Task<IActionResult> GetMovie(int id, [FromQuery] bool withActors = false)
+    public async Task<IActionResult> GetMovie(int id, [FromQuery] bool withActors = false,
+        [FromQuery] bool withReviews = true, [FromQuery] bool withDetails = true)
     {
-        if (withActors)
-        {
-            var movieWithActors = await services.Movies.GetMovieWithActorsAsync(id);
-            return movieWithActors is null ? NotFound() : Ok(movieWithActors);
-        }
-
-        var movie = await services.Movies.GetMovieByIdAsync(id);
-        return movie is null ? NotFound() : Ok(movie);
+        var movie = await services.Movies.GetMovieByIdAsync(id, withActors, withReviews, withDetails);
+        return movie is null ? NotFound() : Ok(MovieLookupResponse.From(movie, withActors, withReviews, withDetails));
     }
 
     /// <summary>Gets a movie’s ID, title and release year.</summary>
@@ -75,7 +72,7 @@ public class MoviesV2Controller(IServiceManager services) : ServiceControllerBas
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<MovieV3Response>> GetMovieV3(int id)
     {
-        var movie = await services.Movies.GetMovieByIdAsync(id);
+        var movie = await services.Movies.GetMovieByIdAsync(id, withReviews: false, withDetails: false);
         if (movie is null) return NotFound();
 
         return Ok(new MovieV3Response
@@ -96,7 +93,7 @@ public class MoviesV2Controller(IServiceManager services) : ServiceControllerBas
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<MovieDetailResponse>> GetMovieDetails(int id)
     {
-        var movie = await services.Movies.GetMovieByIdAsync(id);
+        var movie = await services.Movies.GetMovieByIdAsync(id, withActors: true);
         if (movie is null) return NotFound();
         return Ok(MovieDetailResponse.From(movie));
     }
@@ -214,7 +211,7 @@ public class MoviesV2Controller(IServiceManager services) : ServiceControllerBas
 
         var fields = patchDocument.Operations.Select(operation => operation.path!)
             .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
-        return Ok(new MoviePatchResponse(fields, MovieDetailResponse.From(result.Value!)));
+        return Ok(new MoviePatchResponse(fields, result.Value!));
     }
 
     /// <summary>Deletes a movie.</summary>

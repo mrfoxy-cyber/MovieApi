@@ -55,10 +55,11 @@ public class MovieLimitHttpTests : DatabaseFixture
         }
 
         Assert.Contains("Archived 3", notice);
-        var saved = await client.GetFromJsonAsync<MovieDetailResponse>(url + "/details");
+        var savedJson = await client.GetFromJsonAsync<JsonElement>(url + "/details");
+        Assert.False(savedJson.TryGetProperty("reviewLimitNotice", out _));
+        var saved = savedJson.Deserialize<MovieDetailResponse>(JsonSerializerOptions.Web);
         Assert.Equal(year, saved!.Movie.Year);
         Assert.Equal(ids.Skip(3), saved.Reviews.Select(r => r.Id));
-        Assert.Null(saved.ReviewLimitNotice);
         Assert.Equal(8, await Db.Review.CountAsync());
 
         var review = new ReviewCreateDTO { ReviewerId = reviewer.ReviewerId, Rating = 4 };
@@ -95,9 +96,9 @@ public class MovieLimitHttpTests : DatabaseFixture
             """, Encoding.UTF8, "application/json-patch+json");
         using var restored = await client.PatchAsync(url, correction);
         Assert.Equal(HttpStatusCode.OK, restored.StatusCode);
-        var result = await restored.Content.ReadFromJsonAsync<MovieDetailResponse>();
-        Assert.Contains("Restored 3", result!.ReviewLimitNotice);
-        Assert.Equal(ids, result.Reviews.Select(r => r.Id));
+        var result = await restored.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Contains("Restored 3", result.GetProperty("reviewLimitNotice").GetString());
+        Assert.Equal(ids, result.GetProperty("reviews").EnumerateArray().Select(r => r.GetProperty("id").GetInt32()));
         Assert.False(await Db.Review.AnyAsync(r => r.ArchivedAtUtc != null));
     }
 

@@ -8,8 +8,7 @@ namespace MovieAPI.Contracts.Services
     public interface IMovieService
     {
         Task<PagedResult<MovieSummaryDTO>> GetMoviesAsync(string? genre = null, int? year = null, string? actor = null, string? title = null, PagingParameters? paging = null);
-        Task<MovieDTO?> GetMovieByIdAsync(int id);
-        Task<MovieDTO?> GetMovieWithActorsAsync(int id);
+        Task<MovieDTO?> GetMovieByIdAsync(int id, bool withActors = false, bool withReviews = true, bool withDetails = true);
         Task<ServiceResult<bool>> PutMovieDetailsAsync(int id, MovieDetailsUpdateDTO request);
         Task<ServiceResult<bool>> DeleteMovieDetailsAsync(int id);
         Task<ServiceResult<MovieDTO>> CreateMovieAsync(MovieCreateDTO request);

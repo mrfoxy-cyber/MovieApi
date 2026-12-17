@@ -3,6 +3,7 @@ using MovieAPI.Contracts.Services;
 using MovieAPI.Contracts.DTOs;
 using MovieAPI.Contracts.Pagination;
 using MovieAPI.Presentation.Controllers;
+using MovieAPI.Presentation.Responses;
 using Microsoft.AspNetCore.JsonPatch.SystemTextJson;
 using MovieAPI.Contracts.ServiceResults;
 using System.Text.Json;
@@ -29,37 +30,54 @@ public class MoviesV2ControllerTests
     }
 
     [Fact]
-    public async Task GetMovieReturnsSummaryByDefault()
+    public async Task GetMovieSkipsCastByDefault()
     {
         var summary = new MovieDTO { Id = 7, Title = "Example" };
         var service = ControllerTestServices.Returns<IMovieService, MovieDTO?>(
-            nameof(IMovieService.GetMovieByIdAsync), summary, 7);
+            nameof(IMovieService.GetMovieByIdAsync), summary, 7, false, true, true);
         var controller = new MoviesV2Controller(new ControllerTestServices { Movies = service });
 
         var response = await controller.GetMovie(7);
 
-        Assert.Same(summary, Assert.IsType<OkObjectResult>(response).Value);
+        var lookup = Assert.IsType<MovieLookupResponse>(Assert.IsType<OkObjectResult>(response).Value);
+        Assert.Equal(summary.Id, lookup.Id);
+        Assert.Null(lookup.Actors);
+        Assert.Same(summary.Reviews, lookup.Reviews);
     }
 
     [Fact]
     public async Task GetMovieIncludesCastWhenRequested()
     {
-        var summary = new MovieDTO { Id = 7, Title = "Example" };
-        var withCast = summary;
+        var withCast = new MovieDTO { Id = 7, Title = "Example" };
         var service = ControllerTestServices.Returns<IMovieService, MovieDTO?>(
-            nameof(IMovieService.GetMovieWithActorsAsync), withCast, 7);
+            nameof(IMovieService.GetMovieByIdAsync), withCast, 7, true, true, true);
         var controller = new MoviesV2Controller(new ControllerTestServices { Movies = service });
 
         var response = await controller.GetMovie(7, withActors: true);
 
-        Assert.Same(withCast, Assert.IsType<OkObjectResult>(response).Value);
+        var lookup = Assert.IsType<MovieLookupResponse>(Assert.IsType<OkObjectResult>(response).Value);
+        Assert.Same(withCast.Actors, lookup.Actors);
+    }
+
+    [Fact]
+    public async Task GetMovieOmitsReviewsWhenDisabled()
+    {
+        var movie = new MovieDTO { Id = 7 };
+        var service = ControllerTestServices.Returns<IMovieService, MovieDTO?>(
+            nameof(IMovieService.GetMovieByIdAsync), movie, 7, false, false, true);
+        var controller = new MoviesV2Controller(new ControllerTestServices { Movies = service });
+
+        var response = await controller.GetMovie(7, withReviews: false);
+
+        var lookup = Assert.IsType<MovieLookupResponse>(Assert.IsType<OkObjectResult>(response).Value);
+        Assert.Null(lookup.Reviews);
     }
 
     [Fact]
     public async Task GetMovieDetailsReturnsNotFoundForMissingMovie()
     {
         var service = ControllerTestServices.Returns<IMovieService, MovieDTO?>(
-            nameof(IMovieService.GetMovieByIdAsync), null, 7);
+            nameof(IMovieService.GetMovieByIdAsync), null, 7, true, true, true);
         var controller = new MoviesV2Controller(new ControllerTestServices { Movies = service });
 
         var response = await controller.GetMovieDetails(7);

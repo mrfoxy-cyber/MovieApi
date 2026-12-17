@@ -16,11 +16,11 @@ namespace MovieAPI.Services
 
         /// <summary>Wrap services that can write so every controller uses the same transaction and save policy.</summary>
         /// <remarks>ReportService only reads. It uses the same repository scope directly and avoids proxy dispatch on every report request.</remarks>
-        public static ServiceManager Create(IUnitOfwork work, TimeProvider? clock = null)
+        public static ServiceManager Create(IUnitOfwork work)
         {
             return new ServiceManager(
                 ServiceInterceptor<IActorService>.Wrap(w => new ActorService(w), work),
-                ServiceInterceptor<IMovieService>.Wrap(w => new MovieService(w, clock ?? TimeProvider.System), work),
+                ServiceInterceptor<IMovieService>.Wrap(w => new MovieService(w), work),
                 ServiceInterceptor<IReviewService>.Wrap(w => new ReviewService(w), work),
                 ServiceInterceptor<IGenreService>.Wrap(w => new GenreService(w), work),
                 ServiceInterceptor<IPersonService>.Wrap(w => new PersonService(w), work),

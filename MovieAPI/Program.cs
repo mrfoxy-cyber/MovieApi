@@ -28,8 +28,7 @@ namespace MovieAPI
             builder.Services.AddScoped<IReviewService>(sp => sp.GetRequiredService<IServiceManager>().Reviews);
             builder.Services.AddScoped<IGenreService>(sp => sp.GetRequiredService<IServiceManager>().Genres);
             builder.Services.AddScoped<IReportService>(sp => sp.GetRequiredService<IServiceManager>().Reports);
-            builder.Services.AddScoped<IServiceManager>(sp => ServiceManager.Create(
-                sp.GetRequiredService<IUnitOfwork>(), sp.GetRequiredService<TimeProvider>()));
+            builder.Services.AddScoped<IServiceManager>(sp => ServiceManager.Create(sp.GetRequiredService<IUnitOfwork>()));
 
             builder.Services.AddControllers(options =>
             {

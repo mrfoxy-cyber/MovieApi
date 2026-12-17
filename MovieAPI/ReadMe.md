@@ -307,8 +307,8 @@ eligible archived one. The report now counts seven ratings.
 and after each interval (10 minutes by default). This covers a new calendar year or a
 direct SQL edit. Setting `AutomaticReviewRefreshEnabled` to 0 pauses scheduled scans.
 The worker checks the setting again on its next wake. Writes and an explicit
-`IUnitOfwork.RefreshActiveReviewsAsync()` still work. A GET can warn about a stale
-limit and leaves the stored rows alone.
+`IUnitOfwork.RefreshActiveReviewsAsync()` still work. A GET returns the reviews
+currently marked active, even while a refresh is pending.
 
 **Why keep the procedure.** The application owns the SQL source and installs it by
 migration. Ranking in SQL keeps review history in the database. Only the changed
@@ -367,7 +367,7 @@ The API returns HTTP 201 with the generated actor ID in the response and a
 | Actors | `ActorCreateDTO` | `ActorUpdateDTO` | `ActorDTO` |
 | Persons | — | `PersonUpdateDTO` | `PersonDTO` |
 | Genres | `GenreCreateDTO` | `GenreUpdateDTO` | `GenreDTO` |
-| Movies (v2) | `MovieCreateDTO` | `MovieUpdateDTO` | `MovieDTO` |
+| Movies (v2) | `MovieCreateDTO` | `MovieUpdateDTO` | `MovieLookupResponse` |
 | Reviews | `ReviewCreateDTO` | — | `ReviewDTO` |
 
 Relationship IDs such as `genreId` and `reviewerId` identify existing records.
@@ -381,14 +381,26 @@ The nested movie sections live with their parent response.
 
 | HTTP result | Presentation type | JSON |
 |---|---|---|
-| GET `/api/v2/movies/{id}/details` | `MovieDetailResponse` | `movie` (`MovieMetadataResponse`), `details` (`MovieDetailsSectionResponse` or null), `actors`, `reviews` and an optional `reviewLimitNotice` |
-| PATCH `/api/v2/movies/{id}` | `MoviePatchResponse` | The same fields plus `message` and `patchedFields` |
+| GET `/api/v2/movies/{id}` | `MovieLookupResponse` | Movie metadata with optional flat detail fields, `actors` and `reviews` |
+| GET `/api/v2/movies/{id}/details` | `MovieDetailResponse` | `movie` (`MovieMetadataResponse`), `details` (`MovieDetailsSectionResponse` or null), `actors` and `reviews` |
+| PATCH `/api/v2/movies/{id}` | `MoviePatchResponse` | The same fields plus `message`, `patchedFields` and `reviewLimitNotice` when a year change archived or restored reviews |
 | GET `/api/v3/movies/{id}` | `MovieV3Response` | `id`, `title` and `releaseYear` |
 | PUT or DELETE `/api/v2/actors/{id}` | `ActorChangeResponse` | `message` and `actorId` |
 
-The ordinary v2 movie lookup still returns the flat `MovieDTO` with `year`.
-The response rename changes C# types and OpenAPI component names. JSON property
-names and routes are unchanged. Check model references when regenerating a client.
+For `GET /api/v2/movies/{id}`, choose the cast, reviews and details independently.
+
+| Parameter | Default | When false |
+|---|---|---|
+| `withActors` | `false` | Skip the cast query and omit `actors`. |
+| `withReviews` | `true` | Skip the review query and omit `reviews`. |
+| `withDetails` | `true` | Skip the details view and omit `synopsis`, `languageId`, `language`, `budgetAmount`, `currencyId` and `currency`. |
+
+Use `?withDetails=false&withReviews=false` for just the movie metadata, including
+country and genre. When requested, missing details appear as null fields and
+empty collections appear as arrays. The separate `/details` route always
+returns the nested details section, cast and active reviews.
+
+Check the `MovieLookupResponse` model when regenerating a client from OpenAPI.
 
 ### Internal creation times
 

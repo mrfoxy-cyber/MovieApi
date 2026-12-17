@@ -4,7 +4,7 @@
     <topic id="architecture" title="Clean Architecture in Movie API">
       <p>A new response format belongs in Presentation. Start in Services/Validation for required fields, formats and ranges. Use Services/BusinessRules for relationships, configured limits and conflict decisions. SQL Server ranks reviews and enforces storage constraints. Data combines stored rows with pending edits and supplies the facts through Contracts. Core holds entity invariants such as the nonnegative budget setter.</p>
       <table first="Project" second="Example responsibility">
-        <row key="MovieApi.Presentation">MoviesV2Controller accepts JSON Patch and shapes the HTTP response. The same movie lookup supplies the flat v2 MovieDTO, the nested MovieDetailResponse and the compact MovieV3Response. MoviePatchResponse adds a message and the submitted paths.</row>
+        <row key="MovieApi.Presentation">MoviesV2Controller accepts JSON Patch and shapes the HTTP response. The same movie lookup supplies the flat v2 MovieLookupResponse, the nested MovieDetailResponse and the compact MovieV3Response. MoviePatchResponse adds a message, the submitted paths and any review visibility changes.</row>
         <row key="MovieAPI.Contracts">IMovieService accepts a typed MoviePatch. IMovieRepository describes reads and staged writes. IUnitOfwork defines the transaction and save operations. IValidationService and IBusinessRuleValidator read the same change frontier for each save. MovieLimitPlan carries the documentary rule expressions to Data.</row>
         <row key="MovieAPI.Services">MovieService resolves references and proposes changes. ServiceInterceptor coordinates writes through IUnitOfwork. ValidationService checks input. BusinessRuleValidator applies catalog and review policies.</row>
         <row key="MovieAPI.Core">BusinessRuleSettings holds the configured limits. ChangeFrontier holds immutable edits for one save. The documentary rules share MovieLimitSnapshot and the review policy uses ReviewChangeSnapshot. Simple existence checks return only the facts needed for validation.</row>
@@ -108,7 +108,7 @@ SET MaxReviewsPerMovie = 12, MaxReviewsPerOlderMovie = 6
 WHERE Id = 1;</example>
       <p>With the defaults, correcting a film’s year can move it from 8 active reviews to 5. The save archives 3. PUT reports the change in X-Review-Limit-Notice. PATCH returns reviewLimitNotice and the active reviews. The next POST returns 201 and archives one more. Deleting the new review restores the newest archived one. A higher limit can restore several.</p>
       <p>Review lists, lookups, pagination totals and nested reviews show active rows. Archiving sets ArchivedAtUtc. Restoring clears it. GET by ID returns 404 with REVIEW_ARCHIVED for an archived review and REVIEW_NOT_FOUND for a missing one. An explicit DELETE by ID permanently removes an active or archived review and its rating.</p>
-      <p>A direct SQL edit bypasses the review policy. A movie GET can show an over-limit notice until a relevant save or the scheduled refresh. To reconcile immediately with the current settings, call the unit of work in a fresh scope. The SQL procedure alone trusts its supplied limits and never looks up settings or movie years.</p>
+      <p>A direct SQL edit bypasses the review policy. Movie reads return the stored active reviews until a relevant save or the scheduled refresh reconciles visibility. To reconcile immediately with the current settings, call the unit of work in a fresh scope. The SQL procedure alone trusts its supplied limits and never looks up settings or movie years.</p>
       <example title="Apply the current policy to all reviewed movies">await unitOfWork.RefreshActiveReviewsAsync();</example>
       <example title="Apply explicit limits directly in SQL">EXEC dbo.RefreshActiveReviews
     @Limits = N'[{"MovieId":12,"ActiveLimit":10},{"MovieId":42,"ActiveLimit":5}]';</example>
@@ -172,7 +172,7 @@ WHERE Id = 1;</example>
       <p>EF migrations use SQL scripts embedded in MovieAPI.Data. MoveReviewPolicyToUnitOfWork upgrades from ArchiveOldestReviews and refreshes existing movies once. Rolling that migration back restores the previous review triggers.</p>
     </topic>
     <topic id="transactions" title="What if someone changes a limit during a request?">
-      <p>Suppose a title PATCH reads a review limit of 10 to check whether a movie with reviews needs a notice. A title edit alone requires no review refresh. If validation or another save needs the settings in that transaction, it reuses the same row. The first lookup loads it on demand. A reviewer name edit needs no lookup.</p>
+      <p>Movie reads and title edits skip the review settings lookup. A year correction needs the settings to refresh review visibility. The unit of work loads the row on first use and reuses it across saves in the same transaction.</p>
       <p>The unit of work starts SQL Server transactions at Serializable isolation. Before the first settings read, another connection may commit a new value. After the read, an update from 10 to 5 on another connection normally waits for commit or rollback. The next transaction can see 5 once that update commits. AsNoTracking controls EF tracking and leaves SQL locks in effect.</p>
       <p doc="UnitOfWork.ReadSettingsAsync" />
       <p>Holding locks prevents competing writers from both claiming the last cast place, at the cost of waiting and possible deadlocks.</p>
@@ -286,7 +286,7 @@ WHERE Id = 1;</example>
     <requiredTests type="Service integration">
       <test id="BR-003-T01">The eleventh review replaces the oldest active review. Reports count all eleven ratings until explicit deletion.</test>
       <test id="BR-003-T20">Each scheduled run reads settings once in its transaction. The worker waits the returned interval even when disabled and picks up changes on the next wake-up.</test>
-      <test id="BR-003-T25">Movie notices, validation and review refresh share one settings query across nested saves. A later transaction picks up a changed limit.</test>
+      <test id="BR-003-T25">Movie reads and title edits skip settings queries and review refreshes. A year correction reuses the settings read in its transaction.</test>
     </requiredTests>
     <requiredTests type="Unit of work">
       <test id="BR-003-T02">Creating a movie with eleven reviews keeps ten active and retains all eleven.</test>

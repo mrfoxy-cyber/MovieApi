@@ -17,38 +17,16 @@ namespace MovieAPI.Services;
 /// The service checks the proposed values before staging them. The unit of work then checks the result
 /// against related rows, including cast members the client never submitted.
 /// </remarks>
-internal sealed class MovieService(IUnitOfwork unitOfWork, TimeProvider clock) : IMovieService
+internal sealed class MovieService(IUnitOfwork unitOfWork) : IMovieService
 {
     /// <summary>Pass filters and paging to one query so the total describes all matches before a page is selected.</summary>
     public Task<PagedResult<MovieSummaryDTO>> GetMoviesAsync(string? genre = null, int? year = null,
         string? actor = null, string? title = null, PagingParameters? paging = null) =>
         unitOfWork.Movies.GetFilteredAsync(genre, year, actor, title, paging ?? new PagingParameters());
 
-    /// <summary>Load the current active reviews with the movie so the response can flag an exceeded limit without a separate count.</summary>
-    public async Task<MovieDTO?> GetMovieByIdAsync(int id)
-    {
-        var movie = await unitOfWork.Movies.GetDetailsAsync(id);
-        if (movie is not null) await SetReviewLimitNoticeAsync(movie, movie.Reviews.Count);
-        return movie;
-    }
-
-    /// <summary>Warn about excess active reviews without changing their visibility during a read.</summary>
-    /// <remarks>
-    /// A calendar change can move a movie into a lower limit before the scheduled refresh runs.
-    /// An empty review list cannot exceed the limit, so it needs no settings lookup.
-    /// </remarks>
-    private async Task SetReviewLimitNoticeAsync(MovieDTO movie, int count)
-    {
-        if (count == 0) return;
-        var settings = await unitOfWork.GetBusinessRuleSettingsAsync();
-        var limit = settings.GetReviewLimit(movie.Year, clock.GetUtcNow().Year);
-        movie.ReviewLimitNotice = count > limit
-            ? ErrorMessages.ReviewLimitExceeded(count, limit)
-            : null;
-    }
-
-    /// <summary>Both v2 lookup variants include the cast. Sharing the lookup keeps reviews and limit notices consistent as well.</summary>
-    public Task<MovieDTO?> GetMovieWithActorsAsync(int id) => GetMovieByIdAsync(id);
+    public Task<MovieDTO?> GetMovieByIdAsync(int id, bool withActors = false, bool withReviews = true,
+        bool withDetails = true) =>
+        unitOfWork.Movies.GetDetailsAsync(id, withActors, withReviews, withDetails);
 
     /// <summary>Confirm the parent movie exists, then validate the details before staging a budget.</summary>
     /// <remarks>
@@ -161,7 +139,7 @@ internal sealed class MovieService(IUnitOfwork unitOfWork, TimeProvider clock) :
     /// <summary>Run PUT and PATCH through the same checks once each has assembled its proposed movie.</summary>
     /// <remarks>
     /// Only PATCH returns cast and review lists. Load them after validation and review refresh.
-    /// PUT needs only a count for the notice. A year change also needs the count before refresh.
+    /// Compare active counts only when the release year changes.
     /// </remarks>
     private async Task<ServiceResult<MovieDTO>> PrepareAndStageUpdateAsync(
         MovieDTO proposed, MovieDTO current, bool includeRelatedData, bool detailsRequested = false)
@@ -173,9 +151,9 @@ internal sealed class MovieService(IUnitOfwork unitOfWork, TimeProvider clock) :
         return ServiceResult<MovieDTO>.SuccessAfterSave(async _ =>
         {
             if (includeRelatedData) await unitOfWork.Movies.LoadRelatedDataAsync([proposed]);
-            var count = includeRelatedData ? proposed.Reviews.Count : await unitOfWork.Movies.CountActiveReviewsAsync(proposed.Id);
             if (before is int previous)
             {
+                var count = includeRelatedData ? proposed.Reviews.Count : await unitOfWork.Movies.CountActiveReviewsAsync(proposed.Id);
                 var change = count - previous;
                 proposed.ReviewLimitNotice = change switch
                 {
@@ -184,7 +162,6 @@ internal sealed class MovieService(IUnitOfwork unitOfWork, TimeProvider clock) :
                     _ => null
                 };
             }
-            else await SetReviewLimitNoticeAsync(proposed, count);
             return proposed;
         });
     }

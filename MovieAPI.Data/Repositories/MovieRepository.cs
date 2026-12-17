@@ -125,13 +125,8 @@ namespace MovieAPI.Data.Repositories
         }
 
         /// <summary>Load only the cast alongside the summary for callers that have no use for individual reviews.</summary>
-        public async Task<MovieDTO?> GetWithActorsAsync(int id)
-        {
-            var summary = await GetSummaryAsync(id);
-            if (summary is null) return null;
-            summary.Actors = await GetCastAsync(id);
-            return summary;
-        }
+        public Task<MovieDTO?> GetWithActorsAsync(int id) =>
+            GetDetailsAsync(id, withActors: true, withReviews: false);
 
         private Task<List<ActorDTO>> GetCastAsync(int id) => _context.ActorView
             .Where(actor => _context.Actor.Any(stored => stored.Id == actor.Id &&
@@ -139,13 +134,30 @@ namespace MovieAPI.Data.Repositories
             .OrderBy(actor => actor.Id)
             .ToListAsync();
 
-        /// <summary>Use the same related-data loader as reports so a single film and a report row show the same active reviews.</summary>
-        public async Task<MovieDTO?> GetDetailsAsync(int id)
+        /// <summary>Read metadata and genre directly when the details view is unnecessary.</summary>
+        private Task<MovieDTO?> GetMetadataAsync(int id) =>
+            _context.MovieMetadata.Where(movie => movie.Id == id)
+                .Select(movie => new MovieDTO
+                {
+                    Id = movie.Id,
+                    Title = movie.Title,
+                    Year = movie.Year,
+                    Duration = movie.Duration,
+                    Country = movie.Country,
+                    GenreId = movie.GenreId,
+                    Genre = movie.Genre.Name
+                })
+                .SingleOrDefaultAsync();
+
+        /// <summary>Load details, cast and active reviews independently.</summary>
+        public async Task<MovieDTO?> GetDetailsAsync(int id, bool withActors = true, bool withReviews = true,
+            bool withDetails = true)
         {
-            var result = await GetSummaryAsync(id);
+            var result = withDetails ? await GetSummaryAsync(id) : await GetMetadataAsync(id);
             if (result is null) return null;
 
-            await LoadRelatedDataAsync([result]);
+            if (withActors) result.Actors = await GetCastAsync(id);
+            if (withReviews) await LoadReviewsAsync([result], [id]);
             return result;
         }
 
@@ -169,6 +181,15 @@ namespace MovieAPI.Data.Repositories
                 select new { MovieId = movie.Id, Actor = actor })
                 .ToListAsync();
 
+            var castByMovie = cast.ToLookup(item => item.MovieId, item => item.Actor);
+            foreach (var movie in movies)
+                movie.Actors = castByMovie[movie.Id].ToList();
+
+            await LoadReviewsAsync(movies, movieIds);
+        }
+
+        private async Task LoadReviewsAsync(IReadOnlyList<MovieDTO> movies, int[] movieIds)
+        {
             var reviews = await (
                 from movie in _context.MovieMetadata.AsNoTracking()
                 where movieIds.Contains(movie.Id)
@@ -178,13 +199,9 @@ namespace MovieAPI.Data.Repositories
                 select new { MovieId = movie.Id, Review = review })
                 .ToListAsync();
 
-            var castByMovie = cast.ToLookup(item => item.MovieId, item => item.Actor);
             var reviewsByMovie = reviews.ToLookup(item => item.MovieId, item => item.Review);
             foreach (var movie in movies)
-            {
-                movie.Actors = castByMovie[movie.Id].ToList();
                 movie.Reviews = reviewsByMovie[movie.Id].ToList();
-            }
         }
 
         /// <summary>Stage metadata and any supplied details as one graph so a failed budget check also prevents creation of the film.</summary>

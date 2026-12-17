@@ -37,7 +37,7 @@
   <h2>Which path started the refresh?</h2>
   <p><strong>A write</strong> can change a review, a movie’s release year or a configured limit. Before saving, <code>PendingChangesReader.ReadReviewChangesAsync</code> recovers previous movie IDs and archive states. <code>ReviewRules.Plan</code> includes both ends of a move. Data locks the selected existing movie IDs in ascending order. After the write, <code>UnitOfWork.AfterSaveAsync</code> uses the saved years and any new settings inside the transaction.</p>
   <p><strong>The scheduled worker</strong> handles the passage of time and can reconcile edits made directly in SQL. <code>ReviewRefreshService</code> opens a fresh scope at startup and after each wait. If automatic refresh is paused, it still reads the schedule when it wakes. A manual refresh or a relevant save can still update visibility.</p>
-  <p>Follow both branches in the <a href="review-refresh.svg">refresh sequence diagram</a>. A read can show a limit notice while a refresh is pending. Reading a movie does not archive reviews.</p>
+  <p>Follow both branches in the <a href="review-refresh.svg">refresh sequence diagram</a>. While a refresh is pending, a movie lookup returns the reviews currently marked active. A read leaves their visibility unchanged.</p>
 
   <h2>Where C# hands off to SQL</h2>
   <p><code>ReviewRefresh.BuildLimitsAsync</code> calculates a limit per affected movie with reviews. The SQL procedure receives a JSON array like this one.</p>
