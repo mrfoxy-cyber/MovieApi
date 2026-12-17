@@ -100,7 +100,11 @@ public class ReportEndpointTests
         builder.Logging.ClearProviders();
         builder.WebHost.UseTestServer();
         builder.Services.AddScoped<IServiceManager>(_ => ServiceManager.Create(work));
-        builder.Services.AddControllers(options => options.Filters.Add(new ResponseContractFilter()))
+        builder.Services.AddControllers(options =>
+            {
+                options.Filters.Add<ControllerTimingFilter>();
+                options.Filters.Add(new ResponseContractFilter());
+            })
             .AddMovieJson()
             .AddApplicationPart(typeof(ReportsV2Controller).Assembly);
         builder.Services.AddApiVersioning(options =>

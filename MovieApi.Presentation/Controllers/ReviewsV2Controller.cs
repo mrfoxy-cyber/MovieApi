@@ -1,7 +1,7 @@
 using Microsoft.AspNetCore.Mvc;
 using Asp.Versioning;
 using Microsoft.AspNetCore.Http;
-using Microsoft.Extensions.Logging;
+using MovieAPI.Contracts.Diagnostics;
 using MovieAPI.Contracts.Services;
 using MovieAPI.Contracts.DTOs;
 using MovieAPI.Core.Errors;
@@ -12,9 +12,10 @@ namespace MovieAPI.Presentation.Controllers;
 
 /// <summary>By default, the newest 10 reviews stay active, or 5 for movies older than 20 years. Archived reviews return 404 by ID. DELETE permanently removes the rating.</summary>
 [ApiController]
+[LogTime]
 [ApiVersion("2.0")]
 [Route("api/v{version:apiVersion}/reviews")]
-public class ReviewsV2Controller(IServiceManager services, ILogger<ReviewsV2Controller> logger) : ServiceControllerBase
+public class ReviewsV2Controller(IServiceManager services) : ServiceControllerBase
 {
     public const string ArchivedCode = "REVIEW_ARCHIVED";
     public const string NotFoundCode = "REVIEW_NOT_FOUND";
@@ -28,7 +29,6 @@ public class ReviewsV2Controller(IServiceManager services, ILogger<ReviewsV2Cont
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<PagedResult<ReviewDTO>>> GetAllReviews([FromQuery] PagingParameters paging)
     {
-        logger.LogDebug("Fetching reviews on page {Page} with page size {PageSize}", paging.Page, paging.PageSize);
         return Ok(await services.Reviews.GetAllReviewsAsync(paging));
     }
 
@@ -43,7 +43,6 @@ public class ReviewsV2Controller(IServiceManager services, ILogger<ReviewsV2Cont
     public async Task<ActionResult<ReviewDTO>> GetReviewById(int id)
     {
         var result = await services.Reviews.GetReviewByIdAsync(id);
-        logger.LogDebug("Lookup for review {ReviewId} returned {Status}", id, result.GetType().Name);
         return result switch
         {
             ReviewLookupResult.Active active => Ok(active.Review),
@@ -69,8 +68,6 @@ public class ReviewsV2Controller(IServiceManager services, ILogger<ReviewsV2Cont
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<PagedResult<ReviewDTO>>> GetReviews(int movieId, [FromQuery] PagingParameters paging)
     {
-        logger.LogDebug("Fetching reviews for movie {MovieId} on page {Page} with page size {PageSize}",
-            movieId, paging.Page, paging.PageSize);
         var result = await services.Reviews.GetReviewsByMovieIdAsync(movieId, paging);
         if (!result.IsSuccess) return ToErrorResult(result);
         return Ok(result.Value);
@@ -96,7 +93,6 @@ public class ReviewsV2Controller(IServiceManager services, ILogger<ReviewsV2Cont
         var result = await services.Reviews.CreateReviewAsync(movieId, request);
         if (!result.IsSuccess) return ToErrorResult(result);
 
-        logger.LogInformation("Created review {ReviewId} for movie {MovieId}", result.Value!.Id, movieId);
         return CreatedAtAction(nameof(GetReviewById), new { id = result.Value!.Id }, result.Value);
     }
 
@@ -111,7 +107,6 @@ public class ReviewsV2Controller(IServiceManager services, ILogger<ReviewsV2Cont
     public async Task<IActionResult> DeleteReview(int id)
     {
         var result = await services.Reviews.DeleteReviewAsync(id);
-        if (result.IsSuccess) logger.LogInformation("Deleted review {ReviewId}", id);
         return DeleteResponse(result);
     }
 }

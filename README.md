@@ -14,6 +14,37 @@ Use the .NET 10 SDK and SQL Server. The checked-in configuration uses Windows Lo
 
 In Development, the API serves the [business rules and test plan](https://localhost:7262/docs/business-rules) and the [v2](https://localhost:7262/openapi/v2.json) and [v3](https://localhost:7262/openapi/v3.json) OpenAPI documents. The build generates the guide from XML, source code and test annotations.
 
+### Time controller actions
+
+Put `[LogTime]` on a controller to time all its actions, or on selected actions for narrower coverage. Use `[LogTime("Lookup")]` on an action to override its name. The [MVC filter](MovieApi.Presentation/Controllers/ControllerTimingFilter.cs) records one event per marked action, with the HTTP method, path, action result status and elapsed milliseconds. Timing excludes response serialization. The filter omits query strings and request bodies.
+
+Successful writes log at `Information`. Reads, rejected writes and empty movie patches log at `Debug`. To adjust controller logging independently from transaction timing, change `MovieAPI.Presentation.Controllers` under `Logging.LogLevel`.
+
+### Trace a transaction
+
+In Development, submit a write and follow its transaction ID in the console. The timestamp shows local time. Each completed phase reports elapsed milliseconds. Each retry gets a separate attempt total that excludes the wait between attempts.
+
+The [transaction interceptor](MovieAPI.Data/Transactions/TransactionLogInterceptor.cs) reads `[LogTime]` on [ISaveSteps](MovieAPI.Data/Repositories/UnitOfWork.cs) and [ITransactionSteps](MovieAPI.Data/Transactions/TransactionAttempt.cs). To time another step, mark its `Task` or `Task<T>` declaration on the interface and call it through `steps`. A direct call to a private helper bypasses the proxy.
+
+```csharp
+[LogTime]
+Task<int> FlushAsync();
+
+[LogTime("Validation")]
+Task<(TrackedChanges Changes, ValidationPlan Plan, ReviewRefreshPlan Reviews)> ValidatePendingChangesAsync();
+```
+
+By default, the category uses the method name with the `Async` suffix removed. An explicit name keeps the category stable if you rename the method. The available phases are `Begin`, `Validation`, `Flush`, `PostSave`, `Commit` and `Rollback`. The `Attempt` total also covers failures and cleanup.
+
+To see only flush timings for transactions, use these entries under `Logging.LogLevel` in [appsettings.Development.json](MovieAPI/appsettings.Development.json) and keep the other categories unchanged.
+
+```json
+"MovieAPI.Data.Transactions": "Warning",
+"MovieAPI.Data.Transactions.Flush": "Debug"
+```
+
+To restore the full flow, set `MovieAPI.Data.Transactions` to `Debug` and remove the phase override.
+
 ## Find your way around
 
 Open the [project map](MovieAPI/Documentation/project-map.html) to explore the solution by keyword.

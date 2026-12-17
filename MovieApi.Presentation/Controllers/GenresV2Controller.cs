@@ -1,7 +1,7 @@
 using Microsoft.AspNetCore.Mvc;
 using Asp.Versioning;
 using Microsoft.AspNetCore.Http;
-using Microsoft.Extensions.Logging;
+using MovieAPI.Contracts.Diagnostics;
 using MovieAPI.Contracts.Services;
 using MovieAPI.Contracts.DTOs;
 using MovieAPI.Contracts.Pagination;
@@ -10,9 +10,10 @@ namespace MovieAPI.Presentation.Controllers;
 
 /// <summary>Reassign movies before deleting their genre. Renaming a genre to Documentary checks every affected movie’s cast and budget.</summary>
 [ApiController]
+[LogTime]
 [ApiVersion("2.0")]
 [Route("api/v{version:apiVersion}/genres")]
-public class GenresV2Controller(IServiceManager services, ILogger<GenresV2Controller> logger) : ServiceControllerBase
+public class GenresV2Controller(IServiceManager services) : ServiceControllerBase
 {
     /// <summary>Lists movie genres.</summary>
     /// <param name="pagingParameters">Page number (default 1) and page size (default 10, maximum 100).</param>
@@ -23,7 +24,6 @@ public class GenresV2Controller(IServiceManager services, ILogger<GenresV2Contro
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<PagedResult<GenreDTO>>> GetGenres([FromQuery] PagingParameters pagingParameters)
     {
-        logger.LogDebug("Fetching genres on page {Page} with page size {PageSize}", pagingParameters.Page, pagingParameters.PageSize);
         return Ok(await services.Genres.GetAllGenresAsync(pagingParameters));
     }
 
@@ -37,7 +37,6 @@ public class GenresV2Controller(IServiceManager services, ILogger<GenresV2Contro
     public async Task<ActionResult<GenreDTO>> GetGenreById(int id)
     {
         var genre = await services.Genres.GetGenreByIdAsync(id);
-        logger.LogDebug("Lookup for genre {GenreId} completed. Found: {Found}", id, genre is not null);
         if (genre is null) return NotFound();
         return Ok(genre);
     }
@@ -56,7 +55,6 @@ public class GenresV2Controller(IServiceManager services, ILogger<GenresV2Contro
         var result = await services.Genres.CreateGenreAsync(request);
         if (!result.IsSuccess) return ToErrorResult(result);
 
-        logger.LogInformation("Created genre {GenreId}", result.Value!.Id);
         return CreatedAtAction(nameof(GetGenreById), new { id = result.Value!.Id }, result.Value);
     }
 
@@ -78,7 +76,6 @@ public class GenresV2Controller(IServiceManager services, ILogger<GenresV2Contro
     public async Task<IActionResult> UpdateGenre(int id, GenreUpdateDTO request)
     {
         var result = await services.Genres.UpdateGenreAsync(id, request);
-        if (result.IsSuccess) logger.LogInformation("Updated genre {GenreId}", id);
         return result.IsSuccess ? NoContent() : ToErrorResult(result);
     }
 
@@ -94,7 +91,6 @@ public class GenresV2Controller(IServiceManager services, ILogger<GenresV2Contro
     public async Task<IActionResult> DeleteGenre(int id)
     {
         var result = await services.Genres.DeleteGenreAsync(id);
-        if (result.IsSuccess) logger.LogInformation("Deleted genre {GenreId}", id);
         return result.IsSuccess ? NoContent() : ToErrorResult(result);
     }
 }

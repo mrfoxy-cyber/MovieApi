@@ -1,10 +1,10 @@
 ﻿using System;
-using System.Diagnostics;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
 using MovieAPI.Contracts.BusinessRules;
+using MovieAPI.Contracts.Diagnostics;
 using MovieAPI.Contracts.Validation;
 using MovieAPI.Contracts.Repositories;
 using MovieAPI.Contracts.ServiceResults;
@@ -15,13 +15,25 @@ using MovieAPI.Data.Transactions;
 
 namespace MovieAPI.Data.Repositories
 {
+    internal interface ISaveSteps
+    {
+        [LogTime("Validation")]
+        Task<(TrackedChanges Changes, ValidationPlan Plan, ReviewRefreshPlan Reviews)> ValidatePendingChangesAsync();
+
+        [LogTime]
+        Task<int> FlushAsync();
+
+        [LogTime("PostSave")]
+        Task CompleteSaveAsync(TrackedChanges changes, ValidationPlan plan, ReviewRefreshPlan reviews);
+    }
+
     /// <summary>Shares one MovieContext across the repositories and coordinates validation, persistence and review refresh.</summary>
     /// <remarks>
     /// A single decision can involve rows from several repositories. Serializable isolation keeps checked
     /// rows and key ranges stable until commit. Competing writers may wait or deadlock, so only operations
     /// that can repeat their reads and reconstruct their edits are eligible for a retry.
     /// </remarks>
-    public class UnitOfWork : TransactionalUnitOfWork<MovieContext>, IUnitOfwork
+    public class UnitOfWork : TransactionalUnitOfWork<MovieContext>, IUnitOfwork, ISaveSteps
     {
         private readonly IValidationService _validation;
         private readonly IBusinessRuleValidator _rules;
@@ -38,7 +50,7 @@ namespace MovieAPI.Data.Repositories
 
         public UnitOfWork(MovieContext context, IValidationService validation,
             IBusinessRuleValidator rules, TimeProvider? clock = null,
-            ILogger<TransactionalUnitOfWork<MovieContext>>? logger = null) : base(context, logger)
+            ILoggerFactory? loggerFactory = null) : base(context, loggerFactory)
         {
             _validation = validation;
             _rules = rules;
@@ -91,7 +103,7 @@ namespace MovieAPI.Data.Repositories
             if (!HasPendingChanges()) return RunServiceWriteAsync(action);
 
             return RunIsolatedWriteAsync(Context.CreateWriteScope,
-                scope => new UnitOfWork(scope, _validation, _rules, _clock, Logger),
+                scope => new UnitOfWork(scope, _validation, _rules, _clock, LoggerFactory),
                 isolated => isolated.RunServiceWriteAsync(action));
         }
 
@@ -117,18 +129,27 @@ namespace MovieAPI.Data.Repositories
         /// Resolve temporary IDs after the write while EF still has the generated keys.</remarks>
         private async Task<int> SavePendingChangesAsync()
         {
-            var validationStart = Stopwatch.GetTimestamp();
+            var steps = TransactionLogInterceptor<ISaveSteps>.Wrap(this, Attempt);
+            var (changes, plan, reviews) = await steps.ValidatePendingChangesAsync();
+            var saved = await steps.FlushAsync();
+            await steps.CompleteSaveAsync(changes, plan, reviews);
+            return saved;
+        }
+
+        Task<int> ISaveSteps.FlushAsync() => FlushAsync();
+
+        async Task<(TrackedChanges Changes, ValidationPlan Plan, ReviewRefreshPlan Reviews)> ISaveSteps.ValidatePendingChangesAsync()
+        {
             var changes = Context.ChangeTracker.CaptureChanges();
             var frontier = changes.Frontier;
 
             _validation.ValidateFields(frontier).ThrowIfAny();
             var plan = _rules.PlanValidation(frontier);
-            var reviews = await BeforeSaveAsync(plan);
-            Logger.LogDebug("Validated pending changes in transaction {TransactionId} in {ValidationMs:F2} ms",
-                TransactionId, ElapsedMs(validationStart));
+            return (changes, plan, await BeforeSaveAsync(plan));
+        }
 
-            var saved = await FlushAsync();
-            var postSaveStart = Stopwatch.GetTimestamp();
+        async Task ISaveSteps.CompleteSaveAsync(TrackedChanges changes, ValidationPlan plan, ReviewRefreshPlan reviews)
+        {
             if (changes.SettingsChanged) OnTransactionReset();
 
             if (plan.Limits.ActiveRules.Any())
@@ -140,9 +161,6 @@ namespace MovieAPI.Data.Repositories
             changes.ResolveGeneratedKeys(reviews);
             Context.ChangeTracker.AcceptAllChanges();
             await AfterSaveAsync(reviews);
-            Logger.LogDebug("Completed post-save checks in transaction {TransactionId} in {PostSaveMs:F2} ms",
-                TransactionId, ElapsedMs(postSaveStart));
-            return saved;
         }
 
         /// <summary>Collect all errors at each stage. Only load the next stage after its prerequisites pass.</summary>

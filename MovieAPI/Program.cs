@@ -7,6 +7,7 @@ using MovieAPI.Contracts.Services;
 using MovieAPI.Data;
 using MovieAPI.Data.Extensions;
 using MovieAPI.Presentation;
+using MovieAPI.Presentation.Controllers;
 using MovieAPI.Services;
 
 namespace MovieAPI
@@ -33,6 +34,7 @@ namespace MovieAPI
             builder.Services.AddControllers(options =>
             {
                 options.ReturnHttpNotAcceptable = true;
+                options.Filters.Add<ControllerTimingFilter>();
                 options.Filters.Add(new ProducesResponseTypeAttribute(typeof(ProblemDetails), StatusCodes.Status406NotAcceptable));
             }).AddMovieJson().AddMovieWriteValidation();
             var versioning = builder.Services.AddApiVersioning(options =>

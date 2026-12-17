@@ -1,5 +1,4 @@
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.Extensions.Logging.Abstractions;
 using MovieAPI.Contracts.Services;
 using MovieAPI.Contracts.DTOs;
 using MovieAPI.Contracts.Pagination;
@@ -13,7 +12,7 @@ namespace MovieAPI.Tests.Controllers;
 public class ActorsV2ControllerTests
 {
     private static ActorsV2Controller CreateController(IActorService service) =>
-        new(new ControllerTestServices { Actors = service }, NullLogger<ActorsV2Controller>.Instance);
+        new(new ControllerTestServices { Actors = service });
 
     [Fact]
     public async Task GetActorsReturnsRequestedPage()

@@ -23,13 +23,20 @@ namespace MovieAPI.Tests.Services;
 public class ServiceWriteIntegrationTests : DatabaseFixture
 {
     [Theory]
-    [InlineData("Development")]
-    [InlineData("Production")]
-    public async Task TransactionDebugLogsDistinguishCommitFromRejection(string environment)
+    [InlineData("Development", false)]
+    [InlineData("Development", true)]
+    [InlineData("Production", false)]
+    public async Task TransactionDebugLogsDistinguishCommitFromRejection(string environment, bool flushOnly)
     {
         var capture = new LogCapture(environment);
         await using var services = new ServiceCollection()
-            .AddLogging(capture.Configure)
+            .AddLogging(builder =>
+            {
+                capture.Configure(builder);
+                if (flushOnly)
+                    builder.AddFilter("MovieAPI.Data.Transactions", LogLevel.Warning)
+                        .AddFilter("MovieAPI.Data.Transactions.Flush", LogLevel.Debug);
+            })
             .AddScoped<MovieContext>(_ => CreateContext())
             .AddMovieUnitOfWork()
             .BuildServiceProvider();
@@ -46,6 +53,16 @@ public class ServiceWriteIntegrationTests : DatabaseFixture
         }
 
         Assert.All(capture.Entries, entry => Assert.Equal(LogLevel.Debug, entry.Level));
+        if (flushOnly)
+        {
+            var entry = Assert.Single(capture.Entries);
+            Assert.IsType<Guid>(entry.Fields["TransactionId"]);
+            Assert.IsType<double>(entry.Fields["FlushMs"]);
+            Assert.Equal(1, entry.Fields["EntryCount"]);
+            Assert.Equal("Example", await Db.Genre.Select(g => g.Name).SingleAsync());
+            return;
+        }
+
         var messages = capture.Entries.Select(entry => entry.Message).ToList();
         var save = messages.FindIndex(message => message.Contains("Entries saved: 1"));
         var commit = messages.FindIndex(message => message.StartsWith("Committed transaction"));
@@ -294,7 +311,9 @@ public class ServiceWriteIntegrationTests : DatabaseFixture
     {
         await CreateMovieAsync(movieKey: "m03");
         await using var request = CreateContext();
-        var work = TestPersistence.Work(request);
+        var capture = new LogCapture("Development");
+        using var factory = LoggerFactory.Create(capture.Configure);
+        var work = TestPersistence.Work(request, factory);
         var caught = false;
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => work.ExecuteInTransactionAsync(async () =>
@@ -307,6 +326,9 @@ public class ServiceWriteIntegrationTests : DatabaseFixture
         }));
 
         Assert.True(caught);
+        Assert.Contains(capture.Entries, entry => entry.Fields.ContainsKey("FlushMs"));
+        Assert.DoesNotContain(capture.Entries, entry => entry.Fields.ContainsKey("PostSaveMs") || entry.Fields.ContainsKey("CommitMs"));
+        Assert.Single(capture.Entries, entry => entry.Fields.ContainsKey("AttemptMs"));
         Assert.False(await Db.Genre.AnyAsync(g => g.Name == "Escaped"));
     }
 
@@ -330,10 +352,17 @@ public class ServiceWriteIntegrationTests : DatabaseFixture
             request.Database.ExecuteSqlRaw("SELECT Id FROM dbo.MovieMetadata WITH (HOLDLOCK)");
         };
 
-        var genres = ServiceManager.Create(TestPersistence.Work(request)).Genres;
+        var capture = new LogCapture("Development");
+        using var factory = LoggerFactory.Create(capture.Configure);
+        var genres = ServiceManager.Create(TestPersistence.Work(request, factory)).Genres;
         var result = await genres.CreateGenreAsync(new() { Name = "Retry" });
         await competingWrite!;
         Assert.Equal(2, attempts.Count);
+        var totals = capture.Entries.Where(entry => entry.Fields.ContainsKey("AttemptMs")).ToArray();
+        Assert.Equal(2, totals.Length);
+        Assert.NotEqual(totals[0].Fields["TransactionId"], totals[1].Fields["TransactionId"]);
+        var commit = Assert.Single(capture.Entries, entry => entry.Fields.ContainsKey("CommitMs"));
+        Assert.Equal(totals[1].Fields["TransactionId"], commit.Fields["TransactionId"]);
         Assert.NotEqual(attempts[0], attempts[1]);
         Assert.Equal(attempts[1], result.Value!.Id);
         Assert.Equal(result.Value.Id, await Db.Genre.Where(g => g.Name == "Retry").Select(g => g.Id).SingleAsync());

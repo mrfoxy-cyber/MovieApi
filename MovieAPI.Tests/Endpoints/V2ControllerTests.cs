@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using MovieAPI.Contracts.Services;
+using MovieAPI.Contracts.Diagnostics;
 using MovieAPI.Contracts.Repositories;
 using MovieAPI.Contracts.DTOs;
 using MovieAPI.Core.Models;
@@ -513,9 +514,60 @@ public class V2ControllerTests
         }
     }
 
+    [Theory]
+    [Trait("Priority", "Normal")]
+    [InlineData("Development")]
+    [InlineData("Production")]
+    public async Task ControllerTimingLogsActionsOnceAndKeepsOnlySuccessfulWritesInProduction(string environment)
+    {
+        var capture = new LogCapture(environment);
+        var genre = new GenreDTO { Id = 7, Name = "PrivateGenre" };
+        var work = new TestUnitOfWork
+        {
+            Genres = RepositoryStub.For<IGenreRepository>((method, _) => method switch
+            {
+                nameof(IGenreRepository.GetAllGenresAsync) => Task.FromResult(new PagedResult<GenreDTO>([genre], 1, 1, 10)),
+                nameof(IGenreRepository.StageDeleteAsync) => Task.FromResult(false),
+                nameof(IGenreRepository.StageInsert) => (Func<GenreDTO>)(() => genre),
+                _ => throw new InvalidOperationException(method)
+            })
+        };
+        await using var app = await StartApp(work, capture);
+        using var client = app.GetTestClient();
+        using var read = await client.GetAsync("/api/v2/genres?search=PrivateQuery");
+        using var missing = await client.DeleteAsync("/api/v2/genres/99");
+        using var created = await client.PostAsJsonAsync("/api/v2/genres", new { genre.Name });
+        Assert.Equal(HttpStatusCode.OK, read.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+
+        var actions = capture.Entries.Where(entry => entry.Fields.ContainsKey("ElapsedMs")).ToList();
+        Assert.All(actions, entry =>
+        {
+            Assert.True(Assert.IsType<double>(entry.Fields["ElapsedMs"]) >= 0);
+            Assert.DoesNotContain("Private", entry.Message);
+        });
+        var write = Assert.Single(actions, entry => entry.Level == LogLevel.Information);
+        Assert.Equal("CreateGenre", write.Fields["Action"]);
+        Assert.Equal(201, write.Fields["StatusCode"]);
+        Assert.Equal(genre.Id, write.Fields["Id"]);
+        if (environment == "Production")
+        {
+            Assert.Single(actions);
+            return;
+        }
+
+        Assert.Equal(3, actions.Count);
+        Assert.Equal(LogLevel.Debug, actions[0].Level);
+        Assert.Equal("GetGenres", actions[0].Fields["Action"]);
+        Assert.Equal(1, actions[0].Fields["Count"]);
+        Assert.Equal(LogLevel.Debug, actions[1].Level);
+        Assert.Equal(404, actions[1].Fields["StatusCode"]);
+    }
+
     [Fact]
     [Trait("Priority", "Normal")]
-    public void V2ControllersDependOnlyOnServiceManagerAndTheirTypedLogger()
+    public void TimedControllersDependOnlyOnServiceManager()
     {
         foreach (var controller in new[]
         {
@@ -524,9 +576,8 @@ public class V2ControllerTests
         })
         {
             var constructor = Assert.Single(controller.GetConstructors());
-            Assert.Collection(constructor.GetParameters(),
-                services => Assert.Equal(typeof(IServiceManager), services.ParameterType),
-                logger => Assert.Equal(typeof(ILogger<>).MakeGenericType(controller), logger.ParameterType));
+            Assert.Equal(typeof(IServiceManager), Assert.Single(constructor.GetParameters()).ParameterType);
+            Assert.True(controller.IsDefined(typeof(LogTimeAttribute), inherit: true));
         }
     }
 
@@ -907,10 +958,11 @@ public class V2ControllerTests
         Assert.Equal(expectedStatus, response.StatusCode);
     }
 
-    internal static async Task<WebApplication> StartApp(IUnitOfwork work)
+    internal static async Task<WebApplication> StartApp(IUnitOfwork work, LogCapture? capture = null)
     {
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "Testing" });
         builder.Logging.ClearProviders();
+        capture?.Configure(builder.Logging);
         builder.WebHost.UseTestServer();
         builder.Services.AddSingleton(work);
         builder.Services.AddScoped<IPersonService>(sp => sp.GetRequiredService<IServiceManager>().Persons);
@@ -919,7 +971,11 @@ public class V2ControllerTests
         builder.Services.AddScoped<IReviewService>(sp => sp.GetRequiredService<IServiceManager>().Reviews);
         builder.Services.AddScoped<IGenreService>(sp => sp.GetRequiredService<IServiceManager>().Genres);
         builder.Services.AddScoped<IServiceManager>(sp => ServiceManager.Create(sp.GetRequiredService<IUnitOfwork>()));
-        builder.Services.AddControllers(options => options.Filters.Add(new ResponseContractFilter()))
+        builder.Services.AddControllers(options =>
+            {
+                options.Filters.Add<ControllerTimingFilter>();
+                options.Filters.Add(new ResponseContractFilter());
+            })
             .AddMovieJson().AddMovieWriteValidation()
             .AddApplicationPart(typeof(MoviesV2Controller).Assembly);
         builder.Services.AddApiVersioning(options =>

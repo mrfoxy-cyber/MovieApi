@@ -1,5 +1,4 @@
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.Extensions.Logging.Abstractions;
 using MovieAPI.Contracts.Services;
 using MovieAPI.Contracts.ServiceResults;
 using MovieAPI.Contracts.DTOs;
@@ -13,7 +12,7 @@ namespace MovieAPI.Tests.Controllers;
 public class PersonsV2ControllerTests
 {
     private static PersonsV2Controller CreateController(IPersonService service) =>
-        new(new ControllerTestServices { Persons = service }, NullLogger<PersonsV2Controller>.Instance);
+        new(new ControllerTestServices { Persons = service });
 
     [Fact]
     public async Task GetPersonsReturnsRequestedPage()

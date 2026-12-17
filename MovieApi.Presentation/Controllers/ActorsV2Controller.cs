@@ -1,7 +1,7 @@
 ﻿using Microsoft.AspNetCore.Mvc;
 using Asp.Versioning;
 using Microsoft.AspNetCore.Http;
-using Microsoft.Extensions.Logging;
+using MovieAPI.Contracts.Diagnostics;
 using MovieAPI.Contracts.Services;
 using MovieAPI.Contracts.DTOs;
 using MovieAPI.Presentation.Responses;
@@ -13,9 +13,10 @@ namespace MovieAPI.Presentation.Controllers
 {
     /// <summary>An actor can appear only once per movie. Documentaries allow 10 actors by default. Actors with movie credits cannot be deleted.</summary>
     [ApiController]
+    [LogTime]
     [ApiVersion("2.0")]
     [Route("api/v{version:apiVersion}/actors")]
-    public class ActorsV2Controller(IServiceManager services, ILogger<ActorsV2Controller> logger) : ServiceControllerBase
+    public class ActorsV2Controller(IServiceManager services) : ServiceControllerBase
     {
         /// <summary>Lists actors and their personal details.</summary>
         /// <param name="paging">Page number (default 1) and page size (default 10, maximum 100).</param>
@@ -30,7 +31,6 @@ namespace MovieAPI.Presentation.Controllers
 
             var actors = await services.Actors.GetAllActorsAsync(paging);
 
-            logger.LogDebug("Returning {Count} actors on page {Page}", actors.Items.Count, actors.CurrentPage);
             return Ok(actors);
         }
 
@@ -48,7 +48,6 @@ namespace MovieAPI.Presentation.Controllers
             var result = await services.Actors.CreateActorAsync(request);
             if (!result.IsSuccess) return ToErrorResult(result);
             var actor = result.Value!;
-            logger.LogInformation("Created actor {ActorId}", actor.Id);
             return CreatedAtAction(nameof(GetActorById),
                                     new { id = actor.Id },
                                     actor);
@@ -65,7 +64,6 @@ namespace MovieAPI.Presentation.Controllers
         {
             var actor = await services.Actors.GetActorByIdAsync(id);
 
-            logger.LogDebug("Lookup for actor {ActorId} completed. Found: {Found}", id, actor is not null);
             if (actor is null)
             {
                 return NotFound();
@@ -90,7 +88,6 @@ namespace MovieAPI.Presentation.Controllers
         public async Task<IActionResult> PutActor(int id, ActorUpdateDTO request)
         {
             var result = await services.Actors.UpdateActorAsync(id, request);
-            if (result.IsSuccess) logger.LogInformation("Updated actor {ActorId}", id);
             return result.IsSuccess
                 ? Ok(new ActorChangeResponse("Actor updated successfully.", result.Value!.Id))
                 : WriteError(result);
@@ -108,7 +105,6 @@ namespace MovieAPI.Presentation.Controllers
         public async Task<IActionResult> DeleteActor(int id)
         {
             var result = await services.Actors.DeleteActorAsync(id);
-            if (result.IsSuccess) logger.LogInformation("Deleted actor {ActorId}", id);
 
             if (result.Error == ServiceError.Conflict && result.Errors is null)
                 return Problem(statusCode: 409, title: ApiMessages.ActorCannotBeDeletedTitle, detail: result.Message);
@@ -130,7 +126,6 @@ namespace MovieAPI.Presentation.Controllers
         public async Task<IActionResult> AddActorToMovie(int movieId, int actorId)
         {
             var result = await services.Actors.AddActorToMovieAsync(movieId, actorId);
-            if (result.IsSuccess) logger.LogInformation("Added actor {ActorId} to movie {MovieId}", actorId, movieId);
             return result.IsSuccess ? NoContent() : ToErrorResult(result);
         }
     }

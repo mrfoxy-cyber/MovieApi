@@ -1,5 +1,3 @@
-using System.Data;
-using System.Diagnostics;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -10,18 +8,16 @@ namespace MovieAPI.Data.Transactions;
 
 /// <summary>Manage serializable SQL Server transactions for a single EF Core context.</summary>
 public abstract class TransactionalUnitOfWork<TContext>(
-    TContext context, ILogger<TransactionalUnitOfWork<TContext>>? logger = null) where TContext : DbContext
+    TContext context, ILoggerFactory? loggerFactory = null) where TContext : DbContext
 {
     // All saves in one callback report to one owner, even across separate trackers.
     private TransactionalUnitOfWork<TContext>? _owner;
-    private bool _rollbackOnly;
-    private long _flushCount;
+    private TransactionAttempt? _attempt;
 
     protected TContext Context { get; } = context;
-    protected ILogger<TransactionalUnitOfWork<TContext>> Logger { get; } =
-        logger ?? NullLogger<TransactionalUnitOfWork<TContext>>.Instance;
-    protected Guid? TransactionId => (_owner ?? this).Context.Database.CurrentTransaction?.TransactionId;
-    protected static double ElapsedMs(long start) => Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+    protected ILoggerFactory LoggerFactory { get; } = loggerFactory ?? NullLoggerFactory.Instance;
+    private protected TransactionAttempt Attempt => _owner?._attempt
+        ?? throw new InvalidOperationException("The operation requires an active write attempt.");
 
     protected abstract void OnTransactionReset();
     protected abstract Exception? MapTransactionError(Exception error);
@@ -36,11 +32,8 @@ public abstract class TransactionalUnitOfWork<TContext>(
         database.AutoSavepointsEnabled = false;
         try
         {
-            var start = Stopwatch.GetTimestamp();
             var saved = await Context.SaveChangesAsync(acceptAllChangesOnSuccess: false);
-            owner._flushCount++;
-            Logger.LogDebug("Transaction {TransactionId} flushed changes in {FlushMs:F2} ms. Entries saved: {EntryCount}",
-                TransactionId, ElapsedMs(start), saved);
+            Attempt.SaveCount++;
             return saved;
         }
         finally { database.AutoSavepointsEnabled = previous; }
@@ -75,7 +68,7 @@ public abstract class TransactionalUnitOfWork<TContext>(
 
     private void EnsureWritable()
     {
-        if (_rollbackOnly || Context.Database.CurrentTransaction is null)
+        if (Attempt.RequiresRollback || Context.Database.CurrentTransaction is null)
             throw new InvalidOperationException("The operation requires rollback. No further writes can commit.");
     }
 
@@ -87,29 +80,24 @@ public abstract class TransactionalUnitOfWork<TContext>(
             return await RunInTransactionAsync(action, maxDeadlockRetries, accept);
 
         owner.EnsureWritable();
-        var transactionId = TransactionId;
-        Logger.LogDebug("Joining transaction {TransactionId} for a nested write", transactionId);
+        Attempt.Joined();
         // A review edit and its archive updates must succeed together. Consider a savepoint
         // here only if a batch needs to keep earlier saves when this operation fails.
-        var before = owner._flushCount;
+        var before = Attempt.SaveCount;
         try
         {
             var result = await action();
             if (accept is not null && !accept(result))
             {
                 Context.ChangeTracker.Clear();
-                if (owner._flushCount != before)
-                {
-                    owner._rollbackOnly = true;
-                    Logger.LogDebug("Nested write rejected after saving. Transaction {TransactionId} requires rollback", transactionId);
-                }
+                if (Attempt.SaveCount != before)
+                    Attempt.RequireRollback(rejected: true);
             }
             return result;
         }
         catch
         {
-            owner._rollbackOnly = true;
-            Logger.LogDebug("Transaction {TransactionId} requires rollback after a nested write failed", transactionId);
+            Attempt.RequireRollback(rejected: false);
             Context.ChangeTracker.Clear();
             throw;
         }
@@ -123,49 +111,33 @@ public abstract class TransactionalUnitOfWork<TContext>(
         var existing = Context.Database.CurrentTransaction;
         for (var attempt = 0; ; attempt++)
         {
-            var transactionId = existing?.TransactionId;
-            var attemptStart = Stopwatch.GetTimestamp();
+            var current = new TransactionAttempt(Context, LoggerFactory, attempt + 1);
+            var steps = current.OpenSteps();
             try
             {
                 // Keep the rows and ranges read by the operation stable until commit.
-                await using var opened = existing is null
-                    ? await Context.Database.BeginTransactionAsync(IsolationLevel.Serializable)
-                    : null;
+                await using var opened = existing is null ? await steps.BeginAsync() : null;
+                if (existing is not null) current.JoinCaller(existing);
                 _owner = this;
-                transactionId = TransactionId;
-                if (opened is not null)
-                    Logger.LogDebug("Started serializable transaction {TransactionId} in {BeginMs:F2} ms on attempt {Attempt}",
-                        transactionId, ElapsedMs(attemptStart), attempt + 1);
-                else
-                    Logger.LogDebug("Joined caller-owned transaction {TransactionId}", transactionId);
+                _attempt = current;
                 var result = await action();
 
                 if (accept is not null && !accept(result))
                 {
                     Context.ChangeTracker.Clear();
                     // A simple rejection before saving can leave an external transaction open.
-                    if (opened is not null || _rollbackOnly || _flushCount > 0)
-                    {
-                        var rollbackStart = Stopwatch.GetTimestamp();
-                        await (opened ?? existing!).RollbackAsync();
-                        Logger.LogDebug("Rolled back transaction {TransactionId} in {RollbackMs:F2} ms because the write was rejected",
-                            transactionId, ElapsedMs(rollbackStart));
-                    }
+                    if (opened is not null || current.RequiresRollback || current.SaveCount > 0)
+                        await steps.RollbackAsync(opened ?? existing!);
                     else
-                        Logger.LogDebug("Write rejected before saving. Caller-owned transaction {TransactionId} remains open", transactionId);
+                        current.CallerRetainsControl(accepted: false);
                 }
                 else
                 {
                     EnsureWritable();
                     if (opened is not null)
-                    {
-                        var commitStart = Stopwatch.GetTimestamp();
-                        await opened.CommitAsync();
-                        Logger.LogDebug("Committed transaction {TransactionId} in {CommitMs:F2} ms. Save count: {SaveCount}",
-                            transactionId, ElapsedMs(commitStart), _flushCount);
-                    }
+                        await steps.CommitAsync(opened);
                     else
-                        Logger.LogDebug("Write completed. Caller controls commit of transaction {TransactionId}", transactionId);
+                        current.CallerRetainsControl(accepted: true);
                 }
                 return result;
             }
@@ -173,24 +145,17 @@ public abstract class TransactionalUnitOfWork<TContext>(
                 ex.GetBaseException() is SqlException { Number: 1205 })
             {
                 // SQL Server rolled back the deadlock victim. Repeat all reads and writes.
-                Logger.LogDebug("SQL Server rolled back transaction {TransactionId} after a deadlock. Retrying on attempt {Attempt}",
-                    transactionId, attempt + 2);
+                current.Retrying();
                 Context.ChangeTracker.Clear();
             }
             catch (Exception ex)
             {
-                Logger.LogDebug("Transaction {TransactionId} failed with {ExceptionType} on attempt {Attempt}",
-                    transactionId, ex.GetType().Name, attempt + 1);
+                current.Failed(ex);
                 Context.ChangeTracker.Clear();
                 // Disposal handles our own transaction. An external caller could otherwise
                 // catch this exception and commit rows that failed verification.
                 if (existing?.GetDbTransaction().Connection is not null)
-                {
-                    var rollbackStart = Stopwatch.GetTimestamp();
-                    await existing.RollbackAsync();
-                    Logger.LogDebug("Rolled back caller-owned transaction {TransactionId} in {RollbackMs:F2} ms",
-                        transactionId, ElapsedMs(rollbackStart));
-                }
+                    await steps.RollbackAsync(existing);
                 if (MapTransactionError(ex) is { } mapped)
                     throw mapped;
                 throw;
@@ -198,13 +163,10 @@ public abstract class TransactionalUnitOfWork<TContext>(
             finally
             {
                 _owner = null;
-                _rollbackOnly = false;
-                _flushCount = 0;
+                _attempt = null;
                 if (existing is null || Context.Database.CurrentTransaction is null)
                     OnTransactionReset();
-                if (Logger.IsEnabled(LogLevel.Debug))
-                    Logger.LogDebug("Transaction {TransactionId} attempt {Attempt} took {AttemptMs:F2} ms in total",
-                        transactionId, attempt + 1, ElapsedMs(attemptStart));
+                current.Finished();
             }
 
             // Only a retryable deadlock reaches this point. Exclude the wait from both attempts.

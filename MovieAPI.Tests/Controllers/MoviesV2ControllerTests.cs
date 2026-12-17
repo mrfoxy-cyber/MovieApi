@@ -1,12 +1,9 @@
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Logging.Abstractions;
 using MovieAPI.Contracts.Services;
 using MovieAPI.Contracts.DTOs;
 using MovieAPI.Contracts.Pagination;
 using MovieAPI.Presentation.Controllers;
 using MovieAPI.Presentation.Responses;
-using MovieAPI.Tests.TestDoubles;
 using Microsoft.AspNetCore.JsonPatch.SystemTextJson;
 using MovieAPI.Contracts.ServiceResults;
 using System.Text.Json;
@@ -18,33 +15,7 @@ namespace MovieAPI.Tests.Controllers;
 public class MoviesV2ControllerTests
 {
     private static MoviesV2Controller CreateController(IMovieService service) =>
-        new(new ControllerTestServices { Movies = service }, NullLogger<MoviesV2Controller>.Instance);
-
-    [Theory]
-    [InlineData("Development", true)]
-    [InlineData("Production", false)]
-    public async Task ControllerLoggingFiltersLookupsButKeepsSuccessfulWrites(string environment, bool expectDebug)
-    {
-        var capture = new LogCapture(environment);
-        using var factory = LoggerFactory.Create(capture.Configure);
-        var logger = factory.CreateLogger<MoviesV2Controller>();
-        var lookup = ControllerTestServices.Returns<IMovieService, MovieDTO?>(
-            nameof(IMovieService.GetMovieByIdAsync), null, 7, false, true, true);
-        var controller = new MoviesV2Controller(new ControllerTestServices { Movies = lookup }, logger);
-
-        await controller.GetMovie(7);
-
-        Assert.Equal(expectDebug, capture.Entries.Count > 0);
-        Assert.All(capture.Entries, entry => Assert.Equal(LogLevel.Debug, entry.Level));
-        capture.Entries.Clear();
-
-        var delete = ControllerTestServices.Returns<IMovieService, ServiceResult<bool>>(
-            nameof(IMovieService.DeleteMovieAsync), ServiceResult<bool>.Success(true), 7);
-        controller = new MoviesV2Controller(new ControllerTestServices { Movies = delete }, logger);
-        await controller.DeleteMovie(7);
-
-        Assert.Contains(capture.Entries, entry => entry.Level == LogLevel.Information);
-    }
+        new(new ControllerTestServices { Movies = service });
 
     [Fact]
     public async Task GetMoviesReturnsRequestedPage()
