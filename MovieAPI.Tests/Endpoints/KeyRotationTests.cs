@@ -195,6 +195,35 @@ public class KeyRotationTests
     }
 
     [Fact]
+    public async Task EmptyFrontierWithoutLiveMembersDoesNotActivateTheNextKey()
+    {
+        await using var issuer = Issuer();
+        await using var host = Api(issuer, "a");
+        var rotation = issuer.Services.GetRequiredService<KeyRotation>();
+        var replica = host.Services.GetRequiredService<KeySynchronization>();
+        await replica.RefreshAsync(default);
+        var first = rotation.Status().ActiveKid;
+        Assert.True(rotation.Begin());
+        var candidate = rotation.Status().PendingKid;
+        Assert.NotNull(candidate);
+
+        // The last member disappears before installing the candidate.
+        clock.Elapsed = KeyRotation.MembershipLease;
+        var empty = rotation.Status();
+        Assert.Empty(empty.WaitingFor);
+        Assert.Equal(0, empty.Members);
+        Assert.Equal(first, empty.ActiveKid);
+        Assert.Equal(candidate, empty.PendingKid);
+
+        await replica.RefreshAsync(default);
+        var rejoined = rotation.Status();
+        Assert.Empty(rejoined.WaitingFor);
+        Assert.Equal(1, rejoined.Members);
+        Assert.Equal(candidate, rejoined.ActiveKid);
+        Assert.Null(rejoined.PendingKid);
+    }
+
+    [Fact]
     public async Task InvalidCredentialsAndStaleOrPartialReceiptsCannotAdvanceTheFrontier()
     {
         await using var issuer = Issuer();

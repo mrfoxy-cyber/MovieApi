@@ -4,6 +4,8 @@ A .NET 10 Web API for movies, actors, genres, reviews and reports. The v2 API su
 
 See the [JWT lab walkthrough](JWT-Assignment.md) for local login or run the [separate issuer and key rotation demo](Authentication/KeyRotation.md) with three API processes.
 
+[Compare the three frontiers](Frontiers.md) to see how validation, authorization and key rotation decide what work remains.
+
 ## Run locally
 
 Use the .NET 10 SDK and SQL Server. The checked-in configuration uses Windows LocalDB. Run the commands from the repository root.
