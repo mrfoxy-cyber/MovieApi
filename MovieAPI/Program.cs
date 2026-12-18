@@ -18,7 +18,8 @@ namespace MovieAPI
         public static async Task Main(string[] args)
         {
             var builder = WebApplication.CreateBuilder(args);
-            builder.Services.AddJwtSettings(builder.Configuration.GetSection("JwtSettings"));
+            builder.Services.AddJwtAuthentication(builder.Configuration.GetSection("JwtSettings"));
+            builder.Services.AddAuthorization();
 
             var connectionString = builder.Configuration.GetConnectionString("MovieContext") ?? throw new InvalidOperationException("Connection string 'MovieContext' not found.");
 
@@ -80,8 +81,8 @@ namespace MovieAPI
                 }
             });
 
+            app.UseAuthentication();
             app.UseAuthorization();
-
 
             app.MapControllers();
 

@@ -62,12 +62,14 @@ public class SwaggerTests : DatabaseFixture
             if (version == 2)
             {
                 Assert.Contains("/docs/business-rules#reports", description);
+                Assert.Contains("src=\"/docs/validator-lifetimes.svg\"", description);
                 Assert.Contains("src=\"/docs/write-path.svg\"", description);
                 Assert.Contains("src=\"/docs/review-refresh.svg\"", description);
             }
             else
             {
                 Assert.DoesNotContain("/docs/write-path.svg", description);
+                Assert.DoesNotContain("/docs/validator-lifetimes.svg", description);
                 Assert.DoesNotContain("/docs/review-refresh.svg", description);
             }
             var paths = document.GetProperty("paths");
@@ -146,6 +148,9 @@ public class SwaggerTests : DatabaseFixture
         Assert.Contains("id=\"review-policy\"", guide);
         Assert.Contains("href=\"#review-policy\"", guide);
         VerifyImplementationDocs(guide);
+        await VerifyDiagramAsync(client, guide, "validator-lifetimes",
+            "UnitOfWork A", "UnitOfWork B", "MovieContext A", "MovieContext B",
+            "Frontier A", "Frontier B", "ValidationService", "BusinessRuleValidator");
         await VerifyDiagramAsync(client, guide, "write-path",
             "ServiceInterceptor", "ServiceTransaction", "UnitOfWork", "ValidationService", "BusinessRuleValidator", "Return error", "Commit", "Roll back");
         await VerifyDiagramAsync(client, guide, "review-refresh",

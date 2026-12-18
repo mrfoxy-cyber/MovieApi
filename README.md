@@ -76,6 +76,7 @@ links each walkthrough to its source files.
 | Task | Start here |
 |---|---|
 | Follow a write from HTTP to SQL Server | [Architecture](MovieAPI/ReadMe.md#architecture) and the [PATCH sequence](MovieAPI/Documentation/write-path.svg) |
+| Decide what a validator can share across requests | [Validator lifetimes](MovieAPI/ReadMe.md#validator-lifetimes) and [limits on business rules](MovieAPI/ReadMe.md#keeping-business-rules-general) |
 | Change an input check | [Standard validation](MovieAPI/ReadMe.md#standard-validation) and [validation tests](MovieAPI.Tests/Validation/ValidationServiceTests.cs) |
 | Trace an invalid write or conflict | [Handling validation errors](MovieAPI/ReadMe.md#handling-validation-errors) |
 | Change a rule or a configured limit | [Rule owners](MovieAPI/ReadMe.md#where-to-change-a-business-rule) and [review visibility](MovieAPI/ReadMe.md#how-review-visibility-works) |
@@ -84,6 +85,16 @@ links each walkthrough to its source files.
 | Maintain the generated guide | [Business rules](MovieAPI/ReadMe.md#business-rules) |
 | Choose a test, fixture or dataset | [Testing guide](MovieAPI/ReadMe.md#finding-tests) |
 | Read my reflection on Exercise 5 | [Reflection](#reflection-on-exercise-5) |
+
+## How two requests share singleton validators
+
+Follow either movie down its own column. Each request tracks its edits separately.
+Both pass their own facts into the same two validators. Neither validator keeps
+the movie or the result after the call.
+
+![Two requests use separate units of work and change trackers, then call the same two singleton validators.](MovieAPI/Documentation/validator-lifetimes.svg)
+
+[Editable Mermaid source](MovieAPI/Documentation/validator-lifetimes.mmd) · [Lifetimes and design limits](MovieAPI/ReadMe.md#validator-lifetimes)
 
 ## Run tests
 

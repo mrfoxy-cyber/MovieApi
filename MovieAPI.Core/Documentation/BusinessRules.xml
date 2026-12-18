@@ -9,15 +9,22 @@
         <row key="MovieAPI.Services">MovieService resolves references and proposes changes. ServiceInterceptor routes marked methods to ServiceTransaction, which coordinates writes through IUnitOfwork. ValidationService checks input. BusinessRuleValidator applies catalog and review policies.</row>
         <row key="MovieAPI.Core">BusinessRuleSettings holds the configured limits. ChangeFrontier holds immutable edits for one save. The documentary rules share MovieLimitSnapshot and the review policy uses ReviewChangeSnapshot. Simple existence checks return only the facts needed for validation.</row>
         <row key="MovieAPI.Data">MovieRepository stages EF Core changes. TrackedChanges captures written fields and keys. PendingChangesReader fetches the stored facts requested by the validation plan. UnitOfWork owns the SQL Server transaction.</row>
-        <row key="MovieAPI.Exercise5">Program registers the concrete implementations, the clock and the review worker. Development also enables Swagger and seeds sample data.</row>
+        <row key="Authentication">The independent library validates JWT settings supplied by the host. It has no project references.</row>
+        <row key="MovieAPI.Exercise5">Program registers the concrete implementations, JWT settings, the clock and the review worker. Development also enables Swagger and seeds sample data.</row>
       </table>
       <p>Presentation, Services and Data each reference Contracts and Core. Contracts references only Core within the solution. ArchitectureTests checks these dependencies and keeps HTTP, JSON and database libraries out of the three inner projects (Core, Contracts and Services).</p>
       <p>Program supplies both validators to the Data unit of work through Contracts. After repositories stage edits, the unit of work captures a change frontier from EF. ValidationService.ValidateFields checks those values first. BusinessRuleValidator.PlanValidation selects the required lookups from the same frontier. A title edit needs a uniqueness lookup. A genre change can affect both documentary limits, while a budget edit alone needs no cast count. EF tracking, queries and locks stay in Data.</p>
+      <reference href="#validator-lifetimes">See how two requests share singleton validators</reference>
       <reference href="#fields">Compare field validation and business rules</reference>
       <reference href="#errors">Follow a returned error through the service or the unit of work</reference>
       <reference href="#review-policy">See which parts of review visibility depend on SQL Server</reference>
       <reference href="#write-path">Follow a PATCH through these projects</reference>
       <reference href="#implementation">Browse service and repository contracts and implementations</reference>
+    </topic>
+    <topic id="validator-lifetimes" title="How two requests share singleton validators">
+      <p>AddMovieUnitOfWork registers ValidationService and BusinessRuleValidator as stateless singletons. Concurrent requests share the validators. Each request and each scheduled refresh run has its own scope for UnitOfWork and MovieContext. Each save attempt gets its own frontier, validation plan and results.</p>
+      <diagram src="/docs/validator-lifetimes.svg" alt="Requests A and B pass separate change frontiers to the same ValidationService and BusinessRuleValidator. Each request has its own unit of work and change tracker." />
+      <p>Keep business rules general across callers. For example, the documentary cast rule compares the supplied cast size with the current configured limit. Data supplies the facts inside the transaction. Keep request data, settings caches and mutable results out of the validators. ArchitectureTests checks their fields and lifetimes. ChangeFrontierTests exercises both validators concurrently.</p>
     </topic>
     <topic id="write-path" title="How a write reaches the database">
       <p>One PATCH changes a drama into a documentary and lowers its budget. The old budget exceeds the documentary limit. The new one fits. The API checks the proposed genre and budget together so the order of the edits makes no difference.</p>

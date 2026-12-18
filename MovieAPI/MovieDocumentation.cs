@@ -16,6 +16,7 @@ namespace MovieAPI;
 internal static class MovieDocumentation
 {
     private const string RulesPath = "/docs/business-rules";
+    private const string ValidatorDiagram = "/docs/validator-lifetimes.svg";
     private const string WriteDiagram = "/docs/write-path.svg";
     private const string RefreshDiagram = "/docs/review-refresh.svg";
 
@@ -35,6 +36,12 @@ internal static class MovieDocumentation
             if (document.Info.Version == "2.0")
                 document.Info.Description = $"""
                     {document.Info.Description} · [Report calculations]({RulesPath}#reports)
+
+                    <details>
+                    <summary>How two requests share singleton validators</summary>
+                    <p>Each request has its own unit of work and change tracker. Both pass their edits to the same two validators. <a href="{ValidatorDiagram}">View full size</a></p>
+                    <a href="{ValidatorDiagram}"><img src="{ValidatorDiagram}" alt="Separate change frontiers for movies 42 and 87 feed the same singleton validators." /></a>
+                    </details>
 
                     <details>
                     <summary>How a movie PATCH works · Interception, unit of work and business rules</summary>
@@ -243,7 +250,7 @@ internal static class MovieDocumentation
             Path.Combine(AppContext.BaseDirectory, "Documentation", "guides.css"), "text/css; charset=utf-8"))
             .ExcludeFromDescription();
 
-        foreach (var diagram in new[] { WriteDiagram, RefreshDiagram })
+        foreach (var diagram in new[] { ValidatorDiagram, WriteDiagram, RefreshDiagram })
         {
             var file = Path.Combine(AppContext.BaseDirectory, "Documentation", Path.GetFileName(diagram));
             app.MapGet(diagram, () => Results.File(file, "image/svg+xml")).ExcludeFromDescription();

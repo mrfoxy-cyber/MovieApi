@@ -29,6 +29,7 @@ To follow links into the generated catalogue and its test scenarios, open the
 | MovieAPI.Services | Use cases, standard validation, business policies and transaction coordination | Contracts, Core |
 | MovieAPI.Data | EF Core mapping, queries, transactions, migrations and SQL procedures | Contracts, Core |
 | MovieApi.Presentation | Controllers, JSON Patch conversion, versioned responses and HTTP errors | Contracts, Core |
+| Authentication | Loads and validates JWT settings supplied by the host. See the [JWT lab](../JWT-Assignment.md) for implementation status. | None |
 | MovieAPI.Exercise5 | Application startup, dependency injection, scheduled work and OpenAPI | Composes the application |
 
 [Program](Program.cs) calls [AddMovieUnitOfWork](UnitOfWorkRegistration.cs) to register
@@ -49,6 +50,59 @@ For a movie PATCH, [MoviePatchMapper](../MovieApi.Presentation/MoviePatchMapper.
 converts the submitted operations to typed replacements. [MovieService](../MovieAPI.Services/MovieService.cs)
 applies them to a copy and resolves references. The repository receives only the fields
 available through [IMovieWrite](../MovieAPI.Contracts/Repositories/WriteModels.cs).
+
+### Validator lifetimes
+
+[AddMovieUnitOfWork](UnitOfWorkRegistration.cs) registers one `ValidationService` and
+one `BusinessRuleValidator` per application service provider. Two requests can call
+the same validators at the same time. Each request resolves its own `UnitOfWork`
+and `MovieContext`. The [review worker](BackgroundServices/ReviewRefreshService.cs)
+creates a fresh scope for each run.
+
+[![Two request scopes pass separate change frontiers to the same singleton validators.](Documentation/validator-lifetimes.svg)](Documentation/validator-lifetimes.svg)
+
+[Edit the Mermaid source](Documentation/validator-lifetimes.mmd)
+
+The arrows into the validators show method arguments. Each save attempt builds
+its own [change frontier](#the-change-frontier). The unit of work passes it to
+`ValidateFields` and `PlanValidation`. Each call creates its own results, including
+any mutable error lists or sets of movie IDs. A retry builds a fresh frontier.
+
+| Lifetime | What belongs there |
+|---|---|
+| Application | Stateless validators and reusable comparisons over supplied facts |
+| Request or worker scope | Unit of work, repositories, EF context and change tracker |
+| Transaction | Locks and the unit of work's cached copy of the current rule settings |
+| Save attempt | Frontier, validation plan, snapshots, errors and review refresh plan |
+
+### Keeping business rules general
+
+**The same facts and settings should give the same decision**, whether the change
+comes from a controller, a batch or a scheduled operation. A rule can be specific
+to documentaries while applying consistently to every documentary.
+
+For example, [BR-005](../MovieAPI.Services/BusinessRules/ActorRules.cs) compares
+`movie.IsDocumentary && movie.CastSize > movie.MaxActors`. With a limit of 10,
+a cast of 10 fits and a cast of 11 exceeds the limit. If another transaction supplies
+a limit of 12, the same cast of 11 fits. The expression stays the same throughout.
+
+- **Supply changing facts explicitly.** Pass limits, the current year, prior values
+  and relevant edits as arguments. Keep movie IDs, user names and example limits
+  out of special-case branches. Handle caller permissions in authorization.
+- **Keep I/O in Data.** If the rule needs a stored fact, request it in the validation
+  plan and have Data load it inside the transaction. A singleton must never capture
+  a scoped context, repository, unit of work or request.
+- **Keep each evaluation independent.** Use local variables and fresh result
+  collections. A `readonly` field can still hold a mutable list. The architecture
+  tests reject every non-constant field on either validator, including static fields.
+  Review helper methods separately for shared mutable state.
+- **Know the enforcement boundary.** A unit-of-work rule covers writes that pass
+  through that pipeline. Direct EF saves and direct SQL bypass it. Use a database
+  constraint or trigger when the invariant must hold for every writer.
+
+When a decision depends on earlier changes, record those facts in the transaction
+or a snapshot. If an implementation must retain per-request state, move that work
+to a scoped component and revisit its lifetime before sharing it.
 
 ### Tagged service writes
 
@@ -291,9 +345,15 @@ To change a limit or a conflict decision, start with a test against the validato
 [pending change groups](../MovieAPI.Contracts/BusinessRules/PendingChanges.cs). To change how Data finds affected
 rows or locks them, add a LocalDB integration test as well.
 
-[Architecture tests](../MovieAPI.Tests/MetaTests/ArchitectureTests.cs) check the compiled
-dependencies and repository write signatures. Run them from the repository root with
-`dotnet test MovieAPI.Tests --filter FullyQualifiedName~ArchitectureTests`.
+[Architecture tests](../MovieAPI.Tests/MetaTests/ArchitectureTests.cs) check compiled
+dependencies, repository write signatures, validator fields and object identity across
+two scopes. [ChangeFrontierTests](../MovieAPI.Tests/BusinessRules/ChangeFrontierTests.cs)
+also runs 100 frontiers through the same validators in parallel and checks that errors
+and affected movie IDs stay separate. Run both from the repository root.
+
+```powershell
+dotnet test MovieAPI.Tests --filter "FullyQualifiedName~ArchitectureTests|FullyQualifiedName~ChangeFrontierTests"
+```
 
 ## How review visibility works
 
@@ -575,12 +635,14 @@ incomplete or duplicate mappings within a rule. The
 check path names, plan field coverage and links. These mappings are maintained by
 hand. Update the planning and SQL tests to verify what each edit actually does.
 
-The [PATCH sequence](Documentation/write-path.mmd) and
+The [singleton validators](Documentation/validator-lifetimes.mmd),
+[PATCH sequence](Documentation/write-path.mmd) and
 [review refresh flowchart](Documentation/review-refresh.mmd) use pre-rendered SVGs
 so Swagger works offline. After editing a diagram, regenerate its SVG from this
 directory with Mermaid CLI and commit both files together.
 
 ```sh
+mmdc -i Documentation/validator-lifetimes.mmd -o Documentation/validator-lifetimes.svg
 mmdc -i Documentation/write-path.mmd -o Documentation/write-path.svg
 mmdc -i Documentation/review-refresh.mmd -o Documentation/review-refresh.svg
 ```

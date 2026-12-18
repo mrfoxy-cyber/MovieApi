@@ -1,0 +1,49 @@
+---
+config:
+  theme: base
+  htmlLabels: false
+  themeVariables:
+    fontSize: 17px
+    lineColor: '#446771'
+    edgeLabelBackground: '#ffffff'
+    primaryTextColor: '#152e3b'
+  flowchart:
+    useMaxWidth: false
+    wrappingWidth: 350
+    curve: monotoneY
+    nodeSpacing: 32
+    rankSpacing: 34
+    subGraphTitleMargin:
+      top: 8
+      bottom: 10
+    padding: 14
+    diagramPadding: 16
+---
+flowchart TB
+    accTitle: Two requests share one instance of each validator
+    accDescr: Each request has a separate unit of work and movie context. Each save passes its own change frontier to the same ValidationService and BusinessRuleValidator. The validators retain no request data.
+
+    A("Request A · Edit movie 42"):::blue
+    B("Request B · Edit movie 87"):::amber
+    A --> UA["UnitOfWork A"]:::left
+    B --> UB["UnitOfWork B"]:::right
+    UA --> CA["MovieContext A<br/>ChangeTracker A"]:::left
+    UB --> CB["MovieContext B<br/>ChangeTracker B"]:::right
+    CA --> FA("Frontier A<br/>Edits to movie 42"):::left
+    CB --> FB("Frontier B<br/>Edits to movie 87"):::right
+
+    subgraph Shared["Shared singletons · one instance of each"]
+        direction LR
+        V("ValidationService<br/>Check written fields"):::shared
+        R("BusinessRuleValidator<br/>Evaluate business rules"):::shared
+        V ~~~ R
+    end
+    FA --> Shared
+    FB --> Shared
+
+    style Shared fill:#eaf6f3,stroke:#74a99d,color:#124c49
+    classDef blue fill:#24548e,stroke:#24548e,color:#fff,font-weight:bold
+    classDef amber fill:#984411,stroke:#984411,color:#fff,font-weight:bold
+    classDef left fill:#edf4ff,stroke:#80a3cc,color:#193e67
+    classDef right fill:#fff4e7,stroke:#d69c63,color:#78350f
+    classDef shared fill:#11675f,stroke:#11675f,color:#fff,font-weight:bold

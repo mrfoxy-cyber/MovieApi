@@ -57,6 +57,7 @@
         <summary>Dependency injection</summary>
         <p>AddDbContext</p>
         <p>AddMovieUnitOfWork</p>
+        <p><a href="unit-of-work.html#validator-lifetimes">Singleton validators and scoped writes</a></p>
         <p>IServiceManager</p>
         <p>ServiceManager.Create</p>
         <p>TimeProvider.System</p>
@@ -64,6 +65,9 @@
       <details>
         <summary>Configuration</summary>
         <p>appsettings.json</p>
+        <p>Authentication · AddJwtSettings</p>
+        <p>JwtSettings · Issuer, Audience and Secret</p>
+        <p>User Secrets in Development</p>
         <p>ConnectionStrings</p>
         <p>MovieContext</p>
         <p>SQL Server</p>
@@ -761,8 +765,9 @@
         <details>
           <summary>Registration</summary>
           <p>AddMovieUnitOfWork</p>
-          <p>AddScoped</p>
-          <p>IUnitOfwork</p>
+          <p>AddSingleton · IValidationService and IBusinessRuleValidator</p>
+          <p>AddScoped · IUnitOfwork</p>
+          <p><a href="add-business-rule.html#general-rules">Keeping business rules general</a></p>
           <p>ServiceManager.Create</p>
         </details>
         <details>

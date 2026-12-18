@@ -36,6 +36,15 @@
     </tbody>
   </table>
 
+  <h3 id="general-rules">Keeping business rules general</h3>
+  <p>Write the condition so that every caller gets the same answer for the same facts. In this example, count distinct genre IDs deleted in one save. Two separate saves may delete one genre each. A counter on the validator would also count unrelated requests.</p>
+  <ul>
+    <li><strong>Choose the inputs.</strong> Supply configurable limits, time and previous values as facts. Use the <a href="change-frontier.html">frontier</a> for pending edits. Ask Data for any missing stored facts through the validation plan.</li>
+    <li><strong>Keep state local.</strong> Both <a href="unit-of-work.html#validator-lifetimes">singleton validators</a> serve concurrent callers. Keep per-save collections in local variables or returned plans. Even a readonly field can hold a mutable collection.</li>
+    <li><strong>Keep the decision separate from its caller.</strong> Authorization decides who may request a deletion. The business rule evaluates the proposed changes. Presentation maps the result to HTTP.</li>
+    <li><strong>Test the boundary.</strong> Cover an allowed save, a rejected save and two independent saves. If the limit is configurable, exercise the same facts with different settings.</li>
+  </ul>
+
   <h2>2. Write the failing test</h2>
   <p>Use two unused genres so the existing rule against deleting a genre in use cannot explain the failure. In <code>MovieAPI.Tests/BusinessRules</code>, use the imports from <code>MovieTitleConflictIntegrationTests.cs</code> and add this fixture. Run it by class name first.</p>
   <pre><code>[CriticalAsserts]

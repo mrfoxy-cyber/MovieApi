@@ -24,6 +24,20 @@
 
   <aside><strong>Start at the call site.</strong> Look for <code>services.Reviews.CreateReviewAsync</code> in <code>ReviewsV2Controller</code>. Put a breakpoint in <code>ServiceTransaction.InvokeAndSaveAsync</code> to see one complete attempt. The service itself never calls save.</aside>
 
+  <h2 id="validator-lifetimes">What do two requests share?</h2>
+  <p>Imagine two requests editing different movies at the same time. Both use the same validators. Each unit of work reads its own change tracker, so the two saves supply different <a href="change-frontier.html">frontiers</a>.</p>
+  <a href="validator-lifetimes.svg"><img src="validator-lifetimes.svg" style="display:block;max-width:100%;height:auto;margin:1rem auto" alt="Requests A and B have separate units of work, contexts and frontiers. Both pass their own edits to the same ValidationService and BusinessRuleValidator." /></a>
+  <table>
+    <thead><tr><th>Lifetime</th><th>What happens during a write</th></tr></thead>
+    <tbody>
+      <tr><td>Singleton</td><td><code>ValidationService</code> checks fields and <code>BusinessRuleValidator</code> evaluates policy. Both accept concurrent calls and keep no fields for request data.</td></tr>
+      <tr><td>Scoped</td><td>Each request resolves its own <code>UnitOfWork</code> and <code>MovieContext</code>. The review worker opens a new scope per run.</td></tr>
+      <tr><td>Transaction</td><td>The unit of work caches the settings it reads for the current transaction. A settings edit or a transaction reset invalidates that copy.</td></tr>
+      <tr><td>Save attempt</td><td>Each attempt creates its own frontier, plans and error collections. A retry rebuilds them from the new attempt.</td></tr>
+    </tbody>
+  </table>
+  <aside><strong>When extending a validator,</strong> pass in the facts it needs. Capturing a repository or a context would tie every request to the same scoped object. See <a href="add-business-rule.html#general-rules">keeping business rules general</a>.</aside>
+
   <h2>Why the attribute changes the call</h2>
   <p><code>ServiceManager.Create</code> wraps each service that can write in a proxy. The controller calls the interface. The proxy maps that interface method to its implementation and checks for <code>[UnitOfWork]</code>. It caches the dispatch instructions while each request keeps its own service and unit of work.</p>
   <pre><code>[UnitOfWork]
