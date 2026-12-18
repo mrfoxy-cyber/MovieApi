@@ -9,7 +9,6 @@ using Authentication.Login;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Authorization.Infrastructure;
 using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
@@ -104,16 +103,12 @@ public class LoginTests
         Assert.Equal(1, verifier.Calls);
     }
 
-    private static AuthorizationHandlerContext AdminCheck(HttpContext? request) =>
-        new([new RolesAuthorizationRequirement(["Admin"])],
-            new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, "42")], "Test")),
-            request);
-
     [Fact]
-    public async Task MissingHttpContextFailsBeforeRoleLookup()
+    public async Task MissingSubjectFailsBeforeRoleLookup()
     {
         var roles = new TestRoles { Current = ["Admin"] };
-        var context = AdminCheck(null);
+        var user = new ClaimsPrincipal(new ClaimsIdentity("Test"));
+        var context = new AuthorizationHandlerContext([new RolesAuthorizationRequirement(["Admin"])], user, resource: null);
 
         await new RoleAuthorizationHandler(roles).HandleAsync(context);
 
@@ -122,19 +117,19 @@ public class LoginTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task RoleLookupReceivesTheRequestToken(bool canCancel)
+    [InlineData("Admin", true)]
+    [InlineData("Editor", false)]
+    public async Task RoleChecksUseCurrentMembershipWithoutAnHttpRequest(string currentRole, bool allowed)
     {
-        using var source = new CancellationTokenSource();
-        var token = canCancel ? source.Token : CancellationToken.None;
-        var context = AdminCheck(new DefaultHttpContext { RequestAborted = token });
-        var roles = new TestRoles { Current = ["Admin"] };
+        var roles = new TestRoles { Current = [currentRole] };
+        var user = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, "42")], "Test"));
+        var context = new AuthorizationHandlerContext([new RolesAuthorizationRequirement(["Admin"])], user, resource: null);
 
         await new RoleAuthorizationHandler(roles).HandleAsync(context);
 
-        Assert.True(context.HasSucceeded);
-        Assert.Equal(token, roles.RequestToken);
+        Assert.Equal(allowed, context.HasSucceeded);
+        Assert.Equal(!allowed, context.HasFailed);
+        Assert.Equal(1, roles.Calls);
     }
 
     private sealed class TestVerifier : ICredentialVerifier
@@ -153,12 +148,10 @@ public class LoginTests
     {
         public int Calls { get; private set; }
         public string[] Current { get; set; } = [];
-        public CancellationToken RequestToken { get; private set; }
 
-        public Task<IReadOnlyCollection<string>> GetRolesAsync(string subject, CancellationToken cancellationToken)
+        public Task<IReadOnlyCollection<string>> GetRolesAsync(string subject)
         {
             Assert.Equal("42", subject);
-            RequestToken = cancellationToken;
             Calls++;
             return Task.FromResult<IReadOnlyCollection<string>>(Current);
         }

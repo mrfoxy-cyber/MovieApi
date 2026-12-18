@@ -51,10 +51,11 @@ use a standards-based identity provider following
 MovieAPI registers [RoleAuthorizationHandler](Authorization/RoleAuthorizationHandler.cs)
 as a scoped `IAuthorizationHandler` and supplies an `IRoleLookup`. This is optional
 for other hosts. See [Program.cs](../MovieAPI/Program.cs) for the registrations.
-Role checks require an `HttpContext` and fail without one. The handler passes
-`RequestAborted` to the lookup along with the mapped subject ID.
-It reads current roles once per authorization
-evaluation that needs roles. A negative decision overrides even a stale role claim.
+The handler calls `GetRolesAsync(subject)` once per authorization evaluation
+that needs roles. It only passes the verified account ID. The lookup manages
+its own timeouts and cancellation. The in-memory demo completes immediately.
+
+A negative decision overrides even a stale role claim.
 It leaves `User` unchanged. Use declarative role requirements because
 `User.IsInRole` only sees claims already on the principal.
 

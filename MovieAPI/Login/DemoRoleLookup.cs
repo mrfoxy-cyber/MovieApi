@@ -4,7 +4,7 @@ namespace MovieAPI.Login;
 
 internal sealed class DemoRoleLookup(IHostEnvironment environment) : IRoleLookup
 {
-    public Task<IReadOnlyCollection<string>> GetRolesAsync(string subject, CancellationToken cancellationToken)
+    public Task<IReadOnlyCollection<string>> GetRolesAsync(string subject)
     {
         IReadOnlyCollection<string> roles = environment.IsDevelopment() && subject == DemoCredentialVerifier.AccountId
             ? ["Admin"]

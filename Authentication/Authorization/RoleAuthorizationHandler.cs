@@ -1,14 +1,14 @@
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Authorization.Infrastructure;
-using Microsoft.AspNetCore.Http;
 
 namespace Authentication.Authorization;
 
 /// <summary>Look up current membership by the verified account ID.</summary>
+/// <remarks>Implementations manage their own timeouts and cancellation.</remarks>
 public interface IRoleLookup
 {
-    Task<IReadOnlyCollection<string>> GetRolesAsync(string subject, CancellationToken cancellationToken);
+    Task<IReadOnlyCollection<string>> GetRolesAsync(string subject);
 }
 
 /// <summary>Runs only for requirements such as [Authorize(Roles = "Admin")].</summary>
@@ -27,13 +27,7 @@ public sealed class RoleAuthorizationHandler(IRoleLookup lookup) : IAuthorizatio
             return;
         }
 
-        if (context.Resource is not HttpContext httpContext)
-        {
-            context.Fail(new AuthorizationFailureReason(this, "Role authorization requires an HTTP request."));
-            return;
-        }
-
-        var roles = await lookup.GetRolesAsync(subject, httpContext.RequestAborted);
+        var roles = await lookup.GetRolesAsync(subject);
         foreach (var requirement in requirements)
         {
             if (!requirement.AllowedRoles.Intersect(roles, StringComparer.Ordinal).Any())
