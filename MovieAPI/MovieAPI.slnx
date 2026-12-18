@@ -1,4 +1,5 @@
 <Solution>
+  <Project Path="../Authentication/Authentication.csproj" />
   <Project Path="../MovieAPI.Contracts/MovieAPI.Contracts.csproj" Id="e0f219c2-421f-4302-9e3d-13609d247f1b" />
   <Project Path="../MovieAPI.Core/MovieAPI.Core.csproj" Id="d165736a-46d5-4aa8-bf22-2619f081022b" />
   <Project Path="../MovieAPI.Data/MovieAPI.Data.csproj" Id="3ff92e33-d059-4cce-8059-bfddb7fc4475" />
