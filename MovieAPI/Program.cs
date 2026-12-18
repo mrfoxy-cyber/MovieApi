@@ -1,4 +1,5 @@
 using Asp.Versioning;
+using Authentication.Configuration;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using MovieAPI.BackgroundServices;
@@ -17,6 +18,8 @@ namespace MovieAPI
         public static async Task Main(string[] args)
         {
             var builder = WebApplication.CreateBuilder(args);
+            builder.Services.AddJwtSettings(builder.Configuration.GetSection("JwtSettings"));
+
             var connectionString = builder.Configuration.GetConnectionString("MovieContext") ?? throw new InvalidOperationException("Connection string 'MovieContext' not found.");
 
             builder.Services.AddDbContext<MovieContext>(options => options.UseSqlServer(connectionString));

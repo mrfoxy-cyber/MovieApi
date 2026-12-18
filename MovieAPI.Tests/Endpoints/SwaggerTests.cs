@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -27,6 +28,7 @@ public class SwaggerTests : DatabaseFixture
         await using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
         {
             builder.UseEnvironment("Development");
+            builder.UseSetting("JwtSettings:Secret", Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)));
             builder.UseSetting("ConnectionStrings:MovieContext", Db.Database.GetConnectionString());
             builder.ConfigureServices(services =>
             {

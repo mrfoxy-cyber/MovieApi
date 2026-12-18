@@ -38,6 +38,29 @@ public class ChangeFrontierTests
     }
 
     [Fact]
+    public void SharedValidatorsKeepConcurrentFrontiersAndResultsSeparate()
+    {
+        var validation = new ValidationService();
+        Parallel.For(1, 101, movieId =>
+        {
+            var invalidTitle = movieId % 2 == 0;
+            var changes = new ChangeFrontier
+            {
+                Titles = [new(movieId, invalidTitle ? " " : "Lights")],
+                ReleaseYears = [new(movieId, 2001)]
+            };
+
+            var errors = validation.ValidateFields(changes);
+            var plan = rules.PlanValidation(changes);
+            var refresh = rules.PlanReviewRefresh(plan, []);
+
+            Assert.Equal(invalidTitle, errors.Any());
+            Assert.Same(changes, plan.Changes);
+            Assert.Equal(movieId, Assert.Single(refresh.MovieIds));
+        });
+    }
+
+    [Fact]
     public void FieldAndBusinessChecksShareTheSameEditsAcrossNewAndExistingMovies()
     {
         var changes = new ChangeFrontier

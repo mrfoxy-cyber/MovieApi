@@ -1,3 +1,5 @@
+using System.Reflection;
+using Microsoft.Extensions.DependencyInjection;
 using MovieAPI.Contracts.BusinessRules;
 using MovieAPI.Contracts.Repositories;
 using MovieAPI.Contracts.Services;
@@ -83,6 +85,48 @@ public class ArchitectureTests
         Assert.All(typeof(UnitOfWork).GetConstructors(), constructor =>
             Assert.Contains(constructor.GetParameters(), parameter =>
                 parameter.ParameterType == contract && !parameter.IsOptional));
+    }
+
+    [Fact]
+    public void ScopesShareValidatorsButKeepSeparateUnitsOfWorkAndContexts()
+    {
+        using var provider = new ServiceCollection()
+            .AddDbContext<MovieContext>()
+            .AddMovieUnitOfWork()
+            .BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true });
+        using var first = provider.CreateScope();
+        using var second = provider.CreateScope();
+
+        AssertSingleton<IValidationService, ValidationService>();
+        AssertSingleton<IBusinessRuleValidator, BusinessRuleValidator>();
+        AssertScoped<IUnitOfwork>();
+        AssertScoped<MovieContext>();
+
+        void AssertSingleton<TContract, TImplementation>()
+            where TContract : class
+            where TImplementation : class, TContract
+        {
+            var shared = Assert.IsType<TImplementation>(first.ServiceProvider.GetRequiredService<TContract>());
+            Assert.Same(shared, second.ServiceProvider.GetRequiredService<TContract>());
+        }
+
+        void AssertScoped<T>() where T : class
+        {
+            var instance = first.ServiceProvider.GetRequiredService<T>();
+            Assert.Same(instance, first.ServiceProvider.GetRequiredService<T>());
+            Assert.NotSame(instance, second.ServiceProvider.GetRequiredService<T>());
+        }
+    }
+
+    [Theory]
+    [InlineData(typeof(ValidationService))]
+    [InlineData(typeof(BusinessRuleValidator))]
+    public void SharedValidatorsKeepNoStateBetweenCalls(Type validator)
+    {
+        // Even a readonly field could retain a mutable collection or a request's frontier.
+        var fields = validator.GetFields(BindingFlags.Instance | BindingFlags.Static |
+            BindingFlags.Public | BindingFlags.NonPublic);
+        Assert.DoesNotContain(fields, field => !field.IsLiteral);
     }
 
     [Fact]

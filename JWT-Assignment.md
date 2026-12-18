@@ -2,7 +2,7 @@
 
 **Goal** — Log in through Swagger, receive a signed JWT and use it to call a protected endpoint that greets the authenticated user.
 
-**Current state** — The independent library and its dependencies are in place. Login, token validation and the protected endpoint are still pending. Start with [Step 2](#step-2-configure-the-host).
+**Current state** — The host now loads and validates JWT settings. Login, token validation and the protected endpoint are still pending. On a new machine, [configure User Secrets](#development-key). Continue with [Step 3](#step-3-register-authentication-and-authorization).
 
 The lab brief *Laboration – JWT-autentisering* and its sample `AuthController.cs` define the two HTTP endpoints and the Swagger demonstration. The reusable library, project boundaries and automated checks below are MovieAPI design choices.
 
@@ -69,7 +69,7 @@ sequenceDiagram
 
 ### Step 2. Configure the host
 
-- [ ] Add a top-level `JwtSettings` section to [appsettings.json](MovieAPI/appsettings.json). Use `MovieAPI` for both issuer and audience in this lab because the API issues and accepts its own tokens.
+- [x] Add a top-level `JwtSettings` section to [appsettings.json](MovieAPI/appsettings.json). Use `MovieAPI` for both issuer and audience in this lab because the API issues and accepts its own tokens.
 
   ```json
   {
@@ -80,9 +80,24 @@ sequenceDiagram
   }
   ```
 
-- [ ] In Visual Studio, right-click **MovieAPI.Exercise5 → Manage User Secrets**. Store `JwtSettings:Secret` there. Keep the key out of Git, logs and screenshots. See [User Secrets in development](https://learn.microsoft.com/en-us/aspnet/core/security/app-secrets?view=aspnetcore-10.0).
-- [ ] Generate at least 32 random bytes for HS256. Store them as Base64 and decode once when loading settings. Use the same key bytes for issuance and validation.
-- [ ] Validate the settings at startup. Reject missing issuer, audience, malformed Base64 or a short key without printing the secret. Give automated tests their own key.
+- [x] Initialize User Secrets on the web host and store `JwtSettings:Secret` outside the repository.
+- [x] Generate 32 random bytes for HS256. Store them as Base64 and decode once in [JwtSettings](Authentication/Configuration/JwtSettings.cs).
+- [x] Reject missing settings, malformed Base64 and short keys [during startup](MovieAPI/Program.cs). Give HTTP tests independent keys. See [configuration tests](MovieAPI.Tests/Configuration/JwtSettingsTests.cs).
+
+#### Development key
+
+The host's `UserSecretsId` identifies a file under your Windows user profile. The ID is shared in Git. Each developer generates a separate key. In Visual Studio, right-click **MovieAPI.Exercise5 → Manage User Secrets** to inspect the local file. Keep its contents out of logs and screenshots.
+
+On a new machine, run this once from the repository root in PowerShell 7 **only if the key is missing**. Running it again replaces the existing key.
+
+```powershell
+$key = [System.Security.Cryptography.RandomNumberGenerator]::GetBytes(32)
+@{ 'JwtSettings:Secret' = [Convert]::ToBase64String($key) } |
+    ConvertTo-Json -Compress |
+    dotnet user-secrets set --project MovieAPI/MovieAPI.Exercise5.csproj
+```
+
+In Development, `WebApplication.CreateBuilder` combines JSON configuration and [User Secrets](https://learn.microsoft.com/en-us/aspnet/core/security/app-secrets?view=aspnetcore-10.0). The library receives the combined section and keeps one validated key for the host's lifetime. Restart the host after changing settings. User Secrets stores plain text. Outside Development, supply the key through a secure configuration provider such as a secret store that provides `JwtSettings:Secret`.
 
 ### Step 3. Register authentication and authorization
 

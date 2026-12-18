@@ -9,7 +9,7 @@ See the [JWT lab architecture and implementation checklist](JWT-Assignment.md) f
 Use the .NET 10 SDK and SQL Server. The checked-in configuration uses Windows LocalDB. Run the commands from the repository root.
 
 1. Open [MovieAPI.slnx](MovieAPI/MovieAPI.slnx) or run `dotnet build MovieAPI/MovieAPI.slnx`.
-2. Check `ConnectionStrings:MovieContext` in [appsettings.json](MovieAPI/appsettings.json). To use another development database, set `ConnectionStrings__MovieContext` in the launch environment. Development startup adds sample data and starts the review worker.
+2. [Set the JWT development key](JWT-Assignment.md#development-key) once per machine. Check `ConnectionStrings:MovieContext` in [appsettings.json](MovieAPI/appsettings.json). To use another development database, set `ConnectionStrings__MovieContext` in the launch environment. Development startup adds sample data and starts the review worker.
 3. [Apply the existing migrations](Database-Migrations-Guide.md#apply-existing-migrations) before starting the API. Startup expects the schema to exist.
 4. Run `dotnet run --project MovieAPI/MovieAPI.Exercise5.csproj --launch-profile https`.
 5. Open [Swagger UI](https://localhost:7262/swagger/) or try [MovieAPI.http](MovieAPI/MovieAPI.http). Start with `GET /api/v2/movies` and use an ID from the result for the other requests.

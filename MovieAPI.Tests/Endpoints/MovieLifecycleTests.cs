@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.Hosting;
@@ -29,6 +30,7 @@ public class MovieLifecycleTests : DatabaseFixture
         new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
         {
             builder.UseEnvironment("Development");
+            builder.UseSetting("JwtSettings:Secret", Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)));
             builder.UseSetting("ConnectionStrings:MovieContext", Db.Database.GetConnectionString());
             builder.ConfigureServices(services =>
             {

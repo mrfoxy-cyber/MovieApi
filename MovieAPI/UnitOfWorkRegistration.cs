@@ -9,9 +9,9 @@ namespace MovieAPI;
 
 public static class UnitOfWorkRegistration
 {
-    /// <summary>Register both kinds of validation with the unit of work. The caller supplies MovieContext and optionally a clock.</summary>
+    /// <summary>Share stateless validators across scopes. Each scoped unit of work owns its transaction state.</summary>
     public static IServiceCollection AddMovieUnitOfWork(this IServiceCollection services) =>
-        services.AddScoped<IValidationService, ValidationService>()
-            .AddScoped<IBusinessRuleValidator, BusinessRuleValidator>()
+        services.AddSingleton<IValidationService, ValidationService>()
+            .AddSingleton<IBusinessRuleValidator, BusinessRuleValidator>()
             .AddScoped<IUnitOfwork, UnitOfWork>();
 }
