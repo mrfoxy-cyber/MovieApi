@@ -7,6 +7,11 @@ signing secrets, credential verification and domain-specific rules.
 Build the library independently from this directory with `dotnet build`.
 Adding a project reference alone leaves authentication disabled.
 
+The default lab host issues and validates HS256 tokens in one process. For
+independently deployed validators, follow [RS256 key rotation](KeyRotation.md).
+The remote mode obtains public keys over HTTPS and acknowledges installation
+before the issuer starts signing with the next private key.
+
 ## Register the handler in a host
 
 ```csharp
@@ -37,7 +42,7 @@ in the host. Return `null` for rejection or a `VerifiedIdentity` containing the
 stable account ID and display name from the same credential check.
 
 [IJwtLogin.AuthenticateAsync](Login/JwtLogin.cs) calls the verifier once and
-passes the snapshot to a private signing method. The scoped login service
+passes the snapshot to the registered signing delegate. The scoped login service
 can use a scoped verifier, while every request shares the validated settings.
 The signed JWT carries the subject and name for 30 minutes. Its payload is
 readable. Keep passwords and private account data out of it.

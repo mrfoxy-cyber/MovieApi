@@ -13,13 +13,23 @@ public static class JwtAuthenticationRegistration
     public static IServiceCollection AddJwtAuthentication(this IServiceCollection services, IConfigurationSection section)
     {
         services.AddJwtSettings(section);
+        return services.AddBearer<JwtSettings>(settings => settings, (parameters, settings) =>
+        {
+            parameters.ValidAlgorithms = [SecurityAlgorithms.HmacSha256];
+            parameters.IssuerSigningKey = settings.SigningKey;
+        });
+    }
+
+    internal static IServiceCollection AddBearer<T>(this IServiceCollection services, Func<T, JwtTarget> target,
+        Action<TokenValidationParameters, T> configureKeys) where T : class
+    {
         services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
             .AddJwtBearer();
 
-        // The handler looks up its options by scheme name. DI supplies the same key to the issuer.
         services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme)
-            .Configure<JwtSettings>((options, settings) =>
+            .Configure<T>((options, source) =>
             {
+                var settings = target(source);
                 options.IncludeErrorDetails = false;
                 options.SaveToken = false;
                 // Map the JWT subject (sub) to ClaimTypes.NameIdentifier.
@@ -27,9 +37,7 @@ public static class JwtAuthenticationRegistration
                 options.TokenValidationParameters = new TokenValidationParameters
                 {
                     RequireSignedTokens = true,
-                    ValidAlgorithms = [SecurityAlgorithms.HmacSha256],
                     ValidateIssuerSigningKey = true,
-                    IssuerSigningKey = settings.SigningKey,
 
                     ValidateIssuer = true,
                     ValidIssuer = settings.Issuer,
@@ -39,9 +47,10 @@ public static class JwtAuthenticationRegistration
 
                     RequireExpirationTime = true,
                     ValidateLifetime = true,
-                    // This lab issues and validates tokens on the same host.
+                    // Separate hosts must synchronize their clocks.
                     ClockSkew = TimeSpan.Zero
                 };
+                configureKeys(options.TokenValidationParameters, source);
             });
 
         return services;
@@ -49,6 +58,19 @@ public static class JwtAuthenticationRegistration
 
     /// <summary>Enable login in hosts that issue their own lab tokens.</summary>
     public static IServiceCollection AddJwtLogin<TVerifier>(this IServiceCollection services)
+        where TVerifier : class, ICredentialVerifier
+    {
+        services.AddSingleton<IssueToken>(sp =>
+        {
+            var settings = sp.GetRequiredService<JwtSettings>();
+            var clock = sp.GetRequiredService<TimeProvider>();
+            var credentials = new SigningCredentials(settings.SigningKey, SecurityAlgorithms.HmacSha256);
+            return identity => JwtToken.Write(identity, settings, credentials, clock.GetUtcNow());
+        });
+        return services.AddLogin<TVerifier>();
+    }
+
+    internal static IServiceCollection AddLogin<TVerifier>(this IServiceCollection services)
         where TVerifier : class, ICredentialVerifier
     {
         services.TryAddSingleton(TimeProvider.System);

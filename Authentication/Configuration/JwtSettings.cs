@@ -3,17 +3,30 @@ using Microsoft.IdentityModel.Tokens;
 
 namespace Authentication.Configuration;
 
-internal sealed class JwtSettings
+internal class JwtTarget
 {
     public string Issuer { get; }
     public string Audience { get; }
+
+    public JwtTarget(IConfigurationSection section)
+    {
+        Issuer = Required(section, nameof(Issuer));
+        Audience = Required(section, nameof(Audience));
+    }
+
+    internal static string Required(IConfigurationSection section, string name) =>
+        string.IsNullOrWhiteSpace(section[name])
+            ? throw new InvalidOperationException($"{section.Path}:{name} is required.")
+            : section[name]!;
+}
+
+internal sealed class JwtSettings : JwtTarget
+{
     public SymmetricSecurityKey SigningKey { get; }
 
-    public JwtSettings(IConfigurationSection section)
+    public JwtSettings(IConfigurationSection section) : base(section)
     {
-        Issuer = Required(nameof(Issuer));
-        Audience = Required(nameof(Audience));
-        var secret = Required("Secret");
+        var secret = Required(section, "Secret");
 
         byte[] key;
         try
@@ -29,13 +42,5 @@ internal sealed class JwtSettings
             throw new InvalidOperationException($"{section.Path}:Secret must decode to at least 32 bytes for HS256.");
 
         SigningKey = new SymmetricSecurityKey(key);
-
-        string Required(string name)
-        {
-            var value = section[name];
-            if (string.IsNullOrWhiteSpace(value))
-                throw new InvalidOperationException($"{section.Path}:{name} is required.");
-            return value;
-        }
     }
 }

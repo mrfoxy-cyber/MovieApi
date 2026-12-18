@@ -10,6 +10,16 @@
         "ASPNETCORE_ENVIRONMENT": "Development"
       }
     },
+    "remote": {
+      "commandName": "Project",
+      "applicationUrl": "https://localhost:7262",
+      "environmentVariables": {
+        "ASPNETCORE_ENVIRONMENT": "Development",
+        "JwtSettings__Mode": "Remote",
+        "JwtSettings__Issuer": "https://localhost:7263",
+        "JwtSettings__InstanceId": "movies"
+      }
+    },
     "https": {
       "commandName": "Project",
       "dotnetRunMessages": true,

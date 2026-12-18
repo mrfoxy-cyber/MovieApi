@@ -24,9 +24,21 @@ namespace MovieAPI
         {
             var builder = WebApplication.CreateBuilder(args);
             builder.Services.AddSingleton(TimeProvider.System);
-            builder.Services.AddJwtAuthentication(builder.Configuration.GetSection("JwtSettings"));
-            builder.Services.AddJwtLogin<DemoCredentialVerifier>();
-            builder.Services.AddScoped<AuthenticateUser>(sp => sp.GetRequiredService<IJwtLogin>().AuthenticateAsync);
+            var jwt = builder.Configuration.GetSection("JwtSettings");
+            var remote = jwt["Mode"] switch
+            {
+                null or "Local" => false,
+                "Remote" => true,
+                _ => throw new InvalidOperationException("JwtSettings:Mode must be Local or Remote.")
+            };
+            if (remote)
+                builder.Services.AddRemoteJwtValidation(jwt);
+            else
+            {
+                builder.Services.AddJwtAuthentication(jwt);
+                builder.Services.AddJwtLogin<DemoCredentialVerifier>();
+                builder.Services.AddScoped<AuthenticateUser>(sp => sp.GetRequiredService<IJwtLogin>().AuthenticateAsync);
+            }
 
             builder.Services.AddAuthorization(options =>
             {
@@ -39,7 +51,8 @@ namespace MovieAPI
             var connectionString = builder.Configuration.GetConnectionString("MovieContext") ?? throw new InvalidOperationException("Connection string 'MovieContext' not found.");
 
             builder.Services.AddDbContext<MovieContext>(options => options.UseSqlServer(connectionString));
-            builder.Services.AddHostedService<ReviewRefreshService>();
+            if (builder.Configuration.GetValue("ReviewRefresh:Enabled", true))
+                builder.Services.AddHostedService<ReviewRefreshService>();
             builder.Services.AddMovieUnitOfWork();
             builder.Services.AddScoped<IPersonService>(sp => sp.GetRequiredService<IServiceManager>().Persons);
             builder.Services.AddScoped<IActorService>(sp => sp.GetRequiredService<IServiceManager>().Actors);
@@ -51,6 +64,7 @@ namespace MovieAPI
 
             builder.Services.AddControllers(options =>
             {
+                if (remote) options.Conventions.Add(new ExternalLoginConvention());
                 options.ReturnHttpNotAcceptable = true;
                 options.Filters.Add<ControllerTimingFilter>();
                 options.Filters.Add(new ProducesResponseTypeAttribute(typeof(ProblemDetails), StatusCodes.Status406NotAcceptable));
@@ -98,6 +112,7 @@ namespace MovieAPI
             app.UseAuthentication();
             app.UseAuthorization();
 
+            if (remote) app.MapSigningKeyReadiness();
             app.MapControllers();
 
             await app.RunAsync();

@@ -30,6 +30,7 @@ To follow links into the generated catalogue and its test scenarios, open the
 | MovieAPI.Data | EF Core mapping, queries, transactions, migrations and SQL procedures | Contracts, Core |
 | MovieApi.Presentation | Controllers, JSON Patch conversion, versioned responses and HTTP errors | Contracts, Core |
 | Authentication | Signs verified identities, validates bearer tokens and checks roles on demand. See the [JWT lab](../JWT-Assignment.md). | None |
+| MovieAPI.Issuer | Optional independent RS256 issuer. See the [key rotation demo](../Authentication/KeyRotation.md). | Authentication |
 | MovieAPI.Exercise5 | Application startup, dependency injection, scheduled work and OpenAPI | Composes the application |
 
 [Program](Program.cs) calls [AddMovieUnitOfWork](UnitOfWorkRegistration.cs) to register

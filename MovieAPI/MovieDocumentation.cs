@@ -141,7 +141,9 @@ internal static class MovieDocumentation
 
         // Declare the scheme only in documents that have a protected operation.
         const string bearer = JwtBearerDefaults.AuthenticationScheme;
-        var document = context.Document;
+        var document = context.Document ?? throw new InvalidOperationException("Missing OpenAPI document.");
+        var jwt = context.ApplicationServices.GetRequiredService<IConfiguration>().GetSection("JwtSettings");
+        var login = jwt["Mode"] == "Remote" ? $"{jwt["Issuer"]!.TrimEnd('/')}/api/auth/login" : "/api/auth/login";
         document.Components ??= new OpenApiComponents();
         document.Components.SecuritySchemes ??= new Dictionary<string, IOpenApiSecurityScheme>();
         document.Components.SecuritySchemes.TryAdd(bearer, new OpenApiSecurityScheme
@@ -149,7 +151,7 @@ internal static class MovieDocumentation
             Type = SecuritySchemeType.Http,
             Scheme = "bearer",
             BearerFormat = "JWT",
-            Description = "Paste the token from POST /api/auth/login without quotes or the Bearer prefix."
+            Description = $"Paste the token from POST {login} without quotes or the Bearer prefix."
         });
 
         // An HTTP bearer requirement has no OAuth scopes. Swagger UI supplies the prefix.

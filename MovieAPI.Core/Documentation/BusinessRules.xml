@@ -10,6 +10,7 @@
         <row key="MovieAPI.Core">BusinessRuleSettings holds the configured limits. ChangeFrontier holds immutable edits for one save. The documentary rules share MovieLimitSnapshot and the review policy uses ReviewChangeSnapshot. Simple existence checks return only the facts needed for validation.</row>
         <row key="MovieAPI.Data">MovieRepository stages EF Core changes. TrackedChanges captures written fields and keys. PendingChangesReader fetches the stored facts requested by the validation plan. UnitOfWork owns the SQL Server transaction.</row>
         <row key="Authentication">The library signs verified account IDs and names, validates incoming JWTs and queries current roles only when a policy requires them. The host supplies the account and role checks. The library has no project references.</row>
+        <row key="MovieAPI.Issuer">Optional separate issuer for the rotation demo. It signs RS256 tokens and publishes public keys. Remote MovieAPI replicas acknowledge the installed keys before the issuer switches signing keys.</row>
         <row key="MovieAPI.Exercise5">Program registers the concrete implementations, JWT settings, the clock and the review worker. Development also enables Swagger and seeds sample data.</row>
       </table>
       <p>Presentation, Services and Data each reference Contracts and Core. Contracts references only Core within the solution. ArchitectureTests checks these dependencies and keeps HTTP, JSON and database libraries out of the three inner projects (Core, Contracts and Services).</p>

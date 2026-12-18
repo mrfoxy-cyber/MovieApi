@@ -4,6 +4,8 @@
 
 **Current state** — Steps 1–5 are complete. In Development, [try the login and greeting in Swagger UI](#demonstrate-the-assignment) or [use PowerShell](#try-it-locally). Existing movie routes remain public. On a new machine, [configure User Secrets](#development-key) first.
 
+The steps below use the original `https` profile. The optional [key rotation extension](Authentication/KeyRotation.md) moves login to MovieAPI.Issuer and runs MovieAPI as an RS256 validator. It uses a separate `remote` profile.
+
 The lab brief *Laboration – JWT-autentisering* and its sample `AuthController.cs` define the two HTTP endpoints and the Swagger demonstration. The reusable library, project boundaries and automated checks below are MovieAPI design choices.
 
 ## Architecture
