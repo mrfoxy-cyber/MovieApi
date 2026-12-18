@@ -29,7 +29,7 @@ To follow links into the generated catalogue and its test scenarios, open the
 | MovieAPI.Services | Use cases, standard validation, business policies and transaction coordination | Contracts, Core |
 | MovieAPI.Data | EF Core mapping, queries, transactions, migrations and SQL procedures | Contracts, Core |
 | MovieApi.Presentation | Controllers, JSON Patch conversion, versioned responses and HTTP errors | Contracts, Core |
-| Authentication | Loads and validates JWT settings supplied by the host. See the [JWT lab](../JWT-Assignment.md) for implementation status. | None |
+| Authentication | Signs verified identities, validates bearer tokens and checks roles on demand. See the [JWT lab](../JWT-Assignment.md). | None |
 | MovieAPI.Exercise5 | Application startup, dependency injection, scheduled work and OpenAPI | Composes the application |
 
 [Program](Program.cs) calls [AddMovieUnitOfWork](UnitOfWorkRegistration.cs) to register
@@ -148,9 +148,11 @@ These checks can run on the submitted values without loading stored rows or busi
 [ValidationService](../MovieAPI.Services/Validation/ValidationService.cs) checks annotations for
 movie and review service calls, including a proposed movie assembled by PATCH.
 `AddMovieWriteValidation` defers these DTO checks to the services so required fields
-and incomplete details can appear together in one response. Genre creation and
-renaming use `ValidateGenreName` before staging a change. A rename checks that the
-target exists first.
+and incomplete details can appear together in one response.
+
+For genre, actor and person updates, `[ApiController]` returns 400 for invalid
+fields before the service runs. For example, a blank genre name returns 400
+without a database lookup. A valid name for a missing genre returns 404.
 
 The unit of work also checks fields written by callers that bypass the API.
 [TrackedChanges](../MovieAPI.Data/ChangeTracking/TrackedChanges.cs)
@@ -191,8 +193,8 @@ from the first failing stage. Later stages depend on earlier checks passing.
 
 | Stage | Inputs and outcome |
 |---|---|
-| 1. Route target | For a bound request, a missing resource returns 404 before field checks. MVC handles unreadable bodies. |
-| 2. Fields | Check request annotations and complete detail groups. Direct saves check the written fields before any lookup. |
+| 1. Route target | Once MVC accepts a request, the service returns 404 if the resource is missing. |
+| 2. Fields | Movie and review services check deferred annotations and detail groups. Direct saves check the written fields before any lookup. |
 | 3. References | Resolve the genre and check requested keys. Same-save inserts can satisfy references. |
 | 4. Relationships | Check titles, cast membership and blocked deletions. One query checks both movie and budget ownership. |
 | 5. Minimum and review plan | Check the configured minimum for written amounts, then plan the refresh and lock affected movies. |
@@ -397,6 +399,10 @@ provider-specific tests. Direct SQL and direct `DbContext.SaveChangesAsync` bypa
 the Services checks. The review worker only reconciles review visibility.
 
 ## Routes
+
+The [JWT lab](../JWT-Assignment.md#try-it-locally) uses two unversioned paths.
+In Development, `POST /api/auth/login` returns a token for the demo account.
+Send it as a bearer token to `GET /api/securedata` for a personalized greeting.
 
 Use `/api/v2` as the prefix for these routes. The separate v3 API exposes only
 `GET /api/v3/movies/{id}`. Try the [HTTP examples](MovieAPI.http) against a development database.

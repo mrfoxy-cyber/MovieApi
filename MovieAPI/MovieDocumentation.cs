@@ -1,6 +1,8 @@
 using System.Text.Json.Nodes;
 using Asp.Versioning.OpenApi;
 using Asp.Versioning.OpenApi.Transformers;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.JsonPatch.SystemTextJson;
 using Microsoft.AspNetCore.Mvc.Controllers;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
@@ -27,6 +29,7 @@ internal static class MovieDocumentation
         options.Document.AddOperationTransformer(comments);
         options.Document.AddDocumentTransformer(comments);
         options.Document.AddSchemaTransformer(DescribeMovieInputAsync);
+        options.Document.AddOperationTransformer(DescribeBearerAuthenticationAsync);
         options.Document.AddOperationTransformer(DescribeOperationAsync);
         options.Document.AddDocumentTransformer((document, _, _) =>
         {
@@ -126,6 +129,35 @@ internal static class MovieDocumentation
                 _ => field.Description
             };
         }
+        return Task.CompletedTask;
+    }
+
+    private static Task DescribeBearerAuthenticationAsync(OpenApiOperation operation,
+        OpenApiOperationTransformerContext context, CancellationToken cancellationToken)
+    {
+        var metadata = context.Description.ActionDescriptor.EndpointMetadata;
+        if (metadata.OfType<IAllowAnonymous>().Any() || !metadata.OfType<IAuthorizeData>().Any())
+            return Task.CompletedTask;
+
+        // Declare the scheme only in documents that have a protected operation.
+        const string bearer = JwtBearerDefaults.AuthenticationScheme;
+        var document = context.Document;
+        document.Components ??= new OpenApiComponents();
+        document.Components.SecuritySchemes ??= new Dictionary<string, IOpenApiSecurityScheme>();
+        document.Components.SecuritySchemes.TryAdd(bearer, new OpenApiSecurityScheme
+        {
+            Type = SecuritySchemeType.Http,
+            Scheme = "bearer",
+            BearerFormat = "JWT",
+            Description = "Paste the token from POST /api/auth/login without quotes or the Bearer prefix."
+        });
+
+        // An HTTP bearer requirement has no OAuth scopes. Swagger UI supplies the prefix.
+        operation.Security ??= [];
+        operation.Security.Add(new OpenApiSecurityRequirement
+        {
+            [new OpenApiSecuritySchemeReference(bearer, document)] = []
+        });
         return Task.CompletedTask;
     }
 

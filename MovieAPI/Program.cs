@@ -1,5 +1,9 @@
+using System.Security.Claims;
 using Asp.Versioning;
+using Authentication.Authorization;
 using Authentication.Configuration;
+using Authentication.Login;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using MovieAPI.BackgroundServices;
@@ -7,6 +11,7 @@ using MovieAPI.Contracts.Repositories;
 using MovieAPI.Contracts.Services;
 using MovieAPI.Data;
 using MovieAPI.Data.Extensions;
+using MovieAPI.Login;
 using MovieAPI.Presentation;
 using MovieAPI.Presentation.Controllers;
 using MovieAPI.Services;
@@ -18,13 +23,22 @@ namespace MovieAPI
         public static async Task Main(string[] args)
         {
             var builder = WebApplication.CreateBuilder(args);
+            builder.Services.AddSingleton(TimeProvider.System);
             builder.Services.AddJwtAuthentication(builder.Configuration.GetSection("JwtSettings"));
-            builder.Services.AddAuthorization();
+            builder.Services.AddJwtLogin<DemoCredentialVerifier>();
+            builder.Services.AddScoped<AuthenticateUser>(sp => sp.GetRequiredService<IJwtLogin>().AuthenticateAsync);
+
+            builder.Services.AddAuthorization(options =>
+            {
+                options.AddPolicy("HasUserId", policy => policy.RequireAuthenticatedUser()
+                    .RequireClaim(ClaimTypes.NameIdentifier));
+            });
+            builder.Services.AddScoped<IRoleLookup, DemoRoleLookup>();
+            builder.Services.AddScoped<IAuthorizationHandler, RoleAuthorizationHandler>();
 
             var connectionString = builder.Configuration.GetConnectionString("MovieContext") ?? throw new InvalidOperationException("Connection string 'MovieContext' not found.");
 
             builder.Services.AddDbContext<MovieContext>(options => options.UseSqlServer(connectionString));
-            builder.Services.AddSingleton(TimeProvider.System);
             builder.Services.AddHostedService<ReviewRefreshService>();
             builder.Services.AddMovieUnitOfWork();
             builder.Services.AddScoped<IPersonService>(sp => sp.GetRequiredService<IServiceManager>().Persons);

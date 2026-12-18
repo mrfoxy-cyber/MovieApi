@@ -21,6 +21,43 @@ namespace MovieAPI.Tests.Endpoints;
 [Trait("TestType", "HTTP")]
 public class SwaggerTests : DatabaseFixture
 {
+    private static void VerifyBearerAuthentication(JsonElement document, int version)
+    {
+        Assert.False(document.TryGetProperty("security", out _));
+        var components = document.GetProperty("components");
+        if (version == 2)
+        {
+            var scheme = components.GetProperty("securitySchemes").GetProperty("Bearer");
+            Assert.Equal("http", scheme.GetProperty("type").GetString());
+            Assert.Equal("bearer", scheme.GetProperty("scheme").GetString());
+            Assert.Equal("JWT", scheme.GetProperty("bearerFormat").GetString());
+        }
+        else
+        {
+            Assert.False(components.TryGetProperty("securitySchemes", out _));
+        }
+
+        var secured = (from path in document.GetProperty("paths").EnumerateObject()
+                       from operation in path.Value.EnumerateObject()
+                       where operation.Value.ValueKind == JsonValueKind.Object
+                           && operation.Value.TryGetProperty("security", out _)
+                       select (Path: path.Name, Method: operation.Name, Requirements: operation.Value.GetProperty("security")))
+            .ToArray();
+        if (version == 3)
+        {
+            Assert.Empty(secured);
+            return;
+        }
+
+        var endpoint = Assert.Single(secured);
+        Assert.Equal("/api/securedata", endpoint.Path);
+        Assert.Equal("get", endpoint.Method);
+        var requirement = Assert.Single(endpoint.Requirements.EnumerateArray());
+        var bearer = Assert.Single(requirement.EnumerateObject());
+        Assert.Equal("Bearer", bearer.Name);
+        Assert.Empty(bearer.Value.EnumerateArray());
+    }
+
     [Fact]
     public async Task SwaggerServesSeparateDocumentsAndTheMovieExamplesWork()
     {
@@ -73,6 +110,7 @@ public class SwaggerTests : DatabaseFixture
                 Assert.DoesNotContain("/docs/review-refresh.svg", description);
             }
             var paths = document.GetProperty("paths");
+            VerifyBearerAuthentication(document, version);
             var tags = document.GetProperty("tags").EnumerateArray().ToDictionary(
                 tag => tag.GetProperty("name").GetString()!, tag => tag.GetProperty("description").GetString());
             string? GroupNote(string path)
@@ -168,6 +206,7 @@ public class SwaggerTests : DatabaseFixture
         Assert.DoesNotContain("No matching test found", guide);
         var v2 = documents[0];
         var v3 = documents[1];
+        Assert.True(v2.GetProperty("/api/auth/login").TryGetProperty("post", out _));
         await VerifyMovieExamplesAsync(client, v2);
         Assert.True(v2.TryGetProperty("/api/reports/movies/top5pergenre", out _));
         var averages = v2.GetProperty("/api/v2/reports/movies/average-ratings").GetProperty("get");

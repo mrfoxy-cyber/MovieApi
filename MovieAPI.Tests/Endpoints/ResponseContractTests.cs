@@ -33,7 +33,7 @@ public class ResponseContractTests
 
         Type[] expected = [typeof(ActorCreateDTO), typeof(ActorUpdateDTO), typeof(PersonUpdateDTO),
             typeof(GenreCreateDTO), typeof(GenreUpdateDTO), typeof(MovieCreateDTO), typeof(MovieUpdateDTO),
-            typeof(MovieDetailsUpdateDTO), typeof(ReviewCreateDTO)];
+            typeof(MovieDetailsUpdateDTO), typeof(ReviewCreateDTO), typeof(LoginRequest)];
         Assert.Equal(expected.OrderBy(t => t.Name), bodies.OrderBy(t => t.Name));
         Assert.All(bodies, type => Assert.Null(type.GetProperty("Id")));
     }

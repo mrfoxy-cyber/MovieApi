@@ -67,7 +67,6 @@ public class GenresV2Controller(IServiceManager services) : ServiceControllerBas
     /// <response code="409">The new genre would violate a documentary limit.</response>
     /// <response code="415">The request body has an unsupported media type.</response>
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
-    [TypeFilter<WriteTargetFilter>(Order = int.MinValue)]
     [HttpPut("{id:int}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]

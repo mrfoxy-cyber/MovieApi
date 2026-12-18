@@ -45,7 +45,7 @@ public class V2ControllerTests
         Assert.Equal(0, work.SaveCalls);
     }
 
-    private static TestUnitOfWork ExistingTargets() => new()
+    private static TestUnitOfWork WithExistingMovie() => new()
     {
         Movies = RepositoryStub.For<IMovieRepository>((method, _) =>
         {
@@ -53,10 +53,7 @@ public class V2ControllerTests
                 return Task.FromResult<MovieDTO?>(new() { Id = 7, Title = "Original", GenreId = 1, Year = 2024, Duration = 120 });
             Assert.Equal(nameof(IMovieRepository.AnyAsync), method);
             return Task.FromResult(true);
-        }),
-        Genres = RepositoryStub.For<IGenreRepository>((_, _) => Task.FromResult<GenreDTO?>(new() { Name = "Drama" })),
-        Actors = RepositoryStub.For<IActorRepository>((_, _) => Task.FromResult<ActorDTO?>(new() { Name = "A", LastName = "B" })),
-        Persons = RepositoryStub.For<IPersonRepository>((_, _) => Task.FromResult<PersonDTO?>(new() { Name = "A", LastName = "B" }))
+        })
     };
 
     [Theory]
@@ -64,10 +61,7 @@ public class V2ControllerTests
     [InlineData("PUT", "movies/99")]
     [InlineData("PUT", "movies/99/details")]
     [InlineData("POST", "movies/99/reviews")]
-    [InlineData("PUT", "genres/99")]
-    [InlineData("PUT", "actors/99")]
-    [InlineData("PUT", "persons/99")]
-    public async Task MissingTargetWinsOverInvalidFields(string method, string route)
+    public async Task MissingMovieWinsOverInvalidFields(string method, string route)
     {
         var work = new TestUnitOfWork
         {
@@ -76,10 +70,7 @@ public class V2ControllerTests
                 if (name == nameof(IMovieRepository.GetSummaryAsync)) return Task.FromResult<MovieDTO?>(null);
                 Assert.Equal(nameof(IMovieRepository.AnyAsync), name);
                 return Task.FromResult(false);
-            }),
-            Actors = RepositoryStub.For<IActorRepository>((_, _) => Task.FromResult<ActorDTO?>(null)),
-            Persons = RepositoryStub.For<IPersonRepository>((_, _) => Task.FromResult<PersonDTO?>(null)),
-            Genres = RepositoryStub.For<IGenreRepository>((_, _) => Task.FromResult<GenreDTO?>(null))
+            })
         };
         await using var app = await StartApp(work);
         using var client = app.GetTestClient();
@@ -87,11 +78,32 @@ public class V2ControllerTests
         {
             Content = JsonContent.Create(new
             {
-                title = " ", year = -1, name = " ", lastName = "", rating = 9,
+                title = " ", year = -1, rating = 9,
                 synopsis = "", languageId = 0, budgetAmount = -1, currencyId = 0
             })
         };
         using var response = await client.SendAsync(request);
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.Equal(0, work.SaveCalls);
+    }
+
+    [Theory]
+    [Trait("Priority", "Critical")]
+    [InlineData("genres/99")]
+    [InlineData("actors/99")]
+    [InlineData("persons/99")]
+    public async Task ValidUpdateReturnsNotFoundForMissingResource(string route)
+    {
+        var work = new TestUnitOfWork
+        {
+            Actors = RepositoryStub.For<IActorRepository>((_, _) => Task.FromResult<ActorDTO?>(null)),
+            Persons = RepositoryStub.For<IPersonRepository>((_, _) => Task.FromResult<PersonDTO?>(null)),
+            Genres = RepositoryStub.For<IGenreRepository>((_, _) => Task.FromResult<GenreDTO?>(null))
+        };
+        await using var app = await StartApp(work);
+        using var client = app.GetTestClient();
+        using var response = await client.PutAsJsonAsync($"/api/v2/{route}", new { name = "Alex", lastName = "Rivera" });
+
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
         Assert.Equal(0, work.SaveCalls);
     }
@@ -104,7 +116,7 @@ public class V2ControllerTests
     [InlineData("PUT", "genres/7", "Name")]
     public async Task RequiredTextRejectsNullAndEmptyBeforeSaving(string method, string route, string field)
     {
-        var work = ExistingTargets();
+        var work = WithExistingMovie();
         await using var app = await StartApp(work);
         using var client = app.GetTestClient();
         foreach (var value in new string?[] { null, "", "   " })
@@ -133,7 +145,7 @@ public class V2ControllerTests
     [InlineData("movies/7/reviews", "Comment", 2000)]
     public async Task OversizedTextReturnsAFieldErrorWithoutSaving(string route, string field, int limit)
     {
-        var work = ExistingTargets();
+        var work = WithExistingMovie();
         await using var app = await StartApp(work);
         using var client = app.GetTestClient();
         var input = new Dictionary<string, object?>
@@ -188,7 +200,7 @@ public class V2ControllerTests
     [InlineData("PUT", "/api/v2/persons/3", "LastName")]
     public async Task PersonAndActorRequestsRequireBothNames(string method, string path, string field)
     {
-        var work = ExistingTargets();
+        var work = new TestUnitOfWork();
         await using var app = await StartApp(work);
         using var client = app.GetTestClient();
         var body = new Dictionary<string, object?> { ["Name"] = "Alex", ["LastName"] = "Rivera" };
@@ -488,20 +500,21 @@ public class V2ControllerTests
 
     [Fact]
     [Trait("Priority", "High")]
-    public async Task VersionedRoutesAndRequestedReportAliasesAreRegistered()
+    public async Task VersionedRoutesReportAliasesAndLabEndpointsAreRegistered()
     {
         await using var app = await StartApp(new TestUnitOfWork());
         var actions = app.Services.GetRequiredService<IActionDescriptorCollectionProvider>().ActionDescriptors.Items;
         var routes = actions.Select(action => action.AttributeRouteInfo?.Template).ToList();
-        var reportAliases = new[]
+        var unversionedRoutes = new[]
         {
+            "api/auth/login", "api/securedata",
             "api/reports/movies/top5pergenre", "api/reports/movies/average-ratings",
             "api/reports/actors/most-active", "api/reports/movies/longest-per-country",
             "api/reports/movies/with-most-reviews", "api/reports/genres/popular"
         };
         Assert.All(routes, route => Assert.True(
-            route?.StartsWith("api/v{version:apiVersion}/", StringComparison.Ordinal) == true || reportAliases.Contains(route)));
-        Assert.All(reportAliases, route => Assert.Contains(route, routes));
+            route?.StartsWith("api/v{version:apiVersion}/", StringComparison.Ordinal) == true || unversionedRoutes.Contains(route)));
+        Assert.All(unversionedRoutes, route => Assert.Contains(route, routes));
 
         foreach (var route in new[]
         {

@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text;
@@ -38,6 +39,34 @@ public class MovieLifecycleTests : DatabaseFixture
                 services.AddScoped(_ => CreateContext());
             });
         });
+
+    [Fact]
+    public async Task LoginWithDevelopmentAccountAndUseTheTokenForSecureData()
+    {
+        await using var factory = CreateFactory();
+        using var client = factory.CreateClient(new() { BaseAddress = new Uri("https://localhost") });
+        using var anonymous = await client.GetAsync("/api/securedata");
+        Assert.Equal(HttpStatusCode.Unauthorized, anonymous.StatusCode);
+
+        using var incomplete = await client.PostAsJsonAsync("/api/auth/login", new { username = "admin" });
+        Assert.Equal(HttpStatusCode.BadRequest, incomplete.StatusCode);
+        foreach (var credentials in new[] { new { username = "admin", password = "wrong" },
+                                            new { username = "unknown", password = "hemligt" } })
+        {
+            using var rejected = await client.PostAsJsonAsync("/api/auth/login", credentials);
+            Assert.Equal(HttpStatusCode.Unauthorized, rejected.StatusCode);
+            Assert.False((await rejected.Content.ReadFromJsonAsync<JsonElement>()).TryGetProperty("token", out _));
+        }
+
+        using var login = await client.PostAsJsonAsync("/api/auth/login", new { username = "admin", password = "hemligt" });
+        Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+        Assert.True(login.Headers.CacheControl?.NoStore);
+        var result = await login.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("token", Assert.Single(result.EnumerateObject()).Name);
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", result.GetProperty("token").GetString());
+        var data = await client.GetFromJsonAsync<SecureDataResponse>("/api/securedata");
+        Assert.Equal("Grattis admin, du har nått en skyddad endpoint!", data!.Message);
+    }
 
     [Fact]
     public async Task CreateMovieAddDetailsCastAndReviewsThenEditAndDelete()

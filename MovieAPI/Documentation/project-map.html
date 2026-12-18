@@ -50,7 +50,8 @@
         <p>Program</p>
         <p>WebApplication</p>
         <p>HTTPS</p>
-        <p>Authorization</p>
+        <p>UseAuthentication · JWT bearer</p>
+        <p>UseAuthorization</p>
         <p>MapControllers</p>
       </details>
       <details>
@@ -61,11 +62,13 @@
         <p>IServiceManager</p>
         <p>ServiceManager.Create</p>
         <p>TimeProvider.System</p>
+        <p>AddJwtLogin · DemoCredentialVerifier</p>
+        <p>RoleAuthorizationHandler · DemoRoleLookup</p>
       </details>
       <details>
         <summary>Configuration</summary>
         <p>appsettings.json</p>
-        <p>Authentication · AddJwtSettings</p>
+        <p>Authentication · AddJwtAuthentication and AddJwtSettings</p>
         <p>JwtSettings · Issuer, Audience and Secret</p>
         <p>User Secrets in Development</p>
         <p>ConnectionStrings</p>
@@ -97,6 +100,11 @@
       <details>
         <summary>Controllers</summary>
         <details>
+          <summary>JWT lab</summary>
+          <p>AuthController · POST /api/auth/login</p>
+          <p>SecureDataController · GET /api/securedata</p>
+        </details>
+        <details>
           <summary>Movies</summary>
           <p>MoviesV2Controller</p>
           <p>Movie details</p>
@@ -124,7 +132,6 @@
       <details>
         <summary>Requests</summary>
         <p>MovieJson</p>
-        <p>WriteTargetFilter</p>
         <p>MoviePatchMapper</p>
         <p>MoviePatch</p>
         <p>Replacement&lt;T&gt;</p>
