@@ -2,6 +2,8 @@
 
 A .NET 10 Web API for movies, actors, genres, reviews and reports. The v2 API supports reads and writes. The v3 example exposes a compact, read-only movie lookup.
 
+See the [JWT lab architecture and implementation checklist](JWT-Assignment.md) for the authentication work in progress.
+
 ## Run locally
 
 Use the .NET 10 SDK and SQL Server. The checked-in configuration uses Windows LocalDB. Run the commands from the repository root.
