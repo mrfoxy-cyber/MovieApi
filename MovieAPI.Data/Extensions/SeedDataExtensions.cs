@@ -68,6 +68,7 @@ public static class SeedDataExtensions
             new MovieMetadata
             {
                 Title = "Lost in Time",
+                PosterPath = "posters/lost-in-time.png",
                 Year = 2021,
                 Duration = 6_000,
                 Country = "USA",
@@ -98,6 +99,7 @@ public static class SeedDataExtensions
             new MovieMetadata
             {
                 Title = "The Last Ferry",
+                PosterPath = "posters/the-last-ferry.png",
                 Year = 2022,
                 Duration = 5_400,
                 Country = "Sweden",
@@ -128,6 +130,7 @@ public static class SeedDataExtensions
             new MovieMetadata
             {
                 Title = "Signals at Dawn",
+                PosterPath = "posters/signals-at-dawn.png",
                 Year = 2023,
                 Duration = 6_600,
                 Country = "USA",
@@ -158,6 +161,7 @@ public static class SeedDataExtensions
             new MovieMetadata
             {
                 Title = "The Empty Platform",
+                PosterPath = "posters/the-empty-platform.png",
                 Year = 2024,
                 Duration = 6_240,
                 Country = "France",
@@ -188,6 +192,7 @@ public static class SeedDataExtensions
             new MovieMetadata
             {
                 Title = "Winter Letters",
+                PosterPath = "posters/winter-letters.png",
                 Year = 2025,
                 Duration = 6_900,
                 Country = "Sweden",
@@ -212,6 +217,7 @@ public static class SeedDataExtensions
             new MovieMetadata
             {
                 Title = "The Glass Harbor",
+                PosterPath = "posters/the-glass-harbor.png",
                 Year = 2024,
                 Duration = 7_800,
                 Country = "Sweden",
@@ -290,6 +296,7 @@ public static class SeedDataExtensions
             new MovieMetadata
             {
                 Title = "A Quiet Promise",
+                PosterPath = "posters/a-quiet-promise.png",
                 Year = 2023,
                 Duration = 7_200,
                 Country = "Norway",
@@ -338,6 +345,7 @@ public static class SeedDataExtensions
             new MovieMetadata
             {
                 Title = "The Blue Orchard",
+                PosterPath = "posters/the-blue-orchard.png",
                 Year = 2022,
                 Duration = 7_500,
                 Country = "France",
@@ -368,6 +376,7 @@ public static class SeedDataExtensions
             new MovieMetadata
             {
                 Title = "Before the Snow",
+                PosterPath = "posters/before-the-snow.png",
                 Year = 2021,
                 Duration = 7_200,
                 Country = "Sweden",
@@ -404,6 +413,7 @@ public static class SeedDataExtensions
             new MovieMetadata
             {
                 Title = "The Paper Bridge",
+                PosterPath = "posters/the-paper-bridge.png",
                 Year = 2025,
                 Duration = 6_600,
                 Country = "Japan",
@@ -434,6 +444,7 @@ public static class SeedDataExtensions
             new MovieMetadata
             {
                 Title = "A Place to Return",
+                PosterPath = "posters/a-place-to-return.png",
                 Year = 2020,
                 Duration = 8_100,
                 Country = "UK",
@@ -464,6 +475,7 @@ public static class SeedDataExtensions
             new MovieMetadata
             {
                 Title = "Unseen Summer",
+                PosterPath = "posters/unseen-summer.png",
                 Year = 2025,
                 Duration = 9_000,
                 Country = "France",
@@ -480,6 +492,7 @@ public static class SeedDataExtensions
             new MovieMetadata
             {
                 Title = "Orbit Nine",
+                PosterPath = "posters/orbit-nine.png",
                 Year = 2024,
                 Duration = 8_400,
                 Country = "USA",
@@ -516,6 +529,7 @@ public static class SeedDataExtensions
             new MovieMetadata
             {
                 Title = "Echoes of Europa",
+                PosterPath = "posters/echoes-of-europa.png",
                 Year = 2023,
                 Duration = 7_200,
                 Country = "Sweden",
@@ -546,6 +560,7 @@ public static class SeedDataExtensions
             new MovieMetadata
             {
                 Title = "The Silent Guest",
+                PosterPath = "posters/the-silent-guest.png",
                 Year = 2024,
                 Duration = 8_100,
                 Country = "UK",
@@ -582,6 +597,7 @@ public static class SeedDataExtensions
             new MovieMetadata
             {
                 Title = "Wild Rivers",
+                PosterPath = "posters/wild-rivers.png",
                 Year = 2024,
                 Duration = 5_400,
                 Country = "Sweden",
@@ -624,6 +640,7 @@ public static class SeedDataExtensions
             new MovieMetadata
             {
                 Title = "Beyond the Ice",
+                PosterPath = "posters/beyond-the-ice.png",
                 Year = 2025,
                 Duration = 6_600,
                 Country = "Norway",
@@ -654,6 +671,7 @@ public static class SeedDataExtensions
             new MovieMetadata
             {
                 Title = "Borderless Dreams",
+                PosterPath = "posters/borderless-dreams.png",
                 Year = 2025,
                 Duration = 15_000,
                 Country = null,

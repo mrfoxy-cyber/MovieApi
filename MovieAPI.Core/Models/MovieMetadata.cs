@@ -18,6 +18,7 @@
         public Genre Genre { get; set; } = null!; // Navigation property for genre
         public int Duration { get; set; } // Duration in seconds
         public string? Country { get; set; } // Optional production country
+        public string? PosterPath { get; set; }
 
         /// <include file="../Documentation/BusinessRules.xml" path="/businessRules/businessRule[@id='BR-002']" />
         public ICollection<Actor> Actors { get; set; } = new List<Actor>();

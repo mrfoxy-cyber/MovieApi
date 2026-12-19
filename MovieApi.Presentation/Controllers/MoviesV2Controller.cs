@@ -33,6 +33,7 @@ public class MoviesV2Controller(IServiceManager services) : ServiceControllerBas
     /// <param name="actorId">Actor ID for one acting identity. This is the ID returned by GET /api/v2/actors.</param>
     /// <param name="personId">Person ID from GET /api/v2/persons. Set withReviews=false for acting credits across stage names or withActors=false for active reviews by this person.</param>
     /// <param name="title">Exact movie title.</param>
+    /// <param name="search">Text anywhere in the movie title.</param>
     /// <param name="withActors">Defaults to true. Set to false to omit the cast. The actor filter still applies.</param>
     /// <param name="withReviews">Defaults to true. Set to false to omit active reviews.</param>
     /// <param name="withDetails">Defaults to true. Set to false to omit synopsis, languageId, language, budgetAmount, currencyId and currency.</param>
@@ -53,10 +54,11 @@ public class MoviesV2Controller(IServiceManager services) : ServiceControllerBas
         [FromQuery] bool withDetails = true,
         [FromQuery] string? stageName = null,
         [FromQuery] int? actorId = null,
-        [FromQuery] int? personId = null)
+        [FromQuery] int? personId = null,
+        [FromQuery] string? search = null)
     {
         var page = await services.Movies.GetMoviesAsync(genre, year, actor, title, paging,
-            withActors, withReviews, withDetails, stageName, actorId, personId);
+            withActors, withReviews, withDetails, stageName, actorId, personId, search);
         return Ok(page.ToPagedResponse(movie => movie.ToLookupResponse(withActors, withReviews, withDetails)));
     }
 

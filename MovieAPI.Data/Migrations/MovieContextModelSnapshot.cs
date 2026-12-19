@@ -321,6 +321,10 @@ namespace MovieAPI.Data.Migrations
                     b.Property<int>("GenreId")
                         .HasColumnType("int");
 
+                    b.Property<string>("PosterPath")
+                        .HasMaxLength(256)
+                        .HasColumnType("nvarchar(256)");
+
                     b.Property<string>("Title")
                         .IsRequired()
                         .HasMaxLength(450)
@@ -450,6 +454,9 @@ namespace MovieAPI.Data.Migrations
 
                     b.Property<int>("MovieId")
                         .HasColumnType("int");
+
+                    b.Property<string>("PosterPath")
+                        .HasColumnType("nvarchar(max)");
 
                     b.Property<string>("Synopsis")
                         .HasColumnType("nvarchar(max)");

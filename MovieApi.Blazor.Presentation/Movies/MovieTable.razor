@@ -13,12 +13,13 @@
         <tbody>
             @foreach (var movie in Items)
             {
-                <MovieRow @key="movie.Id" Movie="movie" />
+                <MovieRow @key="movie.Id" Movie="movie" OnOpen="OnOpen" />
             }
         </tbody>
     </table>
 </div>
 
 @code {
+    [Parameter, EditorRequired] public EventCallback<MovieSummaryResponse> OnOpen { get; set; }
     [Parameter, EditorRequired] public IReadOnlyList<MovieSummaryResponse> Items { get; set; } = [];
 }

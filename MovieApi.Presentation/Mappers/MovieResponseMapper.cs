@@ -15,7 +15,8 @@ public static class MovieResponseMapper
             Duration: movie.Duration,
             Country: movie.Country,
             GenreId: movie.GenreId,
-            Genre: movie.Genre
+            Genre: movie.Genre,
+            PosterUrl: movie.PosterPath
         );
     }
 

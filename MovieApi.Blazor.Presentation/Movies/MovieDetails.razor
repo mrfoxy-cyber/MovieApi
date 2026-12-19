@@ -1,0 +1,62 @@
+@inject MovieService Service
+
+<Modal Label="@Movie.Title" OnClose="OnClose">
+    <div class="summary">
+        <MoviePoster Movie="Movie" />
+        <div>
+            <h2>@Movie.Title</h2>
+            <p>@Movie.Year · <MovieRuntime Seconds="Movie.Duration" /></p>
+            <p>@Movie.Genre</p>
+            <p>@Movie.Country</p>
+        </div>
+    </div>
+    @if (failed)
+    {
+        <p role="alert">Couldn't load details. <button @onclick="Load">Try again</button></p>
+    }
+    else if (details is null)
+    {
+        <p role="status">Loading details…</p>
+    }
+    else
+    {
+        <p>@(details.Synopsis ?? "No synopsis yet.")</p>
+        @if (details.Language is not null)
+        {
+            <p class="language">@details.Language</p>
+        }
+        @if (details.Actors.Count > 0)
+        {
+            <h3>Cast</h3>
+            <p>@string.Join(", ", details.Actors.Select(a => a.StageName ?? $"{a.Name} {a.LastName}"))</p>
+        }
+        <h3>Reviews (@details.Reviews.Count)</h3>
+        @foreach (var review in details.Reviews)
+        {
+            <article>
+                <strong>@review.ReviewerName</strong> <span>★ @review.Rating/5</span>
+                <p>@review.Comment</p>
+            </article>
+        }
+    }
+</Modal>
+
+@code {
+    [Parameter, EditorRequired] public MovieSummaryResponse Movie { get; set; } = default!;
+    [Parameter, EditorRequired] public EventCallback OnClose { get; set; }
+    private MovieDetailsResponse? details;
+    private bool failed;
+
+    protected override Task OnInitializedAsync() => Load();
+
+    private async Task Load()
+    {
+        failed = false;
+        try { details = await Service.GetDetailsAsync(Movie.Id); }
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException
+                                   or System.Text.Json.JsonException or InvalidOperationException)
+        {
+            failed = true;
+        }
+    }
+}

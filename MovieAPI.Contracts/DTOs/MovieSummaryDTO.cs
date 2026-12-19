@@ -15,6 +15,7 @@ public class MovieSummaryDTO
     public int Year { get; set; }
     [Range(1, int.MaxValue)]
     public int Duration { get; set; }
+    public string? PosterPath { get; set; }
     [MaxLength(MovieMetadata.MaxCountryLength)]
     public string? Country { get => field; set => field = TextCleanup.Trim(value); }
     [Range(1, int.MaxValue)]

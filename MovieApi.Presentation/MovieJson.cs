@@ -39,6 +39,7 @@ public static class MovieJson
                 {
                     switch (property.Name)
                     {
+                        case "posterPath": property.ShouldSerialize = (_, _) => false; break;
                         case "reviewLimitNotice": property.ShouldSerialize = (_, value) => value != null; break;
                         case "actors": property.Order = 1; break;
                         case "reviews": property.Order = 2; break;

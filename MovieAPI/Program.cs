@@ -96,6 +96,7 @@ namespace MovieAPI
             }
 
             app.UseHttpsRedirection();
+            app.MapStaticAssets();
 
             app.UseStatusCodePages(async context =>
             {

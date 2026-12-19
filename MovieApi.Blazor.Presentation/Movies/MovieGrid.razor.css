@@ -1,0 +1,12 @@
+.grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, max(10rem, 17%)), 1fr));
+    align-items: start;
+    gap: clamp(1.4rem, 2.5vw, 2.1rem) clamp(.85rem, 1.7vw, 1.5rem);
+}
+@media (max-width: 35rem) {
+    .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 18rem) {
+    .grid { grid-template-columns: minmax(0, 1fr); }
+}

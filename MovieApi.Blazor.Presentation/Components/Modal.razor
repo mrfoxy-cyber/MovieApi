@@ -1,0 +1,22 @@
+@inject IJSRuntime JS
+
+<dialog @ref="dialog" aria-label="@Label">
+    <button class="dismiss" aria-label="Close" disabled="@Busy" @onclick="OnClose"><Icon Name="close" /></button>
+    @ChildContent
+</dialog>
+
+@code {
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+    [Parameter, EditorRequired] public RenderFragment ChildContent { get; set; } = default!;
+    [Parameter, EditorRequired] public EventCallback OnClose { get; set; }
+    [Parameter] public bool Busy { get; set; }
+    private ElementReference dialog;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        await using var module = await JS.InvokeAsync<IJSObjectReference>("import",
+            "./_content/MovieApi.Blazor.Presentation/Components/Modal.razor.js");
+        await module.InvokeVoidAsync("open", dialog);
+    }
+}

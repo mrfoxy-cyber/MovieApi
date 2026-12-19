@@ -1,0 +1,61 @@
+@inject MovieService Service
+
+<Modal Label="Add movie" OnClose="OnClose" Busy="saving">
+    <h2>Add movie</h2>
+    <form @onsubmit="Save" @onsubmit:preventDefault>
+        <label>Title<input required maxlength="450" @bind="title" /></label>
+        <div>
+            <label>Year<input type="number" min="1" max="3000" required @bind="year" /></label>
+            <label>Minutes<input type="number" min="1" max="35791394" required @bind="minutes" /></label>
+        </div>
+        <label>Genre
+            <select required @bind="genreId">
+                <option value="">Choose genre</option>
+                @foreach (var genre in Genres)
+                {
+                    <option value="@genre.Id">@genre.Name</option>
+                }
+            </select>
+        </label>
+        <label>Country (optional)<input maxlength="100" @bind="country" /></label>
+        @if (error is not null) { <p role="alert">@error</p> }
+        <button class="primary" type="submit" disabled="@saving">@(saving ? "Saving…" : "Save movie")</button>
+    </form>
+</Modal>
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<GenreResponse> Genres { get; set; } = [];
+    [Parameter, EditorRequired] public EventCallback OnClose { get; set; }
+    [Parameter, EditorRequired] public EventCallback<string> OnSaved { get; set; }
+    private string title = "";
+    private int? year, minutes, genreId;
+    private string? country, error;
+    private bool saving;
+
+    private async Task Save()
+    {
+        if (saving) return;
+        if (string.IsNullOrWhiteSpace(title) || year is null || minutes is null || genreId is null)
+        {
+            error = "Enter a title, year, duration and genre.";
+            return;
+        }
+
+        saving = true;
+        error = null;
+        var movie = new CreateMovieRequest(title.Trim(), year.Value, minutes.Value * 60, genreId.Value,
+            string.IsNullOrWhiteSpace(country) ? null : country.Trim());
+        try { await Service.CreateAsync(movie); }
+        catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.Conflict)
+        {
+            error = "A movie with that title already exists.";
+        }
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException)
+        {
+            error = "Couldn't save the movie. Check the fields and your connection.";
+        }
+        finally { saving = false; }
+
+        if (error is null) await OnSaved.InvokeAsync(movie.Title);
+    }
+}

@@ -14,6 +14,8 @@ public sealed class MovieLookupResponse(MovieSummaryResponse summary)
     public string? Country => summary.Country;
     public int? GenreId => summary.GenreId;
     public string? Genre => summary.Genre;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? PosterUrl => summary.PosterUrl;
 
     internal bool WithDetails { get; init; }
     public string? Synopsis { get; init; }

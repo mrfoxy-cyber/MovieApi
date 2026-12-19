@@ -12,7 +12,7 @@ namespace MovieAPI.Contracts.Repositories
         Task<bool> AnyAsync(int id);
         Task<PagedResult<MovieDTO>> GetFilteredAsync(string? genre, int? year, string? actor, string? title,
             PagingParameters paging, bool withActors = true, bool withReviews = true, bool withDetails = true,
-            string? stageName = null, int? actorId = null, int? personId = null);
+            string? stageName = null, int? actorId = null, int? personId = null, string? search = null);
         Task<MovieDTO?> GetSummaryAsync(int id);
         Task<int> CountActiveReviewsAsync(int id);
         Task LoadRelatedDataAsync(IReadOnlyList<MovieDTO> movies, bool withActors = true, bool withReviews = true,

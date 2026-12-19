@@ -1,0 +1,29 @@
+img, .placeholder {
+    display: block;
+    width: 100%;
+    aspect-ratio: 4 / 5;
+    object-fit: cover;
+    border-radius: .85rem;
+    background: var(--surface);
+}
+.placeholder {
+    display: grid;
+    place-items: center;
+    background:
+        radial-gradient(circle at 50% 34%, transparent 36%, #ffffff25 36.3%, transparent 37%),
+        linear-gradient(155deg, transparent 56%, #07081355 56.3%, #07081388 72%, transparent 72.3%),
+        linear-gradient(25deg, #14151d 15%, hsl(var(--hue) 42% 32%), hsl(var(--hue) 46% 15%));
+    color: #fff1d2;
+    text-align: center;
+    padding: 12%;
+    font: italic 600 clamp(1.15rem, 2vw, 1.9rem)/1.1 Georgia, serif;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    contain: size;
+}
+.placeholder span {
+    display: -webkit-box;
+    -webkit-line-clamp: 4;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}

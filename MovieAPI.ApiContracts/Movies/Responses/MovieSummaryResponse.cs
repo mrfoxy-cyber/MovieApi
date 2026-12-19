@@ -7,5 +7,6 @@ public sealed record MovieSummaryResponse(
     int Duration,
     string? Country,
     int? GenreId,
-    string? Genre
+    string? Genre,
+    string? PosterUrl = null
 );

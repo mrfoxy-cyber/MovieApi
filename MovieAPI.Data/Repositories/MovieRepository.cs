@@ -51,6 +51,7 @@ namespace MovieAPI.Data.Repositories
             Year = row.Year,
             Duration = row.Duration,
             Country = row.Country,
+            PosterPath = row.PosterPath,
             GenreId = row.GenreId,
             Genre = row.GenreName,
             Synopsis = row.Synopsis,
@@ -75,9 +76,15 @@ namespace MovieAPI.Data.Repositories
         /// </remarks>
         public async Task<PagedResult<MovieDTO>> GetFilteredAsync(string? genre, int? year, string? actor, string? title,
             PagingParameters paging, bool withActors = true, bool withReviews = true, bool withDetails = true,
-            string? stageName = null, int? actorId = null, int? personId = null)
+            string? stageName = null, int? actorId = null, int? personId = null, string? search = null)
         {
             var query = QueryMovies(withDetails);
+
+            if (!string.IsNullOrWhiteSpace(search))
+            {
+                var term = search.Trim();
+                query = query.Where(movie => movie.Title.Contains(term));
+            }
 
             if (!string.IsNullOrWhiteSpace(genre))
             {
@@ -151,6 +158,7 @@ namespace MovieAPI.Data.Repositories
                 Year = movie.Year,
                 Duration = movie.Duration,
                 Country = movie.Country,
+                PosterPath = movie.PosterPath,
                 GenreId = movie.GenreId,
                 Genre = movie.Genre.Name
             });

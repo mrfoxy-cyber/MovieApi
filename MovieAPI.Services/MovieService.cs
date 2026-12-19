@@ -23,9 +23,9 @@ internal sealed class MovieService(IUnitOfwork unitOfWork) : IMovieService
     public Task<PagedResult<MovieDTO>> GetMoviesAsync(string? genre = null, int? year = null,
         string? actor = null, string? title = null, PagingParameters? paging = null,
         bool withActors = true, bool withReviews = true, bool withDetails = true,
-        string? stageName = null, int? actorId = null, int? personId = null) =>
+        string? stageName = null, int? actorId = null, int? personId = null, string? search = null) =>
         unitOfWork.Movies.GetFilteredAsync(genre, year, actor, title, paging ?? new PagingParameters(),
-            withActors, withReviews, withDetails, stageName, actorId, personId);
+            withActors, withReviews, withDetails, stageName, actorId, personId, search);
 
     public Task<MovieDTO?> GetMovieByIdAsync(int id, bool withActors = false, bool withReviews = true,
         bool withDetails = true) =>

@@ -9,7 +9,8 @@ namespace MovieAPI.Contracts.Services
     {
         Task<PagedResult<MovieDTO>> GetMoviesAsync(string? genre = null, int? year = null, string? actor = null,
             string? title = null, PagingParameters? paging = null, bool withActors = true, bool withReviews = true,
-            bool withDetails = true, string? stageName = null, int? actorId = null, int? personId = null);
+            bool withDetails = true, string? stageName = null, int? actorId = null, int? personId = null,
+            string? search = null);
         Task<MovieDTO?> GetMovieByIdAsync(int id, bool withActors = false, bool withReviews = true, bool withDetails = true);
         Task<ServiceResult<bool>> PutMovieDetailsAsync(int id, MovieDetailsUpdateDTO request);
         Task<ServiceResult<bool>> DeleteMovieDetailsAsync(int id);

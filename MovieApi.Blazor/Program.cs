@@ -7,7 +7,7 @@ namespace MovieApi.Blazor
     public class Program
     {
         // Both routing systems need to discover pages in the Razor class library.
-        internal static readonly System.Reflection.Assembly[] PageAssemblies = [typeof(Counter).Assembly];
+        internal static readonly System.Reflection.Assembly[] PageAssemblies = [typeof(Movies).Assembly];
 
         public static void Main(string[] args)
         {

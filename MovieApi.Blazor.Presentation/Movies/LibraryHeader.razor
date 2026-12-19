@@ -1,0 +1,16 @@
+<header>
+    <a class="brand" href="/"><img src="film.svg" alt="" width="36" height="36" />Filmroom</a>
+    <label>
+        <Icon Name="search" />
+        <input type="search" aria-label="Search movies" placeholder="Search movies…" maxlength="450"
+               @bind:get="Search" @bind:set="SearchChanged.InvokeAsync" @bind:event="oninput" />
+    </label>
+    <button class="primary" @onclick="OnAdd" disabled="@Disabled"><Icon Name="plus" />Add movie</button>
+</header>
+
+@code {
+    [Parameter] public string Search { get; set; } = "";
+    [Parameter] public EventCallback<string> SearchChanged { get; set; }
+    [Parameter] public EventCallback OnAdd { get; set; }
+    [Parameter] public bool Disabled { get; set; }
+}

@@ -73,6 +73,7 @@ public class MovieContext(DbContextOptions<MovieContext> options) : DbContext(op
         // BR-001 finish
         modelBuilder.Entity<MovieMetadata>().Property(movie => movie.Country)
             .HasMaxLength(MovieAPI.Core.Models.MovieMetadata.MaxCountryLength);
+        modelBuilder.Entity<MovieMetadata>().Property(movie => movie.PosterPath).HasMaxLength(256);
 
         modelBuilder.Entity<Person>().Property(person => person.Name).HasMaxLength(TextLimits.PersonName);
         modelBuilder.Entity<Person>().Property(person => person.LastName).HasMaxLength(TextLimits.PersonName);

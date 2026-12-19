@@ -23,22 +23,22 @@ nav ::deep button {
     padding: .35rem .7rem;
     font: inherit;
     font-variant-numeric: tabular-nums;
-    border: 1px solid #cbd5e1;
+    border: 1px solid var(--pager-border, #cbd5e1);
     border-radius: .5rem;
-    color: #23395a;
-    background: white;
+    color: var(--pager-text, #23395a);
+    background: var(--pager-background, white);
     cursor: pointer;
 }
 
 nav ::deep button:enabled:not([aria-current]):hover {
-    background: #edf4ff;
-    border-color: #5d82ba;
+    background: var(--pager-hover, #edf4ff);
+    border-color: var(--pager-focus, #5d82ba);
 }
 
 nav ::deep button[aria-current="page"] {
-    color: white;
-    background: #194f99;
-    border-color: #194f99;
+    color: var(--pager-active-text, white);
+    background: var(--pager-active, #194f99);
+    border-color: var(--pager-active, #194f99);
     font-weight: 600;
     cursor: default;
 }
@@ -49,6 +49,6 @@ nav ::deep button:disabled {
 }
 
 nav ::deep button:focus-visible {
-    outline: 3px solid #3777cb;
+    outline: 3px solid var(--pager-focus, #3777cb);
     outline-offset: 2px;
 }

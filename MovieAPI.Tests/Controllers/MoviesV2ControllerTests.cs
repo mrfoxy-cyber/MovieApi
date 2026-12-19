@@ -27,10 +27,10 @@ public class MoviesV2ControllerTests
         var page = new PagedResult<MovieDTO>([item], 4, 2, 3);
         var service = ControllerTestServices.Returns<IMovieService, PagedResult<MovieDTO>>(
             nameof(IMovieService.GetMoviesAsync), page, "Drama", 2024, "Alex Rivera", "Example", paging,
-            true, true, true, null, null, 15);
+            true, true, true, null, null, 15, "amp");
         var controller = CreateController(service);
 
-        var response = await controller.GetMovies(paging, "Drama", 2024, "Alex Rivera", "Example", personId: 15);
+        var response = await controller.GetMovies(paging, "Drama", 2024, "Alex Rivera", "Example", personId: 15, search: "amp");
 
         var result = Assert.IsType<PagedResponse<MovieLookupResponse>>(Assert.IsType<OkObjectResult>(response.Result).Value);
         Assert.Equal((4, 2, 3, 2), (result.TotalItems, result.CurrentPage, result.PageSize, result.TotalPages));
@@ -42,12 +42,12 @@ public class MoviesV2ControllerTests
     {
         var paging = new PagingParameters { Page = 2, PageSize = 2 };
         var first = new MovieDTO { Id = 7, Title = "Example", Year = 2024, Duration = 6000,
-            Country = "Sweden", GenreId = 1, Genre = "Drama" };
+            Country = "Sweden", GenreId = 1, Genre = "Drama", PosterPath = "posters/example.png" };
         var second = new MovieDTO { Id = 9, Title = "Another", Year = 2025, Duration = 5400 };
         var page = new PagedResult<MovieDTO>([first, second], 5, 2, 2);
         var service = ControllerTestServices.Returns<IMovieService, PagedResult<MovieDTO>>(
             nameof(IMovieService.GetMoviesAsync), page, null, null, null, null, paging,
-            false, false, false, null, null, null);
+            false, false, false, null, null, null, null);
         var controller = CreateController(service);
 
         var response = await controller.GetMovies(paging, withActors: false, withReviews: false, withDetails: false);
@@ -58,7 +58,7 @@ public class MoviesV2ControllerTests
         var json = JsonSerializer.SerializeToElement(result, JsonSerializerOptions.Web);
         var summaries = json.Deserialize<PagedResponse<MovieSummaryResponse>>(JsonSerializerOptions.Web)!;
         Assert.Collection(summaries.Items,
-            item => Assert.Equal(new MovieSummaryResponse(7, "Example", 2024, 6000, "Sweden", 1, "Drama"), item),
+            item => Assert.Equal(new MovieSummaryResponse(7, "Example", 2024, 6000, "Sweden", 1, "Drama", "posters/example.png"), item),
             item => Assert.Equal(new MovieSummaryResponse(9, "Another", 2025, 5400, null, null, null), item));
     }
 

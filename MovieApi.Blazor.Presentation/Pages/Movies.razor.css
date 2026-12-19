@@ -1,19 +1,14 @@
 section {
-    max-width: 68rem;
-    margin: 0 auto;
-    padding: 1rem 0 2rem;
+    container-type: inline-size;
+    padding-bottom: 3rem;
+    --pager-text: var(--text);
+    --pager-background: var(--surface);
+    --pager-border: var(--border);
+    --pager-active: var(--accent);
+    --pager-active-text: var(--canvas);
+    --pager-hover: var(--hover);
+    --pager-focus: var(--accent);
 }
-
-h1 {
-    color: #142a48;
-    font-weight: 700;
-    letter-spacing: -.03em;
-}
-
-p {
-    color: #546882;
-}
-
-section ::deep nav {
-    margin-top: 1.25rem;
-}
+section ::deep nav { margin-top: 2rem; }
+p { padding: 1.5rem 0; }
+[role=status] { color: var(--muted); }

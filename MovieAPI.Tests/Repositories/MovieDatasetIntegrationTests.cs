@@ -14,6 +14,25 @@ namespace MovieAPI.Tests.Repositories;
 public class MovieDatasetIntegrationTests : DatabaseFixture
 {
     [Fact]
+    public async Task PosterFollowsMovieThroughRenameInSummaryAndDetails()
+    {
+        var movie = await CreateMovieAsync(movieKey: "m01", reviewCount: 1);
+        const string path = "posters/midnight-ferry.png";
+        await using var transaction = await Db.Database.BeginTransactionAsync();
+        await Db.MovieMetadata.Where(m => m.Id == movie.Id)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(m => m.PosterPath, path));
+        await Db.MovieMetadata.Where(m => m.Id == movie.Id)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(m => m.Title, "Ferry at Midnight"));
+
+        var repository = TestPersistence.Movies(Db);
+        var page = await repository.GetFilteredAsync(null, null, null, null, new PagingParameters(),
+            withActors: false, withReviews: false, withDetails: false, search: "at Mid");
+        Assert.Equal(path, Assert.Single(page.Items).PosterPath);
+        Assert.Equal(path, (await repository.GetDetailsAsync(movie.Id))!.PosterPath);
+        await transaction.RollbackAsync();
+    }
+
+    [Fact]
     public async Task MoviePageBatchesRequestedCollectionsAndSkipsUnrequestedQueries()
     {
         var movies = await CreateMoviesAsync("MixedGenres");

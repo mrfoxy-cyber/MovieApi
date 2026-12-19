@@ -1,0 +1,15 @@
+@if (!failed && !string.IsNullOrEmpty(Movie.PosterUrl))
+{
+    <img src="@Movie.PosterUrl" alt="" loading="lazy" @onerror="() => failed = true" />
+}
+else
+{
+    <span class="placeholder" style="--hue: @(Movie.Id * 97L % 360)" aria-hidden="true">
+        <span>@Movie.Title</span>
+    </span>
+}
+
+@code {
+    [Parameter, EditorRequired] public MovieSummaryResponse Movie { get; set; } = default!;
+    private bool failed;
+}

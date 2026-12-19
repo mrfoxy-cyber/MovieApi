@@ -5,31 +5,31 @@
 table {
     width: 100%;
     text-align: left;
-    color: #23395a;
+    color: var(--text);
     font-variant-numeric: tabular-nums;
     border-collapse: separate;
     border-spacing: 0;
-    border: 1px solid #dce3ed;
+    border: 1px solid var(--border);
     border-radius: .75rem;
     overflow: hidden;
 }
 
 thead th {
     padding: .8rem 1rem;
-    color: #48607f;
-    background: #f1f5fa;
+    color: var(--muted);
+    background: var(--surface);
     font-size: .85rem;
 }
 
 tbody ::deep th, tbody ::deep td {
     padding: .8rem 1rem;
-    border-top: 1px solid #e6ebf2;
+    border-top: 1px solid var(--border);
     overflow-wrap: anywhere;
 }
 
 tbody ::deep th {
     font-weight: 600;
-    color: #142a48;
+    color: var(--text);
 }
 
 tbody ::deep td:last-child {
@@ -37,10 +37,10 @@ tbody ::deep td:last-child {
 }
 
 tbody ::deep tr:hover {
-    background: #f7faff;
+    background: var(--hover);
 }
 
-/* Use the space left for the table after the sidebar and page padding. */
+/* Use the space left for the table. */
 @container (max-width: 40rem) {
     table, tbody {
         display: block;
@@ -62,7 +62,7 @@ tbody ::deep tr:hover {
     }
 
     tbody ::deep tr + tr {
-        border-top: 1px solid #dce3ed;
+        border-top: 1px solid var(--border);
     }
 
     tbody ::deep th, tbody ::deep td {
@@ -78,7 +78,7 @@ tbody ::deep tr:hover {
         content: attr(data-label);
         display: block;
         font-size: .8rem;
-        color: #546882;
+        color: var(--muted);
     }
 }
 
