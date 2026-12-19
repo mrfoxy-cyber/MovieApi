@@ -1,0 +1,18 @@
+<tr>
+    <th scope="row">@Movie.Title</th>
+    <td data-label="Year">@Movie.Year</td>
+    <td data-label="Genre">@(Movie.Genre ?? "—")</td>
+    <td data-label="Country">@(Movie.Country ?? "—")</td>
+    <td data-label="Runtime">@FormatRuntime(Movie.Duration)</td>
+</tr>
+
+@code {
+    [Parameter, EditorRequired] public MovieSummaryResponse Movie { get; set; } = default!;
+
+    private static string FormatRuntime(int seconds)
+    {
+        var minutes = seconds / 60;
+        if (minutes == 0) return $"{seconds}s";
+        return minutes < 60 ? $"{minutes}m" : $"{minutes / 60}h {minutes % 60}m";
+    }
+}

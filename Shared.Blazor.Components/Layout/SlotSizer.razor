@@ -1,0 +1,68 @@
+@using Microsoft.JSInterop
+@inject IJSRuntime JS
+@implements IAsyncDisposable
+
+<div class="slot-sizer" @ref="container" data-limit="@Limit">
+    <div class="probes" aria-hidden="true" inert>
+        <div class="reserved" @ref="reserved">@Reserved</div>
+        <div class="sample" @ref="sample">@Sample</div>
+    </div>
+    @ChildContent(slots)
+</div>
+
+@code {
+    // Sample is one repeated item. Reserved contains any fixed controls in the row.
+    [Parameter, EditorRequired] public RenderFragment Sample { get; set; } = default!;
+    [Parameter] public RenderFragment? Reserved { get; set; }
+    [Parameter] public int? Limit { get; set; }
+    [Parameter, EditorRequired] public RenderFragment<int> ChildContent { get; set; } = default!;
+
+    private ElementReference container, reserved, sample;
+    private DotNetObjectReference<SlotSizer>? receiver;
+    private IJSObjectReference? module;
+    private int slots;
+    private bool disposed;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+
+        var imported = await JS.InvokeAsync<IJSObjectReference>("import",
+            "./_content/Shared.Blazor.Components/Layout/SlotSizer.razor.js");
+        if (disposed)
+        {
+            await imported.DisposeAsync();
+            return;
+        }
+
+        module = imported;
+        receiver = DotNetObjectReference.Create(this);
+        await module.InvokeVoidAsync("observe", container, reserved, sample, receiver);
+    }
+
+    [JSInvokable]
+    public void SetSlots(int count)
+    {
+        if (disposed || slots == count) return;
+        slots = count;
+        StateHasChanged();
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        disposed = true;
+        try
+        {
+            if (module is not null)
+            {
+                await module.InvokeVoidAsync("disconnect", container);
+                await module.DisposeAsync();
+            }
+        }
+        catch (JSDisconnectedException) { }
+        finally
+        {
+            receiver?.Dispose();
+        }
+    }
+}

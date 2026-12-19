@@ -6,6 +6,8 @@
 
 main {
     flex: 1;
+    /* Let the content shrink alongside the sidebar as the viewport narrows. */
+    min-width: 0;
 }
 
 .sidebar {

@@ -1,33 +1,70 @@
 ﻿@page "/movies"
-@attribute [StreamRendering]
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
 @inject MovieService MovieService
 
 <PageTitle>Movies</PageTitle>
 
-<h1>Movies</h1>
-
-@if (movies is null)
-{
-    <p>Loading movies...</p>
-}
-else
-{
-    <p>Total movies: @movies.TotalItems</p>
-
-    <ul>
-        @foreach (var movie in movies.Items)
+<section aria-labelledby="movies-title">
+    <h1 id="movies-title">Movies</h1>
+    <p role="status">
+        @if (loading)
         {
-            <li>@movie.Title (@movie.Year)</li>
+            <span>Loading movies…</span>
         }
-    </ul>
-}
+        else if (movies is { TotalItems: 0 })
+        {
+            <span>No movies found.</span>
+        }
+        else if (movies is not null)
+        {
+            <span>@movies.TotalItems movies · Page @movies.CurrentPage of @movies.TotalPages</span>
+        }
+    </p>
+
+    @if (failedPage is int page)
+    {
+        <div class="alert alert-warning" role="alert">
+            Couldn’t load page @(page).
+            <button type="button" class="btn btn-link" @onclick="() => LoadPage(page)">Try again</button>
+        </div>
+    }
+
+    @if (movies is { TotalItems: > 0 })
+    {
+        <MovieTable Items="movies.Items" />
+        <Pagination CurrentPage="movies.CurrentPage" TotalPages="movies.TotalPages"
+                    MaxSlots="MaxPaginationSlots" VisiblePages="PageLayouts.AroundCurrent"
+                    Busy="loading" OnPageChanged="LoadPage" />
+    }
+</section>
 
 @code {
-    private PagedResponse<MovieSummaryResponse>? movies;
+    private const int MaxPaginationSlots = 9;
 
-    protected override async Task OnInitializedAsync()
+    private PagedResponse<MovieSummaryResponse>? movies;
+    private bool loading;
+    private int? failedPage;
+
+    protected override Task OnInitializedAsync() => LoadPage(1);
+
+    private async Task LoadPage(int page)
     {
-        movies = await MovieService.GetMoviesAsync();
+        if (loading) return;
+        loading = true;
+        failedPage = null;
+        try
+        {
+            movies = await MovieService.GetMoviesAsync(page);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException
+                                   or System.Text.Json.JsonException or InvalidOperationException)
+        {
+            failedPage = page;
+        }
+        finally
+        {
+            loading = false;
+        }
     }
 }
 

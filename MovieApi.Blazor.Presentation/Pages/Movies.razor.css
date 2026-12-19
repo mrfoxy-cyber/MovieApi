@@ -1,0 +1,19 @@
+section {
+    max-width: 68rem;
+    margin: 0 auto;
+    padding: 1rem 0 2rem;
+}
+
+h1 {
+    color: #142a48;
+    font-weight: 700;
+    letter-spacing: -.03em;
+}
+
+p {
+    color: #546882;
+}
+
+section ::deep nav {
+    margin-top: 1.25rem;
+}

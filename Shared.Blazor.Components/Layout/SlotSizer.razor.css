@@ -1,0 +1,21 @@
+.slot-sizer {
+    position: relative;
+    container-type: inline-size;
+    min-width: 0;
+    gap: inherit;
+}
+
+.probes {
+    position: absolute;
+    inset: 0;
+    visibility: hidden;
+    pointer-events: none;
+    overflow: hidden;
+    gap: inherit;
+}
+
+.reserved, .sample {
+    display: flex;
+    width: max-content;
+    gap: inherit;
+}

@@ -1,0 +1,61 @@
+@using Shared.Blazor.Components.Layout
+
+@if (TotalPages > 1)
+{
+    <nav aria-label="Pagination">
+        <SlotSizer Limit="@Math.Min(TotalPages, MaxSlots)">
+            <Reserved>
+                <button type="button" disabled>Previous</button>
+                <button type="button" disabled>Next</button>
+            </Reserved>
+            <Sample>
+                <button type="button" disabled aria-current="page">@TotalPages</button>
+            </Sample>
+            <ChildContent Context="slots">
+                @{
+                    var pages = VisiblePages(CurrentPage, TotalPages, slots).ToArray();
+                    var compact = pages.Length == 0;
+                }
+                <div class="controls">
+                    <PageButton Label="@(compact ? "‹" : "Previous")" AccessibleLabel="Previous"
+                                Page="@(CurrentPage - 1)" Disabled="@(Busy || CurrentPage <= 1)" OnRequest="RequestPage" />
+                    @if (compact)
+                    {
+                        <span class="position-label">@CurrentPage / @TotalPages</span>
+                    }
+                    @foreach (var number in pages)
+                    {
+                        if (number is int page)
+                        {
+                            <PageButton @key="page" Page="page" Label="@(page.ToString())" AccessibleLabel="@($"Page {page}")"
+                                        IsCurrent="@(page == CurrentPage)" Disabled="@Busy" OnRequest="RequestPage" />
+                        }
+                        else
+                        {
+                            <span aria-hidden="true">…</span>
+                        }
+                    }
+                    <PageButton Label="@(compact ? "›" : "Next")" AccessibleLabel="Next"
+                                Page="@(CurrentPage + 1)" Disabled="@(Busy || CurrentPage >= TotalPages)" OnRequest="RequestPage" />
+                </div>
+            </ChildContent>
+        </SlotSizer>
+    </nav>
+}
+
+@code {
+    [Parameter, EditorRequired] public int CurrentPage { get; set; }
+    [Parameter, EditorRequired] public int TotalPages { get; set; }
+    [Parameter, EditorRequired] public PageLayout VisiblePages { get; set; } = default!;
+    [Parameter] public int MaxSlots { get; set; } = int.MaxValue;
+    [Parameter] public bool Busy { get; set; }
+    [Parameter, EditorRequired] public EventCallback<int> OnPageChanged { get; set; }
+
+    private Task RequestPage(int page)
+    {
+        if (Busy || page < 1 || page > TotalPages || page == CurrentPage)
+            return Task.CompletedTask;
+
+        return OnPageChanged.InvokeAsync(page);
+    }
+}

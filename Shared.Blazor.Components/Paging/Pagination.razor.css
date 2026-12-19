@@ -1,0 +1,54 @@
+nav {
+    gap: .35rem;
+}
+
+.controls {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: inherit;
+}
+
+.position-label {
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+nav ::deep button {
+    flex-shrink: 0;
+    min-width: 2.5rem;
+    min-height: 2.5rem;
+    padding: .35rem .7rem;
+    font: inherit;
+    font-variant-numeric: tabular-nums;
+    border: 1px solid #cbd5e1;
+    border-radius: .5rem;
+    color: #23395a;
+    background: white;
+    cursor: pointer;
+}
+
+nav ::deep button:enabled:not([aria-current]):hover {
+    background: #edf4ff;
+    border-color: #5d82ba;
+}
+
+nav ::deep button[aria-current="page"] {
+    color: white;
+    background: #194f99;
+    border-color: #194f99;
+    font-weight: 600;
+    cursor: default;
+}
+
+nav ::deep button:disabled {
+    opacity: .55;
+    cursor: default;
+}
+
+nav ::deep button:focus-visible {
+    outline: 3px solid #3777cb;
+    outline-offset: 2px;
+}
