@@ -1,0 +1,33 @@
+﻿@page "/movies"
+@attribute [StreamRendering]
+@inject MovieService MovieService
+
+<PageTitle>Movies</PageTitle>
+
+<h1>Movies</h1>
+
+@if (movies is null)
+{
+    <p>Loading movies...</p>
+}
+else
+{
+    <p>Total movies: @movies.TotalItems</p>
+
+    <ul>
+        @foreach (var movie in movies.Items)
+        {
+            <li>@movie.Title (@movie.Year)</li>
+        }
+    </ul>
+}
+
+@code {
+    private PagedResponse<MovieSummaryResponse>? movies;
+
+    protected override async Task OnInitializedAsync()
+    {
+        movies = await MovieService.GetMoviesAsync();
+    }
+}
+
