@@ -2,11 +2,13 @@ using Asp.Versioning;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.JsonPatch.SystemTextJson;
 using Microsoft.AspNetCore.Mvc;
+using MovieAPI.ApiContracts.Pagination;
 using MovieAPI.Contracts.Diagnostics;
 using MovieAPI.Contracts.DTOs;
 using MovieAPI.Contracts.Pagination;
 using MovieAPI.Contracts.ServiceResults;
 using MovieAPI.Contracts.Services;
+using MovieAPI.Presentation.Mappers;
 using MovieAPI.Presentation.Responses;
 
 namespace MovieAPI.Presentation.Controllers;
@@ -38,9 +40,9 @@ public class MoviesV2Controller(IServiceManager services) : ServiceControllerBas
     /// <response code="400">A filter or paging parameter is invalid.</response>
     [HttpGet]
     [MapToApiVersion("2.0")]
-    [ProducesResponseType<PagedResult<MovieLookupResponse>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<PagedResponse<MovieLookupResponse>>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
-    public async Task<ActionResult<PagedResult<MovieLookupResponse>>> GetMovies(
+    public async Task<ActionResult<PagedResponse<MovieLookupResponse>>> GetMovies(
         [FromQuery] PagingParameters paging,
         [FromQuery] string? genre = null,
         [FromQuery] int? year = null,
@@ -55,8 +57,7 @@ public class MoviesV2Controller(IServiceManager services) : ServiceControllerBas
     {
         var page = await services.Movies.GetMoviesAsync(genre, year, actor, title, paging,
             withActors, withReviews, withDetails, stageName, actorId, personId);
-        var items = page.Items.Select(movie => MovieLookupResponse.From(movie, withActors, withReviews, withDetails)).ToArray();
-        return Ok(new PagedResult<MovieLookupResponse>(items, page.TotalItems, page.CurrentPage, page.PageSize));
+        return Ok(page.ToPagedResponse(movie => movie.ToLookupResponse(withActors, withReviews, withDetails)));
     }
 
     /// <summary>Gets a movie with optional details, cast and active reviews.</summary>
@@ -76,7 +77,8 @@ public class MoviesV2Controller(IServiceManager services) : ServiceControllerBas
         [FromQuery] bool withReviews = true, [FromQuery] bool withDetails = true)
     {
         var movie = await services.Movies.GetMovieByIdAsync(id, withActors, withReviews, withDetails);
-        return movie is null ? NotFound() : Ok(MovieLookupResponse.From(movie, withActors, withReviews, withDetails));
+        if (movie is null) return NotFound();
+        return Ok(movie.ToLookupResponse(withActors, withReviews, withDetails));
     }
 
     /// <summary>Gets a movie’s ID, title and release year.</summary>

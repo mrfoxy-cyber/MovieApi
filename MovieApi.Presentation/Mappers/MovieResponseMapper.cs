@@ -1,0 +1,40 @@
+﻿using MovieAPI.ApiContracts.Movies.Responses;
+using MovieAPI.Contracts.DTOs;
+using MovieAPI.Presentation.Responses;
+
+namespace MovieAPI.Presentation.Mappers;
+
+public static class MovieResponseMapper
+{
+    public static MovieSummaryResponse ToSummaryResponse(this MovieSummaryDTO movie)
+    {
+        return new MovieSummaryResponse(
+            Id: movie.Id,
+            Title: movie.Title,
+            Year: movie.Year,
+            Duration: movie.Duration,
+            Country: movie.Country,
+            GenreId: movie.GenreId,
+            Genre: movie.Genre
+        );
+    }
+
+    public static MovieLookupResponse ToLookupResponse(
+        this MovieDTO movie, bool withActors, bool withReviews, bool withDetails)
+    {
+        return new MovieLookupResponse(movie.ToSummaryResponse())
+        {
+            WithDetails = withDetails,
+            Synopsis = withDetails ? movie.Synopsis : null,
+            LanguageId = withDetails ? movie.LanguageId : null,
+            Language = withDetails ? movie.Language : null,
+            BudgetAmount = withDetails ? movie.BudgetAmount : null,
+            CurrencyId = withDetails ? movie.CurrencyId : null,
+            Currency = withDetails ? movie.Currency : null,
+            Actors = withActors ? movie.Actors.Select(actor => new MovieActorResponse(
+                actor.Id, actor.StageName, actor.Name, actor.LastName, actor.BirthDate)).ToArray() : null,
+            Reviews = withReviews ? movie.Reviews.Select(review => new MovieReviewResponse(
+                review.Id, review.ReviewerName, review.Comment, review.Rating)).ToArray() : null
+        };
+    }
+}

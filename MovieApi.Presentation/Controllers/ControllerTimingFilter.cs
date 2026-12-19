@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Mvc.Controllers;
 using Microsoft.AspNetCore.Mvc.Filters;
 using Microsoft.AspNetCore.Mvc.Infrastructure;
 using Microsoft.Extensions.Logging;
+using MovieAPI.ApiContracts.Pagination;
 using MovieAPI.Contracts.Diagnostics;
 using MovieAPI.Contracts.Pagination;
 using MovieAPI.Presentation.Responses;
@@ -65,11 +66,16 @@ public sealed class ControllerTimingFilter(ILoggerFactory factory) : IAsyncActio
         if (executed.Result is CreatedAtActionResult created && created.RouteValues?["id"] is int id)
             entry.Add("Id", id);
         if (value is IPagedResult page)
-        {
-            entry.Add("Page", page.CurrentPage);
-            entry.Add("Count", page.Count);
-            entry.Add("TotalItems", page.TotalItems);
-        }
+            AddPageInfo(page.CurrentPage, page.Count, page.TotalItems);
+        else if (value is IPagedResponse response)
+            AddPageInfo(response.CurrentPage, response.Count, response.TotalItems);
         logger.Log(level, new EventId(1000, "Controller"), entry, null, OperationLog.Format);
+
+        void AddPageInfo(int currentPage, int count, int totalItems)
+        {
+            entry.Add("Page", currentPage);
+            entry.Add("Count", count);
+            entry.Add("TotalItems", totalItems);
+        }
     }
 }

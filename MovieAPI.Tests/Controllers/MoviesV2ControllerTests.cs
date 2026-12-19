@@ -1,4 +1,6 @@
 using Microsoft.AspNetCore.Mvc;
+using MovieAPI.ApiContracts.Movies.Responses;
+using MovieAPI.ApiContracts.Pagination;
 using MovieAPI.Contracts.Services;
 using MovieAPI.Contracts.DTOs;
 using MovieAPI.Contracts.Pagination;
@@ -30,15 +32,41 @@ public class MoviesV2ControllerTests
 
         var response = await controller.GetMovies(paging, "Drama", 2024, "Alex Rivera", "Example", personId: 15);
 
-        var result = Assert.IsType<PagedResult<MovieLookupResponse>>(Assert.IsType<OkObjectResult>(response.Result).Value);
+        var result = Assert.IsType<PagedResponse<MovieLookupResponse>>(Assert.IsType<OkObjectResult>(response.Result).Value);
         Assert.Equal((4, 2, 3, 2), (result.TotalItems, result.CurrentPage, result.PageSize, result.TotalPages));
         Assert.Equal(item.Id, Assert.Single(result.Items).Id);
     }
 
     [Fact]
+    public async Task SummaryPageCopiesMoviesInOrderAndKeepsPagingInformation()
+    {
+        var paging = new PagingParameters { Page = 2, PageSize = 2 };
+        var first = new MovieDTO { Id = 7, Title = "Example", Year = 2024, Duration = 6000,
+            Country = "Sweden", GenreId = 1, Genre = "Drama" };
+        var second = new MovieDTO { Id = 9, Title = "Another", Year = 2025, Duration = 5400 };
+        var page = new PagedResult<MovieDTO>([first, second], 5, 2, 2);
+        var service = ControllerTestServices.Returns<IMovieService, PagedResult<MovieDTO>>(
+            nameof(IMovieService.GetMoviesAsync), page, null, null, null, null, paging,
+            false, false, false, null, null, null);
+        var controller = CreateController(service);
+
+        var response = await controller.GetMovies(paging, withActors: false, withReviews: false, withDetails: false);
+        var result = Assert.IsType<PagedResponse<MovieLookupResponse>>(Assert.IsType<OkObjectResult>(response.Result).Value);
+
+        first.Title = "Changed after mapping";
+        Assert.Equal((5, 2, 2, 3), (result.TotalItems, result.CurrentPage, result.PageSize, result.TotalPages));
+        var json = JsonSerializer.SerializeToElement(result, JsonSerializerOptions.Web);
+        var summaries = json.Deserialize<PagedResponse<MovieSummaryResponse>>(JsonSerializerOptions.Web)!;
+        Assert.Collection(summaries.Items,
+            item => Assert.Equal(new MovieSummaryResponse(7, "Example", 2024, 6000, "Sweden", 1, "Drama"), item),
+            item => Assert.Equal(new MovieSummaryResponse(9, "Another", 2025, 5400, null, null, null), item));
+    }
+
+    [Fact]
     public async Task GetMovieSkipsCastByDefault()
     {
-        var summary = new MovieDTO { Id = 7, Title = "Example" };
+        var summary = new MovieDTO { Id = 7, Title = "Example",
+            Reviews = [new ReviewDTO { Id = 1, ReviewerName = "Sam", Comment = "Great", Rating = 5 }] };
         var service = ControllerTestServices.Returns<IMovieService, MovieDTO?>(
             nameof(IMovieService.GetMovieByIdAsync), summary, 7, false, true, true);
         var controller = CreateController(service);
@@ -48,13 +76,15 @@ public class MoviesV2ControllerTests
         var lookup = Assert.IsType<MovieLookupResponse>(Assert.IsType<OkObjectResult>(response).Value);
         Assert.Equal(summary.Id, lookup.Id);
         Assert.Null(lookup.Actors);
-        Assert.Same(summary.Reviews, lookup.Reviews);
+        summary.Reviews.Clear();
+        Assert.Equal(new MovieReviewResponse(1, "Sam", "Great", 5), Assert.Single(lookup.Reviews!));
     }
 
     [Fact]
     public async Task GetMovieIncludesCastWhenRequested()
     {
-        var withCast = new MovieDTO { Id = 7, Title = "Example" };
+        var withCast = new MovieDTO { Id = 7, Title = "Example",
+            Actors = [new ActorDTO { Id = 3, Name = "Alex", LastName = "Rivera" }] };
         var service = ControllerTestServices.Returns<IMovieService, MovieDTO?>(
             nameof(IMovieService.GetMovieByIdAsync), withCast, 7, true, true, true);
         var controller = CreateController(service);
@@ -62,7 +92,8 @@ public class MoviesV2ControllerTests
         var response = await controller.GetMovie(7, withActors: true);
 
         var lookup = Assert.IsType<MovieLookupResponse>(Assert.IsType<OkObjectResult>(response).Value);
-        Assert.Same(withCast.Actors, lookup.Actors);
+        withCast.Actors.Clear();
+        Assert.Equal(new MovieActorResponse(3, null, "Alex", "Rivera", null), Assert.Single(lookup.Actors!));
     }
 
     [Fact]

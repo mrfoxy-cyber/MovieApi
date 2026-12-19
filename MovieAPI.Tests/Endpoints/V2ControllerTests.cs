@@ -292,6 +292,42 @@ public class V2ControllerTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task MovieSummaryOnlySendsTheSevenPublicFields(bool single)
+    {
+        var movie = new MovieDTO
+        {
+            Id = 7, Title = "Example", Year = 2024, Duration = 6000, Country = "Sweden",
+            GenreId = 1, Genre = "Drama", Synopsis = "A story", BudgetAmount = 500_000m,
+            ReviewLimitNotice = "Internal", Reviews = [new ReviewDTO { Id = 5, ReviewerName = "Sam" }]
+        };
+        var work = new TestUnitOfWork
+        {
+            Movies = RepositoryStub.For<IMovieRepository>((name, _) => name switch
+            {
+                nameof(IMovieRepository.GetFilteredAsync) =>
+                    Task.FromResult(new PagedResult<MovieDTO>([movie], 1, 1, 10)),
+                nameof(IMovieRepository.GetDetailsAsync) => Task.FromResult<MovieDTO?>(movie),
+                _ => throw new InvalidOperationException(name)
+            })
+        };
+        await using var app = await StartApp(work);
+        using var client = app.GetTestClient();
+        var path = single ? "/api/v2/movies/7" : "/api/v2/movies";
+        var body = await client.GetFromJsonAsync<JsonElement>(
+            path + "?withActors=false&withReviews=false&withDetails=false");
+
+        if (!single)
+            Assert.Equal(["currentPage", "items", "pageSize", "totalItems", "totalPages"],
+                body.EnumerateObject().Select(p => p.Name).Order());
+        var item = single ? body : body.GetProperty("items")[0];
+        Assert.Equal(["country", "duration", "genre", "genreId", "id", "title", "year"],
+            item.EnumerateObject().Select(p => p.Name).Order());
+        Assert.Equal("Example", item.GetProperty("title").GetString());
+    }
+
+    [Theory]
     [Trait("Priority", "High")]
     [InlineData(false)]
     [InlineData(true)]

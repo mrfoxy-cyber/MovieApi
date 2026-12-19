@@ -1,5 +1,6 @@
 using System.Reflection;
 using Microsoft.Extensions.DependencyInjection;
+using MovieAPI.ApiContracts.Movies.Responses;
 using MovieAPI.Contracts.BusinessRules;
 using MovieAPI.Contracts.Repositories;
 using MovieAPI.Contracts.Services;
@@ -45,11 +46,12 @@ public class ArchitectureTests
     [Fact]
     public void CompiledDependenciesPointInward()
     {
+        Check(typeof(MovieSummaryResponse));
         Check(typeof(MovieMetadata));
         Check(typeof(IMovieService), typeof(MovieMetadata));
         Check(typeof(ServiceManager), typeof(IMovieService), typeof(MovieMetadata));
         Check(typeof(MovieContext), typeof(IMovieService), typeof(MovieMetadata));
-        Check(typeof(MoviesV2Controller), typeof(IMovieService), typeof(MovieMetadata));
+        Check(typeof(MoviesV2Controller), typeof(IMovieService), typeof(MovieMetadata), typeof(MovieSummaryResponse));
 
         static void Check(Type component, params Type[] allowed)
         {

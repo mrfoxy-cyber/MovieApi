@@ -1,5 +1,6 @@
 <Solution>
   <Project Path="../Authentication/Authentication.csproj" />
+  <Project Path="../MovieAPI.ApiContracts/MovieAPI.ApiContracts.csproj" Id="e47ba65a-a919-4371-a345-07e3f35d7f3b" />
   <Project Path="../MovieApi.Blazor/MovieApi.Blazor.csproj" Id="5d430ef6-7a33-40de-9125-2cba9753e731" />
   <Project Path="../MovieAPI.Contracts/MovieAPI.Contracts.csproj" Id="e0f219c2-421f-4302-9e3d-13609d247f1b" />
   <Project Path="../MovieAPI.Core/MovieAPI.Core.csproj" Id="d165736a-46d5-4aa8-bf22-2619f081022b" />

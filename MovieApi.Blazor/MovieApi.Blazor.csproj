@@ -7,4 +7,8 @@
     <BlazorDisableThrowNavigationException>true</BlazorDisableThrowNavigationException>
   </PropertyGroup>
 
+  <ItemGroup>
+    <ProjectReference Include="..\MovieAPI.ApiContracts\MovieAPI.ApiContracts.csproj" />
+  </ItemGroup>
+
 </Project>
