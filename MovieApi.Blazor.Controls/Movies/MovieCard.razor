@@ -1,0 +1,11 @@
+<button type="button" @onclick="Open" aria-label="@($"View {Snapshot.Title}")">
+    @Style(Snapshot)
+</button>
+
+@code {
+    [Parameter, EditorRequired] public MovieSnapshot Snapshot { get; set; } = default!;
+    [Parameter, EditorRequired] public RenderFragment<MovieSnapshot> Style { get; set; } = default!;
+    [Parameter, EditorRequired] public EventCallback<MovieSnapshot> OnOpen { get; set; }
+
+    private Task Open() => OnOpen.InvokeAsync(Snapshot);
+}

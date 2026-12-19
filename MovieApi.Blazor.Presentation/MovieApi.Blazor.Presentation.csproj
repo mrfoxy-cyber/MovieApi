@@ -8,7 +8,8 @@
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <ProjectReference Include="..\Shared.Blazor.Components\Shared.Blazor.Components.csproj" />
-    <ProjectReference Include="..\MovieApi.Blazor.Services\MovieApi.Blazor.Services.csproj" />
-    <ProjectReference Include="..\MovieAPI.ApiContracts\MovieAPI.ApiContracts.csproj" />
+    <ProjectReference Include="..\MovieApi.Blazor.Application\MovieApi.Blazor.Application.csproj" />
+    <ProjectReference Include="..\MovieApi.Blazor.Contracts\MovieApi.Blazor.Contracts.csproj" />
+    <ProjectReference Include="..\MovieApi.Blazor.Controls\MovieApi.Blazor.Controls.csproj" />
   </ItemGroup>
 </Project>

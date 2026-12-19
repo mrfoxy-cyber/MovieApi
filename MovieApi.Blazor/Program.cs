@@ -1,4 +1,6 @@
+using MovieApi.Blazor.Application;
 using MovieApi.Blazor.Components;
+using MovieApi.Blazor.Contracts;
 using MovieApi.Blazor.Presentation.Pages;
 using MovieApi.Blazor.Services;
 
@@ -25,7 +27,9 @@ namespace MovieApi.Blazor
                         "MovieApi BaseUrl is missing."));
             });
 
-            builder.Services.AddScoped<MovieService>();
+            builder.Services.AddScoped<IMovieService, MovieService>();
+            // A circuit may visit the page more than once. Each visit gets fresh state.
+            builder.Services.AddTransient<MovieCoordinator>();
 
             var app = builder.Build();
 

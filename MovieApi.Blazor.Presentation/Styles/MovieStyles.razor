@@ -1,0 +1,67 @@
+@code {
+    // Movies.razor picks how to draw each snapshot.
+    public static RenderFragment Poster(MovieSnapshot movie) =>
+        @<span class="card-content">
+            <span class="poster">
+                <MoviePoster Snapshot="movie" />
+                <span class="runtime"><Icon Name="clock" />@movie.Runtime</span>
+            </span>
+            <strong>@movie.Title</strong>
+            <span class="meta">@movie.Year <span>·</span> @movie.Genre</span>
+        </span>;
+
+    public static RenderFragment Compact(MovieSnapshot movie) =>
+        @<span class="card-content compact">
+            <strong>@movie.Title</strong>
+            <span class="meta">@movie.Year <span>·</span> @movie.Genre</span>
+            <span class="meta"><Icon Name="clock" />@movie.Runtime</span>
+        </span>;
+
+    public static RenderFragment Columns(MovieSnapshot movie) =>
+        @<text>
+            <td data-label="Year">@movie.Year</td>
+            <td data-label="Genre">@movie.Genre</td>
+            <td data-label="Country">@movie.Country</td>
+            <td data-label="Runtime">@movie.Runtime</td>
+        </text>;
+
+    public static RenderFragment<MovieSnapshot> SummaryFor(MovieDetailsStyle style) => style switch
+    {
+        MovieDetailsStyle.Full => Summary,
+        MovieDetailsStyle.Compact => CompactSummary,
+        _ => throw new ArgumentOutOfRangeException(nameof(style))
+    };
+
+    private static RenderFragment CompactSummary(MovieSnapshot movie) =>
+        @<div class="summary compact-summary">
+            <h2>@movie.Title</h2>
+            <p>@movie.Year · @movie.Runtime · @movie.Genre · @movie.Country</p>
+        </div>;
+
+    public static RenderFragment Summary(MovieSnapshot movie) =>
+        @<div class="summary">
+            <MoviePoster Snapshot="movie" />
+            <div>
+                <h2>@movie.Title</h2>
+                <p>@movie.Year · @movie.Runtime</p>
+                <p>Genre · @movie.Genre</p>
+                <p>Country · @movie.Country</p>
+            </div>
+        </div>;
+
+    public static RenderFragment Details(MovieDetailsSnapshot details) =>
+        @<div class="details">
+            <p>@details.Synopsis</p>
+            <p class="language">Language · @details.Language</p>
+            <h3>Cast</h3>
+            <p>@details.Cast</p>
+            <h3>Reviews (@details.Reviews.Length)</h3>
+            @foreach (var review in details.Reviews)
+            {
+                <article>
+                    <strong>@review.ReviewerName</strong> <span>★ @review.Rating/5</span>
+                    <p>@review.Comment</p>
+                </article>
+            }
+        </div>;
+}

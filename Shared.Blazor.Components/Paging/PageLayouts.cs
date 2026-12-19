@@ -5,6 +5,9 @@ public delegate IEnumerable<int?> PageLayout(int currentPage, int totalPages, in
 
 public static class PageLayouts
 {
+    // No numbered buttons. The pager shows the current position between two arrows.
+    public static IEnumerable<int?> Compact(int current, int total, int slots) => [];
+
     public static IEnumerable<int?> AroundCurrent(int current, int total, int slots)
     {
         // All pages fit, including the case where there are only two.

@@ -1,0 +1,15 @@
+@if (!failed && !string.IsNullOrWhiteSpace(Snapshot.PosterUrl))
+{
+    <img src="@Snapshot.PosterUrl" alt="" loading="lazy" @onerror="() => failed = true" />
+}
+else
+{
+    <span class="placeholder" style="--hue: @(Snapshot.Id * 97L % 360)" aria-hidden="true">
+        <span>@Snapshot.Title</span>
+    </span>
+}
+
+@code {
+    [Parameter, EditorRequired] public MovieSnapshot Snapshot { get; set; } = default!;
+    private bool failed;
+}

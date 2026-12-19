@@ -1,0 +1,32 @@
+<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+     stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    @switch (Name)
+    {
+        case "search":
+            <circle cx="10.5" cy="10.5" r="7" /><path d="m16 16 5 5" />
+            break;
+        case "grid":
+            <rect x="3" y="3" width="7" height="7" rx="1" /><rect x="14" y="3" width="7" height="7" rx="1" />
+            <rect x="3" y="14" width="7" height="7" rx="1" /><rect x="14" y="14" width="7" height="7" rx="1" />
+            break;
+        case "list":
+            <path d="M8 5h13M8 12h13M8 19h13M3 5h.5M3 12h.5M3 19h.5" />
+            break;
+        case "plus":
+            <path d="M5 12h14M12 5v14" />
+            break;
+        case "close":
+            <path d="m5 5 14 14M19 5 5 19" />
+            break;
+        case "clock":
+            <circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" />
+            break;
+        case "down":
+            <path d="m6 9 6 6 6-6" />
+            break;
+    }
+</svg>
+
+@code {
+    [Parameter, EditorRequired] public string Name { get; set; } = "";
+}

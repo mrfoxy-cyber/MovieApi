@@ -1,0 +1,11 @@
+<Modal Label="@Snapshot.Title" OnClose="OnClose">
+    @SummaryStyle(Snapshot)
+    @Style(Snapshot.Details)
+</Modal>
+
+@code {
+    [Parameter, EditorRequired] public MovieSnapshot Snapshot { get; set; } = default!;
+    [Parameter, EditorRequired] public RenderFragment<MovieSnapshot> SummaryStyle { get; set; } = default!;
+    [Parameter, EditorRequired] public RenderFragment<MovieDetailsSnapshot> Style { get; set; } = default!;
+    [Parameter, EditorRequired] public EventCallback OnClose { get; set; }
+}

@@ -10,5 +10,3 @@ section {
     --pager-focus: var(--accent);
 }
 section ::deep nav { margin-top: 2rem; }
-p { padding: 1.5rem 0; }
-[role=status] { color: var(--muted); }

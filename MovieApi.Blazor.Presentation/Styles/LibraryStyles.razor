@@ -1,0 +1,46 @@
+@code {
+    // Arrange ready-to-use controls here. Each component keeps its own bindings and events.
+    public static RenderFragment Header(LibraryHeader header) =>
+        @<header>
+            <a class="brand" href="/"><img src="film.svg" alt="" width="36" height="36" />Filmroom</a>
+            @header.SearchBox
+            @header.AddButton
+        </header>;
+
+    public static RenderFragment Toolbar(LibraryToolbar toolbar) =>
+        @<div class="toolbar">
+            <h1>Movie library</h1>
+            <span role="status" aria-live="polite">@toolbar.Snapshot.Count</span>
+            @toolbar.GenrePicker
+            @toolbar.ViewButtons
+        </div>;
+
+    public static RenderFragment Alert(LibraryNotice notice) =>
+        @<p role="alert">@notice.Snapshot.Message @notice.ActionButton</p>;
+
+    public static RenderFragment Status(LibraryNotice notice) =>
+        @<text>
+            <p role="status">@notice.Snapshot.Message</p>
+            @notice.ActionButton
+        </text>;
+
+    public static RenderFragment AddForm(AddMovie form) =>
+        @<div class="fields">
+            @form.TitleField
+            <div class="pair">
+                @form.YearField
+                @form.MinutesField
+            </div>
+            @form.GenreField
+            @form.CountryField
+        </div>;
+
+    public static RenderFragment StackedForm(AddMovie form) =>
+        @<div class="fields">
+            @form.TitleField
+            @form.YearField
+            @form.MinutesField
+            @form.GenreField
+            @form.CountryField
+        </div>;
+}

@@ -1,0 +1,31 @@
+@Style(this)
+
+@code {
+    [Parameter, EditorRequired] public LibrarySnapshot Snapshot { get; set; } = default!;
+    [Parameter, EditorRequired] public RenderFragment<LibraryToolbar> Style { get; set; } = default!;
+    [Parameter, EditorRequired] public EventCallback<string> GenreChanged { get; set; }
+    [Parameter, EditorRequired] public EventCallback<bool> ListViewChanged { get; set; }
+
+    public RenderFragment GenrePicker =>
+        @<label>
+            <select aria-label="Filter by genre" disabled="@(!Snapshot.HasGenres)"
+                    @bind:get="Snapshot.Genre" @bind:set="GenreChanged.InvokeAsync">
+                <option value="">All genres</option>
+                @foreach (var genre in Snapshot.Genres)
+                {
+                    <option value="@genre.Name">@genre.Name</option>
+                }
+            </select>
+            <Icon Name="down" />
+        </label>;
+
+    public RenderFragment ViewButtons =>
+        @<div role="group" aria-label="View">
+            <button type="button" aria-label="Grid view" title="Grid view"
+                    aria-pressed="@(Snapshot.ListView ? "false" : "true")"
+                    @onclick="() => ListViewChanged.InvokeAsync(false)"><Icon Name="grid" /></button>
+            <button type="button" aria-label="List view" title="List view"
+                    aria-pressed="@(Snapshot.ListView ? "true" : "false")"
+                    @onclick="() => ListViewChanged.InvokeAsync(true)"><Icon Name="list" /></button>
+        </div>;
+}

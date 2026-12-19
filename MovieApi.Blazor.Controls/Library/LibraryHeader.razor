@@ -1,0 +1,20 @@
+@Style(this)
+
+@code {
+    [Parameter, EditorRequired] public LibrarySnapshot Snapshot { get; set; } = default!;
+    [Parameter, EditorRequired] public RenderFragment<LibraryHeader> Style { get; set; } = default!;
+    [Parameter, EditorRequired] public EventCallback<string> SearchChanged { get; set; }
+    [Parameter, EditorRequired] public EventCallback OnAdd { get; set; }
+
+    public RenderFragment SearchBox =>
+        @<label>
+            <Icon Name="search" />
+            <input type="search" aria-label="Search movies" placeholder="Search movies…" maxlength="450"
+                   @bind:get="Snapshot.Search" @bind:set="SearchChanged.InvokeAsync" @bind:event="oninput" />
+        </label>;
+
+    public RenderFragment AddButton =>
+        @<button type="button" class="primary" @onclick="OnAdd" disabled="@(!Snapshot.HasGenres)">
+            <Icon Name="plus" />Add movie
+        </button>;
+}

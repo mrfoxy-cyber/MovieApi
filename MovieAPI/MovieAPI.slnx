@@ -11,6 +11,9 @@
     <Project Path="MovieAPI.Exercise5.csproj" />
   </Folder>
   <Folder Name="/Frontend/">
+    <Project Path="../MovieApi.Blazor.Application/MovieApi.Blazor.Application.csproj" />
+    <Project Path="../MovieApi.Blazor.Contracts/MovieApi.Blazor.Contracts.csproj" />
+    <Project Path="../MovieApi.Blazor.Controls/MovieApi.Blazor.Controls.csproj" />
     <Project Path="../MovieApi.Blazor/MovieApi.Blazor.csproj" Id="5d430ef6-7a33-40de-9125-2cba9753e731" />
     <Project Path="../MovieApi.Blazor.Presentation/MovieApi.Blazor.Presentation.csproj" />
     <Project Path="../MovieApi.Blazor.Services/MovieApi.Blazor.Services.csproj" />

@@ -1,0 +1,15 @@
+@Style(this)
+
+@code {
+    [Parameter, EditorRequired] public NoticeSnapshot Snapshot { get; set; } = default!;
+    [Parameter, EditorRequired] public RenderFragment<LibraryNotice> Style { get; set; } = default!;
+    [Parameter] public EventCallback OnAction { get; set; }
+
+    public RenderFragment ActionButton =>
+        @<text>
+            @if (Snapshot.ActionLabel is not null && OnAction.HasDelegate)
+            {
+                <button type="button" @onclick="OnAction">@Snapshot.ActionLabel</button>
+            }
+        </text>;
+}

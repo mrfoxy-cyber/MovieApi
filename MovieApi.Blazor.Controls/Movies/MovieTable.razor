@@ -1,0 +1,21 @@
+<div class="movie-table">
+    <table>
+        <caption class="visually-hidden">Movies on this page</caption>
+        <thead>
+            <tr>
+                <th scope="col">Title</th>
+                <th scope="col">Year</th>
+                <th scope="col">Genre</th>
+                <th scope="col">Country</th>
+                <th scope="col">Runtime</th>
+            </tr>
+        </thead>
+        <tbody>
+            @ChildContent
+        </tbody>
+    </table>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public RenderFragment ChildContent { get; set; } = default!;
+}

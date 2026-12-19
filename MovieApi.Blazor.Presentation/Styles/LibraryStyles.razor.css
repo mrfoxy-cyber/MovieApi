@@ -1,0 +1,39 @@
+header, .brand, .toolbar { display: flex; align-items: center; }
+header {
+    gap: 1.5rem;
+    padding-block: 1.4rem;
+    border-bottom: 1px solid var(--border);
+}
+.brand {
+    margin-right: auto;
+    gap: .6rem;
+    color: var(--text);
+    text-decoration: none;
+    font-size: 1.55rem;
+    letter-spacing: -.05em;
+    font-weight: 750;
+}
+.toolbar { padding: clamp(1.3rem, 3vw, 2.6rem) 0 1.6rem; gap: .9rem; flex-wrap: wrap; }
+h1 { font-size: clamp(1.7rem, 3.2vw, 2.35rem); line-height: 1.2; letter-spacing: -.045em; }
+.toolbar span {
+    margin-right: auto;
+    background: var(--hover);
+    border-radius: 2rem;
+    font-size: .9rem;
+    font-weight: 600;
+    color: #d3d5de;
+    padding: .18rem .68rem;
+}
+.toolbar span:empty { background: transparent; }
+p { padding: 1.5rem 0; }
+p[role=status] { color: var(--muted); }
+.fields, .pair { display: grid; gap: .9rem; min-width: 0; }
+.pair { grid-template-columns: 1fr 1fr; }
+@media (max-width: 43rem) {
+    header { flex-wrap: wrap; gap: .85rem; padding-block: 1rem; }
+    .brand { font-size: 1.3rem; }
+}
+@media (max-width: 39rem) {
+    .toolbar { display: grid; grid-template-columns: 1fr auto; padding-bottom: 1rem; }
+    .toolbar span { justify-self: end; margin: 0; }
+}

@@ -1,136 +1,82 @@
 @page "/"
 @page "/movies"
 @rendermode @(new InteractiveServerRenderMode(prerender: false))
-@implements IDisposable
-@inject MovieService Service
 
 <PageTitle>Movie library · Filmroom</PageTitle>
 
-<LibraryHeader Search="@search" SearchChanged="SearchChanged" OnAdd="() => adding = true"
-               Disabled="@(genres.Count == 0)" />
-<LibraryToolbar Count="movies?.TotalItems" Genres="genres" Genre="@genre" GenreChanged="GenreChanged"
-                @bind-ListView="listView" />
-
-@if (genresFailed)
-{
-    <p role="alert">Genres unavailable. <button @onclick="LoadGenres">Retry genres</button></p>
+@{
+    var state = Coordinator.State;
+    var library = state.Library;
+    var movies = state.Movies;
+    var selected = state.SelectedMovie;
 }
 
-<section aria-label="Movies" aria-busy="@(loading ? "true" : "false")">
-    @if (failedPage is int page)
+@* Each interactive component's handlers live in Connections/Movies.<Component>.cs. *@
+<LibraryHeader Snapshot="library" Style="LibraryStyles.Header"
+               SearchChanged="OnSearchChanged" OnAdd="OnAddRequested" />
+
+<LibraryToolbar Snapshot="library" Style="LibraryStyles.Toolbar"
+                GenreChanged="OnGenreChanged" ListViewChanged="OnListViewChanged" />
+
+@if (state.GenresFailed)
+{
+    <LibraryNotice Snapshot="NoticeSnapshot.GenresUnavailable" Style="LibraryStyles.Alert"
+                   OnAction="RetryGenresAsync" />
+}
+
+<section aria-label="Movies" aria-busy="@(state.Loading ? "true" : "false")">
+    @if (state.FailedPage is int page)
     {
-        <p role="alert">Couldn't load page @(page). <button @onclick="() => LoadPage(page)">Try again</button></p>
+        <LibraryNotice Snapshot="NoticeSnapshot.PageFailed(page)" Style="LibraryStyles.Alert"
+                       OnAction="RetryPageAsync" />
     }
+
     @if (movies is { TotalItems: > 0 })
     {
-        @if (listView)
+        @if (library.ListView)
         {
-            <MovieTable Items="movies.Items" OnOpen="OpenMovie" />
+            <MovieTable>
+                @foreach (var movie in movies.Items)
+                {
+                    <MovieRow @key="movie.Id" Snapshot="movie"
+                              Style="MovieStyles.Columns" OnOpen="OnRowOpened" />
+                }
+            </MovieTable>
         }
         else
         {
-            <MovieGrid Items="movies.Items" OnOpen="OpenMovie" />
+            <MovieGrid>
+                @foreach (var movie in movies.Items)
+                {
+                    <MovieCard @key="movie.Id" Snapshot="movie"
+                               Style="MovieStyles.Poster" OnOpen="OnCardOpened" />
+                }
+            </MovieGrid>
         }
-        <Pagination CurrentPage="movies.CurrentPage" TotalPages="movies.TotalPages"
-                    MaxSlots="MaxPaginationSlots" VisiblePages="PageLayouts.AroundCurrent"
-                    Busy="loading" OnPageChanged="LoadPage" />
+
+        var pager = new PaginationSnapshot(movies.CurrentPage, movies.TotalPages, state.Loading, MaxPaginationSlots);
+        <Pagination Snapshot="pager" Style="PageLayouts.AroundCurrent" OnPageChanged="OnPageChanged" />
     }
-    else if (loading)
+    else if (state.Loading)
     {
-        <p role="status">Loading movies…</p>
+        <LibraryNotice Snapshot="NoticeSnapshot.Loading" Style="LibraryStyles.Status" />
     }
     else if (movies is not null)
     {
-        <p role="status">No movies found.</p>
-        @if (search.Length > 0 || genre.Length > 0)
-        {
-            <button @onclick="() => ResetFilters()">Clear filters</button>
-        }
+        <LibraryNotice Snapshot="NoticeSnapshot.Empty(library.HasFilters)" Style="LibraryStyles.Status"
+                       OnAction="ClearFiltersAsync" />
     }
 </section>
 
 @if (selected is not null)
 {
-    <MovieDetails Movie="selected" OnClose="() => selected = null" />
+    <MovieDetails Snapshot="selected.Movie"
+                  SummaryStyle="@MovieStyles.SummaryFor(selected.Style)" Style="MovieStyles.Details"
+                  OnClose="OnDetailsClosed" />
 }
-@if (adding)
+
+@if (state.AddMovie is { } form)
 {
-    <AddMovie Genres="genres" OnClose="() => adding = false" OnSaved="ResetFilters" />
-}
-
-@code {
-    private const int MaxPaginationSlots = 9;
-    private IReadOnlyList<GenreResponse> genres = [];
-    private PagedResponse<MovieSummaryResponse>? movies;
-    private MovieSummaryResponse? selected;
-    private string search = "", genre = "";
-    private bool listView, adding, genresFailed, loading;
-    private int? failedPage;
-    private CancellationTokenSource? activeRequest;
-
-    protected override Task OnInitializedAsync() => Task.WhenAll(LoadGenres(), LoadPage(1));
-
-    private void OpenMovie(MovieSummaryResponse movie) => selected = movie;
-
-    private Task SearchChanged(string value)
-    {
-        search = value;
-        return Fetch(1, debounce: true);
-    }
-
-    private Task GenreChanged(string value)
-    {
-        genre = value;
-        return LoadPage(1);
-    }
-
-    private Task ResetFilters(string title = "")
-    {
-        adding = false;
-        search = title;
-        genre = "";
-        return LoadPage(1);
-    }
-
-    private async Task LoadGenres()
-    {
-        genresFailed = false;
-        try { genres = await Service.GetGenresAsync(); }
-        catch (Exception ex) when (IsLoadFailure(ex)) { genresFailed = true; }
-    }
-
-    private Task LoadPage(int page) => Fetch(page, debounce: false);
-
-    private async Task Fetch(int page, bool debounce)
-    {
-        // A slow response for a previous search must never replace a newer result.
-        activeRequest?.Cancel();
-        using var request = new CancellationTokenSource();
-        activeRequest = request;
-        loading = true;
-        failedPage = null;
-        try
-        {
-            if (debounce) await Task.Delay(250, request.Token);
-            var result = await Service.GetMoviesAsync(page, search, genre, request.Token);
-            if (!request.IsCancellationRequested) movies = result;
-        }
-        catch (Exception ex) when (IsLoadFailure(ex))
-        {
-            if (!request.IsCancellationRequested) failedPage = page;
-        }
-        finally
-        {
-            if (activeRequest == request)
-            {
-                activeRequest = null;
-                loading = false;
-            }
-        }
-    }
-
-    private static bool IsLoadFailure(Exception ex) => ex is HttpRequestException or OperationCanceledException
-        or System.Text.Json.JsonException or InvalidOperationException;
-
-    public void Dispose() => activeRequest?.Cancel();
+    <AddMovie Snapshot="form" Style="LibraryStyles.AddForm"
+              OnClose="OnAddCancelled" OnSave="OnSaveRequested" />
 }
