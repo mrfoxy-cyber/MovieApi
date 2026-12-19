@@ -1,9 +1,14 @@
 using MovieApi.Blazor.Components;
+using MovieApi.Blazor.Presentation.Pages;
+using MovieApi.Blazor.Services;
 
 namespace MovieApi.Blazor
 {
     public class Program
     {
+        // Both routing systems need to discover pages in the Razor class library.
+        internal static readonly System.Reflection.Assembly[] PageAssemblies = [typeof(Counter).Assembly];
+
         public static void Main(string[] args)
         {
             var builder = WebApplication.CreateBuilder(args);
@@ -19,6 +24,8 @@ namespace MovieApi.Blazor
                     ?? throw new InvalidOperationException(
                         "MovieApi BaseUrl is missing."));
             });
+
+            builder.Services.AddScoped<MovieService>();
 
             var app = builder.Build();
 
@@ -37,7 +44,8 @@ namespace MovieApi.Blazor
 
             app.MapStaticAssets();
             app.MapRazorComponents<App>()
-                .AddInteractiveServerRenderMode();
+                .AddInteractiveServerRenderMode()
+                .AddAdditionalAssemblies(PageAssemblies);
 
             app.Run();
         }

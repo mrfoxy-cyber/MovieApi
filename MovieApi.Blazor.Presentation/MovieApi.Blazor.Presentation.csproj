@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk.Razor">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <ProjectReference Include="..\MovieApi.Blazor.Services\MovieApi.Blazor.Services.csproj" />
+    <ProjectReference Include="..\MovieAPI.ApiContracts\MovieAPI.ApiContracts.csproj" />
+  </ItemGroup>
+</Project>

@@ -8,7 +8,8 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\MovieAPI.ApiContracts\MovieAPI.ApiContracts.csproj" />
+    <ProjectReference Include="..\MovieApi.Blazor.Presentation\MovieApi.Blazor.Presentation.csproj" />
+    <ProjectReference Include="..\MovieApi.Blazor.Services\MovieApi.Blazor.Services.csproj" />
   </ItemGroup>
 
 </Project>
