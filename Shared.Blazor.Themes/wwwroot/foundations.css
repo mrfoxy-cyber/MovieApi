@@ -1,0 +1,25 @@
+:root {
+    --font-body: "Segoe UI", system-ui, sans-serif;
+    --font-display: Georgia, serif;
+    --font-small: .9rem;
+    --font-caption: .78rem;
+    --space-xs: .3rem;
+    --space-sm: .6rem;
+    --space-md: .9rem;
+    --space-lg: 1.5rem;
+    --radius-control: .65rem;
+    --radius-card: .85rem;
+    --radius-dialog: 1rem;
+    --radius-badge: .4rem;
+
+    /* Artwork and labels on top of images stay legible in both palettes. */
+    --media-overlay: #07090dd9;
+    --on-media: #fff;
+    --art-highlight: #ffffff25;
+    --art-shadow: #07081355;
+    --art-deep-shadow: #07081388;
+    --art-base: #14151d;
+    --art-text: #fff1d2;
+    --art-mid-tone: 42% 32%;
+    --art-dark-tone: 46% 15%;
+}

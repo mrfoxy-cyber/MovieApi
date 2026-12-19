@@ -1,0 +1,13 @@
+dialog {
+    position: fixed;
+    width: min(94vw, 37rem);
+    max-height: 90dvh;
+    padding: clamp(1.25rem, 4vw, 2rem);
+    color: var(--text, CanvasText);
+    background: var(--surface, Canvas);
+    border: 1px solid var(--border, GrayText);
+    border-radius: var(--radius-dialog, 1rem);
+    overflow-wrap: anywhere;
+}
+dialog::backdrop { background: var(--backdrop, rgb(0 0 0 / 55%)); backdrop-filter: blur(5px); }
+.dismiss { position: absolute; top: .8rem; right: .8rem; display: grid; padding: .5rem; }

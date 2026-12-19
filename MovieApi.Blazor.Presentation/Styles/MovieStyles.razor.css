@@ -1,30 +1,30 @@
 .card-content { display: block; }
-.compact { padding: 1rem; border-radius: .85rem; background: var(--surface); }
+.compact { padding: 1rem; border-radius: var(--radius-card); background: var(--surface); }
 .card-content.compact strong { margin-top: 0; }
 .compact .meta { margin-top: .5rem; }
 .compact ::deep svg { width: 1rem; height: 1rem; }
-.poster { display: block; position: relative; border-radius: .85rem; }
+.poster { display: block; position: relative; border-radius: var(--radius-card); }
 .poster::after {
     content: "";
     position: absolute;
     inset: 0;
     border-radius: inherit;
-    border: 1px solid #ffffff1a;
+    border: 1px solid var(--media-border);
 }
 button:hover .poster::after { border: 2px solid var(--accent); }
 button:hover strong { color: var(--accent); }
 .runtime {
     display: flex;
     align-items: center;
-    gap: .3rem;
+    gap: var(--space-xs);
     position: absolute;
     bottom: .7rem;
     right: .7rem;
-    background: #07090dd9;
-    color: white;
+    background: var(--media-overlay);
+    color: var(--on-media);
     padding: .2rem .48rem;
-    border-radius: .4rem;
-    font-size: .78rem;
+    border-radius: var(--radius-badge);
+    font-size: var(--font-caption);
     font-weight: 550;
 }
 .runtime ::deep svg { width: .9rem; height: .9rem; }
@@ -38,7 +38,7 @@ button:hover strong { color: var(--accent); }
     overflow: hidden;
     text-overflow: ellipsis;
 }
-.meta { display: flex; align-items: center; gap: .45rem; color: var(--muted); font-size: .9rem; overflow-wrap: anywhere; }
+.meta { display: flex; align-items: center; gap: .45rem; color: var(--muted); font-size: var(--font-small); overflow-wrap: anywhere; }
 .summary { display: grid; grid-template-columns: 30% 1fr; gap: 1.2rem; align-items: center; margin: 0 2rem 1.5rem 0; }
 .compact-summary { display: block; }
 .summary p { color: var(--muted); margin-top: .25rem; }
@@ -48,6 +48,6 @@ button:hover strong { color: var(--accent); }
 article { padding-block: .7rem; border-top: 1px solid var(--border); }
 article span { color: var(--accent); margin-left: .5rem; white-space: nowrap; }
 @media(max-width: 32rem) {
-    .meta { font-size: .78rem; gap: .25rem; }
+    .meta { font-size: var(--font-caption); gap: .25rem; }
     .runtime { font-size: .7rem; right: .4rem; bottom: .4rem; }
 }

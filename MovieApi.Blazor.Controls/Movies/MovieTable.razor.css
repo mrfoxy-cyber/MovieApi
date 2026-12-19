@@ -58,7 +58,7 @@ tbody ::deep tr:hover {
         display: grid;
         grid-template-columns: repeat(2, minmax(0, 1fr));
         padding: 1rem;
-        gap: .6rem;
+        gap: var(--space-sm);
     }
 
     tbody ::deep tr + tr {

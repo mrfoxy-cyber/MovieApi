@@ -1,0 +1,19 @@
+/* Same specificity as :root, loaded after dark.css. */
+:root:where([data-theme="light"]) {
+    color-scheme: light;
+    --canvas: #f4f5f8;
+    --surface: #ffffff;
+    --border: #c4c9d4;
+    --text: #17191f;
+    --muted: #555e70;
+    --secondary: #373f50;
+    --hover: #e6e9f0;
+    --selected: #ffedb7;
+    --accent: #734900;
+    --accent-hover: #563600;
+    --on-accent: #ffffff;
+    --error: #a12b21;
+    --backdrop: #10152170;
+    --shadow-dialog: 0 3px 12px 2px #10152133;
+    --media-border: #12152126;
+}

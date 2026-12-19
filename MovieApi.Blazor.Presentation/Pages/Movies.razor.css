@@ -5,7 +5,7 @@ section {
     --pager-background: var(--surface);
     --pager-border: var(--border);
     --pager-active: var(--accent);
-    --pager-active-text: var(--canvas);
+    --pager-active-text: var(--on-accent);
     --pager-hover: var(--hover);
     --pager-focus: var(--accent);
 }

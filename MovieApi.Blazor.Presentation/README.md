@@ -14,6 +14,7 @@ Open [Movies.razor](Pages/Movies.razor) to see what appears where. Press **F12**
 | What happens inside a control? | [Controls](../MovieApi.Blazor.Controls/) contains Razor controls, their local CSS and browser behavior. |
 | Who connects a click to an action? | [Presentation/Pages/Connections](Pages/Connections/) has one file per interactive component. |
 | Which template draws the snapshot? | [Presentation/Styles](Styles/) contains templates and their scoped CSS. |
+| Where do the colors come from? | [Shared.Blazor.Themes](../Shared.Blazor.Themes/README.md) defines the palettes and shared sizes. [appsettings.json](../MovieApi.Blazor/appsettings.json) picks dark or light. |
 | How does a response become a snapshot? | [Services/Mapping](../MovieApi.Blazor.Services/Mapping/) translates API data and formats values. |
 | Where do the actual objects come from? | [Program.cs](../MovieApi.Blazor/Program.cs) registers the coordinator and the service implementation. |
 
@@ -24,6 +25,7 @@ Each arrow means “has a project reference to”. The host wires the two sides 
 ```mermaid
 flowchart TD
     Host[Blazor host] --> Presentation
+    Host --> Themes[Shared.Blazor.Themes]
     Host --> Application
     Host --> Services
     Host --> Contracts
@@ -31,6 +33,7 @@ flowchart TD
     Presentation --> Controls
     Presentation --> Contracts
     Presentation --> Shared[Shared.Blazor.Components]
+    Controls --> Shared
     Controls --> Contracts
     Application --> Contracts
     Services --> Contracts
@@ -38,6 +41,31 @@ flowchart TD
 ```
 
 [Movies.razor.cs](Pages/Movies.razor.cs) receives a **transient** coordinator. Each page instance gets fresh state, even in the same Blazor Server circuit. The coordinator asks for `IMovieService`. The host supplies the **scoped** [MovieService](../MovieApi.Blazor.Services/MovieService.cs) for the circuit. It keeps no selection, search terms or drafts.
+
+### Follow a shared component
+
+1. [Controls](../MovieApi.Blazor.Controls/MovieApi.Blazor.Controls.csproj) references Shared.Blazor.Components so [MovieDetails](../MovieApi.Blazor.Controls/Movies/MovieDetails.razor) and [AddMovie](../MovieApi.Blazor.Controls/Library/AddMovie.razor) can wrap their own content in [Modal](../Shared.Blazor.Components/Common/Modal.razor). The header and toolbar use [Icon](../Shared.Blazor.Components/Common/Icon.razor) directly.
+2. [Presentation](MovieApi.Blazor.Presentation.csproj) also references the shared project. [MovieStyles](Styles/MovieStyles.razor) uses the clock icon and [Movies](Pages/Movies.razor) uses the pager. Both projects import `Shared.Blazor.Components.Common` in their own `_Imports.razor` so they can write `<Icon>` and `<Modal>`.
+3. Razor passes the markup inside `<Modal>` as `ChildContent`. The modal draws its close icon, renders that content and calls the supplied `OnClose` callback. MovieDetails forwards it to the page, where [OnDetailsClosed](Pages/Connections/Movies.MovieDetails.cs) tells the coordinator to clear the selection.
+
+The callback travels back to the page at runtime. The shared project only needs Blazor's `EventCallback` type to do that. Its [project file](../Shared.Blazor.Components/Shared.Blazor.Components.csproj) has no MovieAPI or theme project reference. The host supplies theme variables through CSS, with browser color defaults if the host omits them.
+
+### Follow the styling
+
+```mermaid
+flowchart TD
+    Setting[Theme in appsettings.json] --> App[App.razor]
+    App --> Attribute[HTML data-theme attribute]
+    App --> Styles[ThemeStyles stylesheet links]
+    Attribute --> Palette[Browser selects CSS variables]
+    Styles --> Palette
+    Palette --> Paint[Browser paints the dialog]
+    Layout[MovieStyles template] --> HTML[Dialog contents]
+    HTML --> Paint
+    Modal[Modal.razor.css] --> Paint
+```
+
+Open the [theme walkthrough](../Shared.Blazor.Themes/README.md) to trace a single color. The [page stylesheet](Pages/Movies.razor.css) maps theme values into the shared pager's own variables. The pager keeps its fallback colors when used independently.
 
 ### Follow one request
 
@@ -151,7 +179,7 @@ Each page receives its own [MovieCoordinator](../MovieApi.Blazor.Application/Mov
 2. Both handlers call [SelectMovie](../MovieApi.Blazor.Application/MovieCoordinator.cs). Read `state => state with { ... }` as “take the current page state and make a new one with this change.” The new selection points to the movie already in the list.
 3. Set a breakpoint on `State = next` in [MovieCoordinator.cs](../MovieApi.Blazor.Application/MovieCoordinator.cs). Compare `State.SelectedMovie` and `next.SelectedMovie`, then press **F5**. The coordinator stores the new value. The page event triggers the render.
 4. Blazor schedules a render because the page handled an event. [Movies.razor](Pages/Movies.razor) reads the selection again. Its `@if (selected is not null)` includes the dialog. [MovieStyles.SummaryFor](Styles/MovieStyles.razor) chooses the header.
-5. Press **Escape**. [The modal](../MovieApi.Blazor.Controls/Common/Modal.razor.js) sends the same click as the Close button. At the same breakpoint, the old state has a movie and the new one has `null`. Continue and the dialog disappears.
+5. Press **Escape**. [The modal](../Shared.Blazor.Components/Common/Modal.razor.js) sends the same click as the Close button. At the same breakpoint, the old state has a movie and the new one has `null`. Continue and the dialog disappears.
 
 ```mermaid
 sequenceDiagram
@@ -195,6 +223,10 @@ flowchart TD
     Page --> Form[AddMovie]
     Details --> Modal
     Form --> Modal
+    Modal --> Icon
+    Header --> Icon
+    Toolbar --> Icon
+    CardStyle --> Icon
 ```
 
 Try moving `@movie.Runtime` next to the title in the `Poster` template in [MovieStyles.razor](Styles/MovieStyles.razor). The table keeps its own layout.

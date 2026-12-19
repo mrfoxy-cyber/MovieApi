@@ -3,20 +3,20 @@ img, .placeholder {
     width: 100%;
     aspect-ratio: 4 / 5;
     object-fit: cover;
-    border-radius: .85rem;
+    border-radius: var(--radius-card);
     background: var(--surface);
 }
 .placeholder {
     display: grid;
     place-items: center;
     background:
-        radial-gradient(circle at 50% 34%, transparent 36%, #ffffff25 36.3%, transparent 37%),
-        linear-gradient(155deg, transparent 56%, #07081355 56.3%, #07081388 72%, transparent 72.3%),
-        linear-gradient(25deg, #14151d 15%, hsl(var(--hue) 42% 32%), hsl(var(--hue) 46% 15%));
-    color: #fff1d2;
+        radial-gradient(circle at 50% 34%, transparent 36%, var(--art-highlight) 36.3%, transparent 37%),
+        linear-gradient(155deg, transparent 56%, var(--art-shadow) 56.3%, var(--art-deep-shadow) 72%, transparent 72.3%),
+        linear-gradient(25deg, var(--art-base) 15%, hsl(var(--hue) var(--art-mid-tone)), hsl(var(--hue) var(--art-dark-tone)));
+    color: var(--art-text);
     text-align: center;
     padding: 12%;
-    font: italic 600 clamp(1.15rem, 2vw, 1.9rem)/1.1 Georgia, serif;
+    font: italic 600 clamp(1.15rem, 2vw, 1.9rem)/1.1 var(--font-display);
     overflow: hidden;
     overflow-wrap: anywhere;
     contain: size;

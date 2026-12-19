@@ -1,11 +1,15 @@
-﻿<!DOCTYPE html>
-<html lang="en">
+﻿@using Shared.Blazor.Themes
+@inject Microsoft.Extensions.Configuration.IConfiguration Configuration
+
+<!DOCTYPE html>
+<html lang="en" data-theme="@Configuration["Theme"]">
 
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <base href="/" />
     <ResourcePreloader />
+    <ThemeStyles />
     <link rel="stylesheet" href="@Assets["app.css"]" />
     <link rel="stylesheet" href="@Assets["MovieApi.Blazor.styles.css"]" />
     <ImportMap />

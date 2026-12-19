@@ -3,5 +3,5 @@ label ::deep svg { position: absolute; left: .9rem; pointer-events: none; }
 input { width: 100%; padding-left: 2.7rem; color: var(--text); }
 @media (max-width: 43rem) {
     label { order: 1; width: 100%; }
-    button { font-size: .9rem; }
+    button { font-size: var(--font-small); }
 }

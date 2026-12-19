@@ -2,7 +2,7 @@
 label { position: relative; min-width: 0; }
 select { width: 100%; appearance: none; padding-right: 2.6rem; font-size: .94rem; }
 label ::deep svg { position: absolute; right: .75rem; pointer-events: none; color: var(--muted); }
-[role=group] { background: var(--surface); border-radius: .65rem; border: 1px solid var(--border); padding: 3px; }
+[role=group] { background: var(--surface); border-radius: var(--radius-control); border: 1px solid var(--border); padding: 3px; }
 button { display: grid; place-items: center; padding: .5rem .65rem; color: var(--muted); border: 0; background: none; border-radius: .45rem; }
-button:hover { color: white; }
-button[aria-pressed=true] { color: var(--accent); background: #373737; }
+button:hover { color: var(--text); }
+button[aria-pressed=true] { color: var(--accent); background: var(--selected); }

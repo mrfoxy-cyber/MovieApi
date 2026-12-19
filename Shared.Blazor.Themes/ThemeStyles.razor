@@ -1,0 +1,13 @@
+@using Microsoft.AspNetCore.Components
+
+<link rel="stylesheet" href="@Assets["_content/Shared.Blazor.Themes/foundations.css"]" />
+<link rel="stylesheet" href="@Assets["_content/Shared.Blazor.Themes/colors/dark.css"]" />
+<link rel="stylesheet" href="@Assets["_content/Shared.Blazor.Themes/colors/light.css"]" />
+@if (IncludeBaseStyles)
+{
+    <link rel="stylesheet" href="@Assets["_content/Shared.Blazor.Themes/base.css"]" />
+}
+
+@code {
+    [Parameter] public bool IncludeBaseStyles { get; set; } = true;
+}

@@ -1,0 +1,19 @@
+/* Default palette, also used when the host omits data-theme. */
+:root {
+    color-scheme: dark;
+    --canvas: #101115;
+    --surface: #1b1d23;
+    --border: #30323b;
+    --text: #f6f6f8;
+    --muted: #a7abb7;
+    --secondary: #d3d5de;
+    --hover: #262932;
+    --selected: #373737;
+    --accent: #ffda68;
+    --accent-hover: #ffe599;
+    --on-accent: #141413;
+    --error: #ffb6a9;
+    --backdrop: #05070acc;
+    --shadow-dialog: 0 3px 6px 2px #0000004d;
+    --media-border: #ffffff1a;
+}

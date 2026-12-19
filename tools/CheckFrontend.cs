@@ -11,11 +11,15 @@ using MovieApi.Blazor.Contracts.Snapshots;
 using MovieApi.Blazor.Controls.Movies;
 using MovieApi.Blazor.Presentation.Pages;
 using MovieApi.Blazor.Services;
+using Shared.Blazor.Components.Common;
 using Shared.Blazor.Components.Paging;
 
 CheckDependencies(typeof(IMovieService));
 CheckDependencies(typeof(MovieCoordinator), typeof(IMovieService));
-CheckDependencies(typeof(MovieCard), typeof(IMovieService));
+CheckDependencies(typeof(MovieCard), typeof(IMovieService), typeof(Modal));
+CheckDependencies(typeof(Modal));
+Check(typeof(Modal).Assembly == typeof(Pagination).Assembly && typeof(Icon).Assembly == typeof(Pagination).Assembly,
+    "Modal and Icon should live alongside Pagination in Shared.Blazor.Components.");
 CheckDependencies(typeof(MovieService), typeof(IMovieService), typeof(MovieDetailsResponse));
 CheckDependencies(typeof(Movies), typeof(MovieCoordinator), typeof(MovieCard), typeof(IMovieService), typeof(Pagination));
 Console.WriteLine("Passed  Frontend assembly dependencies point inward.");

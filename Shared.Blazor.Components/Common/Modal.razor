@@ -1,3 +1,4 @@
+@using Microsoft.JSInterop
 @inject IJSRuntime JS
 
 <dialog @ref="dialog" aria-label="@Label">
@@ -16,7 +17,7 @@
     {
         if (!firstRender) return;
         await using var module = await JS.InvokeAsync<IJSObjectReference>("import",
-            "./_content/MovieApi.Blazor.Controls/Common/Modal.razor.js");
+            "./_content/Shared.Blazor.Components/Common/Modal.razor.js");
         await module.InvokeVoidAsync("open", dialog);
     }
 }

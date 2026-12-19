@@ -19,6 +19,7 @@
     <Project Path="../MovieApi.Blazor.Services/MovieApi.Blazor.Services.csproj" />
   </Folder>
   <Folder Name="/Shared/">
+    <Project Path="../Shared.Blazor.Themes/Shared.Blazor.Themes.csproj" />
     <Project Path="../Shared.Blazor.Components/Shared.Blazor.Components.csproj" />
     <Project Path="../MovieAPI.ApiContracts/MovieAPI.ApiContracts.csproj" Id="e47ba65a-a919-4371-a345-07e3f35d7f3b" />
   </Folder>
