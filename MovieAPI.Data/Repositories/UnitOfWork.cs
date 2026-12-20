@@ -119,6 +119,9 @@ namespace MovieAPI.Data.Repositories
                 SqlException { Number: 2601 } sql
                     when sql.Message.Contains("'IX_MovieMetadata_Title'", StringComparison.Ordinal) =>
                     new BusinessRuleConflictException(ErrorMessages.MovieTitleInUse, sql, nameof(MovieMetadata.Title)),
+                SqlException { Number: 2601 } sql
+                    when sql.Message.Contains("'IX_Genre_Name'", StringComparison.Ordinal) =>
+                    new BusinessRuleConflictException(ErrorMessages.GenreNameInUse, sql, nameof(Genre.Name)),
                 SqlException { Number: 51008 } =>
                     new BusinessRuleConflictException("The budget would fall below the minimum.", error),
                 _ => null

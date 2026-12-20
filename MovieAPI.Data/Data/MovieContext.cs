@@ -100,7 +100,12 @@ public class MovieContext(DbContextOptions<MovieContext> options) : DbContext(op
         modelBuilder.Entity<Person>().Property(person => person.Name).HasMaxLength(TextLimits.PersonName);
         modelBuilder.Entity<Person>().Property(person => person.LastName).HasMaxLength(TextLimits.PersonName);
         modelBuilder.Entity<Actor>().Property(actor => actor.StageName).HasMaxLength(TextLimits.StageName);
-        modelBuilder.Entity<Genre>().Property(genre => genre.Name).HasMaxLength(TextLimits.GenreName);
+        modelBuilder.Entity<Genre>(genre =>
+        {
+            genre.Property(g => g.Name).HasMaxLength(TextLimits.GenreName)
+                .UseCollation("Latin1_General_100_CI_AS_KS_WS");
+            genre.HasIndex(g => g.Name).IsUnique();
+        });
         modelBuilder.Entity<Languages>().Property(language => language.Name).HasMaxLength(TextLimits.LanguageName);
         modelBuilder.Entity<Currencies>().Property(currency => currency.Name).HasMaxLength(TextLimits.CurrencyCode);
         modelBuilder.Entity<Review>().Property(review => review.Comment).HasMaxLength(TextLimits.ReviewComment);

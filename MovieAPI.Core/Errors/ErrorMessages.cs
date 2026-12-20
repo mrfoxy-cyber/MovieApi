@@ -27,6 +27,7 @@ public static class ErrorMessages
     public const string MovieTitleTooLong = "The movie title cannot exceed {1} characters.";
     public const string MovieTitleInUse = "Another movie already has this title.";
     public const string GenreNameRequired = "A genre name is required.";
+    public const string GenreNameInUse = "Another genre already has this name.";
     public const string GenreIdRequired = "Resolve the genre ID before staging a movie.";
     public const string GenreNameOrIdRequired = "Provide a genre name or a genre ID.";
     public const string MovieCreationYearOutOfRange = "Year must be between 1 and 3000.";

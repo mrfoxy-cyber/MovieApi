@@ -553,7 +553,7 @@ WHERE Id = 1;</example>
     <summary>Every movie must reference one existing genre.</summary>
     <original reference="Exercise 5, p. 8, part 5, items 3 and 4">När du skapar en Movie måste du knyta en film till en befintlig Genre. Om genren inte finns skicka ett felmeddelande som en Problemdetails med information om varför det inte har gått bra.</original>
     <interpretation>The API accepts a genre ID or name. If the client supplies both, they must identify the same genre. A movie request cannot create a genre implicitly.</interpretation>
-    <implementation>MovieService resolves an ID or a name. When PATCH supplies only one, the service clears the old counterpart before lookup. Invalid references return HTTP 400 with a field error in Problem Details. BusinessRuleValidator.MissingReference identifies the field for a missing link and SQL Server requires the foreign key.</implementation>
+    <implementation>MovieService resolves an ID or a name. The API trims genre names and SQL Server enforces case-insensitive uniqueness through IX_Genre_Name. Creating or renaming a genre to a name already in use returns HTTP 409. When PATCH supplies only an ID or a name, the service clears the old counterpart before lookup. Invalid references return HTTP 400 with a field error in Problem Details. BusinessRuleValidator.MissingReference identifies the field for a missing link and SQL Server requires the foreign key.</implementation>
     <enforcementRationale>Resolving the genre early gives clients a useful error. The foreign key protects against an orphaned movie even if a different writer removes the genre.</enforcementRationale>
     <enforcementScope>API requests select a stored genre. Internal saves can also create a genre and its movies together. Direct SQL writes must reference a genre in the same database.</enforcementScope>
     <strategy>Reference validation and referential integrity testing</strategy>
@@ -563,6 +563,10 @@ WHERE Id = 1;</example>
     </requiredTests>
     <requiredTests type="HTTP">
       <test id="BR-011-T03">POST with an unknown genre ID returns HTTP 400 and application/problem+json with an error on GenreId.</test>
+      <test id="BR-011-T06">Creating or renaming a genre to an existing name returns HTTP 409. Changing only the case of its own name succeeds.</test>
+    </requiredTests>
+    <requiredTests type="Service integration">
+      <test id="BR-011-T07">Concurrent creates with case variants of one genre name leave exactly one genre that can be resolved by name.</test>
     </requiredTests>
     <requiredTests type="Unit of work">
       <test id="BR-011-T04">A missing or unknown genre ID rejects the movie and all other changes in the same save.</test>

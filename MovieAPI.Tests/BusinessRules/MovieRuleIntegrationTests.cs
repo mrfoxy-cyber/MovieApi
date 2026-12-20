@@ -18,6 +18,25 @@ namespace MovieAPI.Tests.BusinessRules;
 public class MovieRuleIntegrationTests : DatabaseFixture
 {
     [Fact]
+    [Trait("BusinessRule", "BR-011")]
+    [Trait("TestCase", "BR-011-T07")]
+    public async Task ConcurrentGenreCreatesLeaveOneUnambiguousName()
+    {
+        await using var first = CreateContext();
+        await using var second = CreateContext();
+        var results = await Task.WhenAll(
+            ServiceManager.Create(TestPersistence.Work(first)).Genres.CreateGenreAsync(new() { Name = "Drama" }),
+            ServiceManager.Create(TestPersistence.Work(second)).Genres.CreateGenreAsync(new() { Name = "DRAMA" }));
+
+        var saved = Assert.Single(results, r => r.IsSuccess);
+        var conflict = Assert.Single(results, r => r.Error == ServiceError.Conflict);
+        Assert.Equal(nameof(Genre.Name), conflict.Field);
+        Assert.Equal(ErrorMessages.GenreNameInUse, conflict.Message);
+        var found = await TestPersistence.Work(Db).Genres.GetGenreByNameAsync("drama");
+        Assert.Equal(saved.Value!.Id, found!.Id);
+    }
+
+    [Fact]
     [Trait("BusinessRule", "BR-010")]
     [Trait("TestCase", "BR-010-T01")]
     public async Task GenreInUseCannotBeDeleted()

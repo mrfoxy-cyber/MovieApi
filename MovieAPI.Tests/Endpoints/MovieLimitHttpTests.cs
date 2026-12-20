@@ -5,6 +5,7 @@ using System.Text.Json;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using MovieAPI.Contracts.DTOs;
+using MovieAPI.Core.Errors;
 using MovieAPI.Presentation.Responses;
 using MovieAPI.Data.Repositories;
 using MovieAPI.Tests.Fixtures;
@@ -18,6 +19,38 @@ namespace MovieAPI.Tests.Endpoints;
 [Trait("TestType", "HTTP")]
 public class MovieLimitHttpTests : DatabaseFixture
 {
+    [Fact]
+    [Trait("BusinessRule", "BR-011")]
+    [Trait("TestCase", "BR-011-T06")]
+    public async Task DuplicateGenreNamesReturnConflictOnCreateAndRename()
+    {
+        const string url = "/api/v2/genres";
+        await using var request = CreateContext();
+        await using var app = await V2ControllerTests.StartApp(TestPersistence.Work(request));
+        using var client = app.GetTestClient();
+        using var created = await client.PostAsJsonAsync(url, new { name = " Drama " });
+        using var other = await client.PostAsJsonAsync(url, new { name = "Comedy" });
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        Assert.Equal(HttpStatusCode.Created, other.StatusCode);
+        var drama = (await created.Content.ReadFromJsonAsync<GenreDTO>())!;
+        var comedy = (await other.Content.ReadFromJsonAsync<GenreDTO>())!;
+        Assert.Equal("Drama", drama.Name);
+
+        using var duplicate = await client.PostAsJsonAsync(url, new { name = "drama" });
+        using var rename = await client.PutAsJsonAsync($"{url}/{comedy.Id}", new { name = " DRAMA " });
+        foreach (var response in new[] { duplicate, rename })
+        {
+            Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+            Assert.Equal("application/problem+json", response.Content.Headers.ContentType!.MediaType);
+            var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal(ErrorMessages.GenreNameInUse, problem.GetProperty("detail").GetString());
+        }
+
+        using var recased = await client.PutAsJsonAsync($"{url}/{drama.Id}", new { name = "DRAMA" });
+        Assert.Equal(HttpStatusCode.NoContent, recased.StatusCode);
+        Assert.Equal(["DRAMA", "Comedy"], await Db.Genre.OrderBy(g => g.Id).Select(g => g.Name).ToArrayAsync());
+    }
+
     [Theory]
     [Trait("BusinessRule", "BR-003")]
     [Trait("TestCase", "BR-003-T10")]

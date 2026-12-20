@@ -218,12 +218,13 @@ public class MovieSnapshotIntegrationTests : DatabaseFixture
         var budgetOnly = await CreateMovieAsync(movieKey: "m02");
         var below = await CreateMovieAsync(movieKey: "m03");
         var drama = await CreateMovieAsync(movieKey: "m07");
-        var trailingSpace = await CreateMovieAsync(movieKey: "m01");
+        var leadingSpace = await CreateMovieAsync(movieKey: "m01");
         var differentWidth = await CreateMovieAsync(movieKey: "m06");
         castOnly.Genre.Name = "dOCUMENtary";
         budgetOnly.Details!.Budget.Amount = 350_000.0001m;
-        trailingSpace.Genre = new Genre { Name = "Documentary " };
-        trailingSpace.Actors.Add(castOnly.Actors.Last());
+        // SQL treats trailing spaces as equal for the unique name index.
+        leadingSpace.Genre = new Genre { Name = " Documentary" };
+        leadingSpace.Actors.Add(castOnly.Actors.Last());
         differentWidth.Genre = new Genre { Name = "\uFF24ocumentary" }; // Full-width D
         await Db.SaveChangesAsync();
 
@@ -237,7 +238,7 @@ public class MovieSnapshotIntegrationTests : DatabaseFixture
         if (checkBudget) request.Entry(settings).Property(s => s.MaxDocumentaryBudget).CurrentValue = 350_000m;
 
         // Use the ordinary in-memory validators, including their string comparison and inclusive limits.
-        MovieMetadata[] movies = [castOnly, budgetOnly, below, drama, trailingSpace, differentWidth];
+        MovieMetadata[] movies = [castOnly, budgetOnly, below, drama, leadingSpace, differentWidth];
         var expected = movies.Where(m =>
             (checkCast && settings.ValidateCast(m.Genre.Name, m.Actors.Count, false, true) != null) ||
             (checkBudget && settings.ValidateGenreBudget(m.Genre.Name, m.Details!.Budget.Amount,
@@ -246,7 +247,7 @@ public class MovieSnapshotIntegrationTests : DatabaseFixture
         Assert.Equal(checkBudget, expected.Contains(budgetOnly.Id));
         Assert.DoesNotContain(below.Id, expected);
         Assert.DoesNotContain(drama.Id, expected);
-        Assert.DoesNotContain(trailingSpace.Id, expected);
+        Assert.DoesNotContain(leadingSpace.Id, expected);
         Assert.DoesNotContain(differentWidth.Id, expected);
 
         await Assert.ThrowsAsync<BusinessRuleConflictException>(work.SaveChangesAsync);

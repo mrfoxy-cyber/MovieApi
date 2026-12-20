@@ -34,10 +34,10 @@ public class GenreRepository(MovieContext context) : IGenreRepository
         context.Genre.AsNoTracking().Where(genre => genre.Id == genreId)
             .Select(Projection).FirstOrDefaultAsync();
 
-    /// <summary>Use SQL equality for name lookup. Database collation determines which variations match.</summary>
+    /// <summary>Use the same case-insensitive comparison as the unique genre name index.</summary>
     public Task<GenreDTO?> GetGenreByNameAsync(string name) =>
         context.Genre.AsNoTracking().Where(genre => genre.Name == name)
-            .Select(Projection).FirstOrDefaultAsync();
+            .Select(Projection).SingleOrDefaultAsync();
 
     /// <summary>Follow the movie's genre reference in SQL without materializing its details, cast or reviews.</summary>
     public Task<GenreDTO?> GetGenreByMovieIdAsync(int movieId) =>

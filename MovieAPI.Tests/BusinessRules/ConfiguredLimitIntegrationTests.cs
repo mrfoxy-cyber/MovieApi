@@ -138,8 +138,11 @@ public class ConfiguredLimitIntegrationTests : DatabaseFixture
         Assert.Equal(ServiceError.Validation, changed.Error);
         Assert.Equal(ErrorMessages.DocumentaryActorLimitReached(1), changed.Message);
 
+        // Free the name so this rename reaches the cast check.
+        Assert.True((await services.Genres.UpdateGenreAsync(documentary.GenreId, new() { Name = "History" })).IsSuccess);
         var renamed = await services.Genres.UpdateGenreAsync(drama.GenreId, new GenreUpdateDTO { Name = "Documentary" });
         Assert.Equal(ServiceError.Conflict, renamed.Error);
+        Assert.Equal(ErrorMessages.DocumentaryActorLimitReached(1), renamed.Message);
         Assert.Equal("Drama", (await services.Genres.GetGenreByIdAsync(drama.GenreId))!.Name);
     }
 

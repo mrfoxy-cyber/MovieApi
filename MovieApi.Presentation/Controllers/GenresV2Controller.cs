@@ -41,13 +41,15 @@ public class GenresV2Controller(IServiceManager services) : ServiceControllerBas
         return Ok(genre);
     }
 
-    /// <summary>Creates a movie genre.</summary>
+    /// <summary>Creates a genre with a unique name. Surrounding whitespace and differences in case are ignored.</summary>
     /// <param name="request">The name of the new genre.</param>
     /// <response code="201">The created genre with its assigned ID. The Location header links to the new genre.</response>
     /// <response code="400">A nonblank genre name is required.</response>
+    /// <response code="409">Another genre already has this name.</response>
     /// <response code="415">The request body has an unsupported media type.</response>
     [HttpPost]
     [ProducesResponseType<GenreDTO>(StatusCodes.Status201Created)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status415UnsupportedMediaType)]
     public async Task<ActionResult<GenreDTO>> CreateGenre(GenreCreateDTO request)
@@ -64,7 +66,7 @@ public class GenresV2Controller(IServiceManager services) : ServiceControllerBas
     /// <response code="204">The genre was renamed. No response body.</response>
     /// <response code="400">A nonblank genre name is required.</response>
     /// <response code="404">No genre has this ID.</response>
-    /// <response code="409">The new genre would violate a documentary limit.</response>
+    /// <response code="409">Another genre already has this name or the rename would violate a documentary limit.</response>
     /// <response code="415">The request body has an unsupported media type.</response>
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
     [HttpPut("{id:int}")]
