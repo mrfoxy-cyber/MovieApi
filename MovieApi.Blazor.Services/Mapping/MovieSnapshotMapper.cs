@@ -1,13 +1,14 @@
 using System.Collections.Immutable;
 using MovieAPI.ApiContracts.Movies.Responses;
 using MovieApi.Blazor.Contracts.Snapshots;
+using MovieApi.Blazor.Contracts;
 
 namespace MovieApi.Blazor.Services.Mapping;
 
 // Translate wire-format values once, before the coordinator sees a movie.
 public static class MovieSnapshotMapper
 {
-    public static MovieSnapshot From(MovieDetailsResponse movie, Uri baseAddress) => new(
+    public static MovieSnapshot From(MovieDetailsResponse movie, Uri baseAddress, string viewingCountry = "") => new(
         movie.Id,
         Display.Text(movie.Title),
         movie.Year,
@@ -18,7 +19,12 @@ public static class MovieSnapshotMapper
         DetailsFrom(movie),
         movie.Duration,
         movie.GenreId,
-        movie.Country);
+        movie.Country,
+        new AgeRatingSnapshot(
+            movie.DefaultMinimumAge ?? throw new MovieLoadException("MovieAPI omitted the default age."),
+            (movie.AgeOverrides ?? []).Select(a => new CountryAgeSnapshot(a.CountryCode, a.MinimumAge)).ToImmutableArray(),
+            movie.MinimumAge ?? throw new MovieLoadException("MovieAPI omitted the viewing age."),
+            viewingCountry));
 
     private static MovieDetailsSnapshot DetailsFrom(MovieDetailsResponse movie)
     {

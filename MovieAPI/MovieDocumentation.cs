@@ -117,6 +117,10 @@ internal static class MovieDocumentation
                 "title" => "**Required** · Unique movie title",
                 "year" => "**Required** · Release year",
                 "duration" => "**Required** · Running time in seconds",
+                "defaultMinimumAge" => type == typeof(MovieCreateDTO)
+                    ? "**Optional** · Minimum age from 0 to 99. Defaults to 18. Zero means all ages."
+                    : "**Optional** · Minimum age from 0 to 99. Omit to keep the current default.",
+                "ageOverrides" => "**Optional** · One minimum age per two-letter viewing country. Send [] to remove all overrides. Omit to preserve existing values.",
                 "country" => type == typeof(MovieCreateDTO)
                     ? "**Optional** · Production country. Text is trimmed. An empty string stays empty."
                     : "**Optional** · Omit or send null to clear the country. Text is trimmed. An empty string stays empty.",

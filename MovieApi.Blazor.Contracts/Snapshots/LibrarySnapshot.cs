@@ -9,8 +9,11 @@ public sealed record LibrarySnapshot(
     string Genre,
     bool ListView,
     int? Count,
-    ImmutableArray<GenreSnapshot> Genres)
+    ImmutableArray<GenreSnapshot> Genres,
+    string ViewingCountry = "",
+    AgeOptionsSnapshot? AgeOptions = null)
 {
     public bool HasGenres => !Genres.IsDefaultOrEmpty;
+    public bool CanEdit => HasGenres && AgeOptions is not null;
     public bool HasFilters => Search.Length > 0 || Genre.Length > 0;
 }

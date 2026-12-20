@@ -51,7 +51,7 @@ await page.RetryPageAsync();
 Check(page.State.FailedPage is null && page.State.Movies?.CurrentPage == 3, "Retry used the wrong page.");
 Console.WriteLine("Passed  Filtering, paging, late responses and retry.");
 
-var draft = new MovieDraft("Test", 2024, 6060, 1, null);
+var draft = new MovieDraft("Test", 2024, 6060, 1, null, 12, [new("SE", 15)]);
 page.OpenAddMovie();
 service.Result = SaveMovieResult.DuplicateTitle;
 await page.SaveMovieAsync(draft);
@@ -87,6 +87,17 @@ Check(page.State.Form is null && page.State.SelectedMovie is null && page.State.
     page.State.Library is { Search: "Test", Genre: "Drama", ListView: true } &&
     page.State.LibraryNotice?.Contains("Review limit changed.") == true, "Edit should preserve context and show the notice.");
 Console.WriteLine("Passed  Edit, cancel, conflict, retry and refresh preserve the target and filters.");
+
+await page.PreviewCountryAsync("SE");
+Check(service.ViewingCountry == "SE" && page.State.Library.ViewingCountry == "SE" &&
+    page.State.Movies!.CurrentPage == 3, "The selected country must reach the API without changing pages.");
+page.SelectMovie(movie, MovieDetailsStyle.Full);
+page.EditSelectedMovie();
+var ageOnly = draft with { Country = movie.CountryValue, AgeOverrides = [new("SE", 0)] };
+await page.SaveMovieAsync(ageOnly);
+Check(service.LastUpdate == (movie.Id, ageOnly) && service.ViewingCountry == "SE",
+    "An override alone is a change and refreshing must preserve the viewing country.");
+Console.WriteLine("Passed  Viewing country and age-only changes.");
 
 page.SelectMovie(movie, MovieDetailsStyle.Compact);
 var beforeDelete = page.State;
@@ -152,7 +163,7 @@ sealed class FakeMovieService : IMovieService
 {
     public MovieListSnapshot FirstPage { get; } = new(
         [new(7, "Test", 2024, "1h 41m", "Drama", "Sweden", null, new("Story", "Swedish", "Cast", []),
-            6060, 1, "Sweden")], 1, 1, 3);
+            6060, 1, "Sweden", new(12, [new("SE", 15)], 12, ""))], 1, 1, 3);
     public TaskCompletionSource<MovieListSnapshot> Delayed { get; } = new();
     public bool FailNext { get; set; }
     public int Reads { get; private set; }
@@ -169,8 +180,10 @@ sealed class FakeMovieService : IMovieService
         return DeleteReply.Task;
     }
 
-    public Task<MovieListSnapshot> GetMoviesAsync(int page, string search, string genre, CancellationToken cancellationToken)
+    public string? ViewingCountry { get; private set; }
+    public Task<MovieListSnapshot> GetMoviesAsync(int page, string search, string genre, string viewingCountry, CancellationToken cancellationToken)
     {
+        ViewingCountry = viewingCountry;
         Reads++;
         if (RefreshedPage is { } refreshed)
             return Task.FromResult(refreshed with { CurrentPage = page, Items = page > refreshed.TotalPages ? [] : refreshed.Items });
@@ -185,6 +198,9 @@ sealed class FakeMovieService : IMovieService
 
     public Task<ImmutableArray<GenreSnapshot>> GetGenresAsync(CancellationToken cancellationToken) =>
         Task.FromResult<ImmutableArray<GenreSnapshot>>([new(1, "Drama")]);
+
+    public Task<AgeOptionsSnapshot> GetAgeOptionsAsync(CancellationToken cancellationToken) =>
+        Task.FromResult(new AgeOptionsSnapshot(18, 99, [new("SE", "Sweden")]));
 
     public Task<SaveMovieResult> CreateAsync(MovieDraft movie, CancellationToken cancellationToken)
     {

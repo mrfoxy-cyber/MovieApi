@@ -41,7 +41,7 @@ tbody ::deep tr:hover {
 }
 
 /* Use the space left for the table. */
-@container (max-width: 40rem) {
+@container (max-width: 46rem) {
     table, tbody {
         display: block;
     }

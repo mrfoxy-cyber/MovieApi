@@ -4,6 +4,7 @@
     [Parameter, EditorRequired] public LibrarySnapshot Snapshot { get; set; } = default!;
     [Parameter, EditorRequired] public RenderFragment<LibraryToolbar> Style { get; set; } = default!;
     [Parameter, EditorRequired] public EventCallback<string> GenreChanged { get; set; }
+    [Parameter, EditorRequired] public EventCallback<string> ViewingCountryChanged { get; set; }
     [Parameter, EditorRequired] public EventCallback<bool> ListViewChanged { get; set; }
 
     public RenderFragment GenrePicker =>
@@ -14,6 +15,22 @@
                 @foreach (var genre in Snapshot.Genres)
                 {
                     <option value="@genre.Name">@genre.Name</option>
+                }
+            </select>
+            <Icon Name="down" />
+        </label>;
+
+    public RenderFragment AgePreview =>
+        @<label class="age-preview">
+            <select aria-label="Viewing country for age ratings" disabled="@(Snapshot.AgeOptions is null)"
+                    @bind:get="Snapshot.ViewingCountry" @bind:set="ViewingCountryChanged.InvokeAsync">
+                <option value="">Default ages</option>
+                @if (Snapshot.AgeOptions is { } options)
+                {
+                    @foreach (var country in options.Countries)
+                    {
+                        <option value="@country.Code">Ages · @country.Name</option>
+                    }
                 }
             </select>
             <Icon Name="down" />

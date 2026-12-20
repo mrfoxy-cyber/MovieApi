@@ -11,6 +11,7 @@
         @<div class="toolbar">
             <h1>Movie library</h1>
             <span role="status" aria-live="polite">@toolbar.Snapshot.Count</span>
+            @toolbar.AgePreview
             @toolbar.GenrePicker
             @toolbar.ViewButtons
         </div>;
@@ -34,6 +35,7 @@
             </div>
             @form.GenreField
             @form.CountryField
+            @form.AgeFields
         </div>;
 
     public static RenderFragment StackedForm(MovieForm form) =>
@@ -44,5 +46,6 @@
             @if (form.IsEditing) { @form.SecondsField }
             @form.GenreField
             @form.CountryField
+            @form.AgeFields
         </div>;
 }

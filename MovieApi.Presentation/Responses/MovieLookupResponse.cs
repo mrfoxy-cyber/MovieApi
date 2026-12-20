@@ -1,5 +1,6 @@
 using System.Text.Json.Serialization;
 using MovieAPI.ApiContracts.Movies.Responses;
+using MovieAPI.ApiContracts.Movies;
 
 namespace MovieAPI.Presentation.Responses;
 
@@ -16,6 +17,13 @@ public sealed class MovieLookupResponse(MovieSummaryResponse summary)
     public string? Genre => summary.Genre;
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? PosterUrl => summary.PosterUrl;
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? DefaultMinimumAge { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<CountryAgeRating>? AgeOverrides { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? MinimumAge { get; init; }
 
     internal bool WithDetails { get; init; }
     public string? Synopsis { get; init; }

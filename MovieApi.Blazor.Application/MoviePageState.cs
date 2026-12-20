@@ -7,6 +7,9 @@ public sealed record MoviePageState
 {
     public string Search { get; init; } = "";
     public string Genre { get; init; } = "";
+    public string ViewingCountry { get; init; } = "";
+    public AgeOptionsSnapshot? AgeOptions { get; init; }
+    public bool AgeOptionsFailed { get; init; }
     public bool ListView { get; init; }
     public ImmutableArray<GenreSnapshot> Genres { get; init; } = [];
     public MovieListSnapshot? Movies { get; init; }
@@ -19,5 +22,5 @@ public sealed record MoviePageState
     public int? FailedPage { get; init; }
 
     // Derive the inputs for the controls from the same state on every render.
-    public LibrarySnapshot Library => new(Search, Genre, ListView, Movies?.TotalItems, Genres);
+    public LibrarySnapshot Library => new(Search, Genre, ListView, Movies?.TotalItems, Genres, ViewingCountry, AgeOptions);
 }

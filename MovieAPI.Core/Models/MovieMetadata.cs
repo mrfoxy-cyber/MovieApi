@@ -6,6 +6,8 @@
         public const int MaxCountryLength = 100;
         public const int MaxCreationYear = 3000;
         public const int MaxYear = 9999;
+        public const int InitialMinimumAge = 18;
+        public const int MaxMinimumAge = 99;
 
         public int Id { get; set; }
 
@@ -19,6 +21,8 @@
         public int Duration { get; set; } // Duration in seconds
         public string? Country { get; set; } // Optional production country
         public string? PosterPath { get; set; }
+        public int DefaultMinimumAge { get; set; } = InitialMinimumAge;
+        public ICollection<MovieAgeOverride> AgeOverrides { get; set; } = [];
 
         /// <include file="../Documentation/BusinessRules.xml" path="/businessRules/businessRule[@id='BR-002']" />
         public ICollection<Actor> Actors { get; set; } = new List<Actor>();

@@ -74,6 +74,28 @@ public class MovieContext(DbContextOptions<MovieContext> options) : DbContext(op
         modelBuilder.Entity<MovieMetadata>().Property(movie => movie.Country)
             .HasMaxLength(MovieAPI.Core.Models.MovieMetadata.MaxCountryLength);
         modelBuilder.Entity<MovieMetadata>().Property(movie => movie.PosterPath).HasMaxLength(256);
+        modelBuilder.Entity<MovieMetadata>(movie =>
+        {
+            // Zero is a valid explicit rating, even when the database default is higher.
+            movie.Property(m => m.DefaultMinimumAge).HasDefaultValue(Core.Models.MovieMetadata.InitialMinimumAge)
+                .HasSentinel(-1);
+            movie.ToTable(table => table.HasCheckConstraint("CK_MovieMetadata_DefaultMinimumAge",
+                $"[DefaultMinimumAge] BETWEEN 0 AND {Core.Models.MovieMetadata.MaxMinimumAge}"));
+            movie.HasMany(m => m.AgeOverrides).WithOne().HasForeignKey(a => a.MovieId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<MovieAgeOverride>(rating =>
+        {
+            rating.Property(a => a.CountryCode).HasMaxLength(2).IsUnicode(false);
+            rating.HasIndex(a => new { a.MovieId, a.CountryCode }).IsUnique();
+            rating.ToTable("MovieAgeOverride", table =>
+            {
+                table.HasCheckConstraint("CK_MovieAgeOverride_MinimumAge",
+                    $"[MinimumAge] BETWEEN 0 AND {Core.Models.MovieMetadata.MaxMinimumAge}");
+                table.HasCheckConstraint("CK_MovieAgeOverride_CountryCode",
+                    "[CountryCode] COLLATE Latin1_General_100_BIN2 LIKE '[A-Z][A-Z]'");
+            });
+        });
 
         modelBuilder.Entity<Person>().Property(person => person.Name).HasMaxLength(TextLimits.PersonName);
         modelBuilder.Entity<Person>().Property(person => person.LastName).HasMaxLength(TextLimits.PersonName);
@@ -96,7 +118,8 @@ public class MovieContext(DbContextOptions<MovieContext> options) : DbContext(op
 
         modelBuilder.Entity<MovieDetailsViewRow>(view =>
         {
-            view.HasNoKey();
+            // The view has exactly one row per movie. EF uses its key to group country overrides.
+            view.HasKey(row => row.MovieId);
             view.ToView("Movie", "dbo");
             view.Property(row => row.BudgetAmount).HasColumnType("decimal(18,4)");
         });
@@ -172,8 +195,8 @@ public class MovieContext(DbContextOptions<MovieContext> options) : DbContext(op
                     j.IndexerProperty<DateTimeOffset?>(nameof(TimestampedEntity.CreatedAtUtc));
                 });
 
-        // Include the MovieActor join table and skip the keyless read-only views.
-        foreach (var entity in modelBuilder.Model.GetEntityTypes().Where(e => e.FindPrimaryKey() is not null))
+        // Include the MovieActor join table and skip read-only views.
+        foreach (var entity in modelBuilder.Model.GetEntityTypes().Where(e => e.GetViewName() is null))
         {
             var created = entity.GetProperty(nameof(TimestampedEntity.CreatedAtUtc));
             created.SetDefaultValueSql("TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00')");

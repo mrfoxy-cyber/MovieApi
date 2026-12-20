@@ -85,7 +85,27 @@ sequenceDiagram
     Page-->>Header: Updated LibrarySnapshot
 ```
 
-The same pattern covers genre, view, paging, retry, selection and the shared movie form. Loading the list and genres starts together. The page cancels pending work on disposal. A control keeps only local interaction details such as an unfinished form field or a failed poster image.
+The same pattern covers genre, view, paging, retry, selection and the shared movie form. The movie list, genres and age options load in parallel. The page cancels pending work on disposal. A control keeps only local interaction details such as an unfinished form field or a failed poster image.
+
+### Follow one age rating
+
+Set **Default minimum age** to 12 in the movie form. Choose **Add country override**, select Sweden and enter 15. Save, then use the **Default ages** menu above the library to try Sweden and Estonia.
+
+```mermaid
+flowchart LR
+    Picker[Viewing country] --> Coordinator
+    Coordinator --> API[MovieAPI]
+    API --> Rule{Override for this movie and country?}
+    Rule -->|Sweden| SE[15+]
+    Rule -->|Estonia or no selection| Default[12+]
+    SE --> Snapshot[AgeRatingSnapshot]
+    Default --> Snapshot
+    Snapshot --> Display[Cards, rows and details]
+```
+
+The [toolbar callback](Pages/Connections/Movies.LibraryToolbar.cs) reloads the same page with the chosen viewing country. [MovieAgeRules.Resolve](../MovieAPI.Core/Rules/MovieAgeRules.cs) selects the applicable age. [AgeRatingSnapshot](../MovieApi.Blazor.Contracts/Snapshots/AgeRatingSnapshot.cs) holds the result alongside the saved default and country overrides. The editor always starts from the saved values. Removing Sweden's override makes the next Swedish preview show 12+.
+
+The production country describes where the film was made. The viewing country is a preview choice. It does not verify the viewer's location or age, and the library remains accessible. [API age rating documentation](../MovieAPI/ReadMe.md#movie-age-ratings) covers persistence and validation.
 
 ### Edit one movie
 
@@ -94,7 +114,7 @@ The same pattern covers genre, view, paging, retry, selection and the shared mov
 3. **Save changes** passes a [MovieDraft](../MovieApi.Blazor.Contracts/MovieDraft.cs) through [OnSaveRequested](Pages/Connections/Movies.MovieForm.cs). The coordinator takes the ID from the original movie and calls `PUT /api/v2/movies/{id}`. **Add movie** uses the same form without an original, so the coordinator chooses `POST`.
 4. An unchanged draft stays open without sending a request. A rejected edit leaves the draft open for correction. A successful edit refreshes the current page with its filters and view intact. A movie can disappear from the results if its new title or genre no longer matches.
 
-The editor updates title, year, duration, genre and country. The API can adjust active reviews when the year changes. It has no version check for simultaneous edits, so a later save can overwrite earlier changes.
+The editor updates title, year, duration, genre, production country and age ratings. The API can adjust active reviews when the year changes. It has no version check for simultaneous edits, so a later save can overwrite earlier changes.
 
 ### Delete one movie
 

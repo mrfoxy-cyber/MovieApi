@@ -14,7 +14,7 @@
         </label>;
 
     public RenderFragment AddButton =>
-        @<button type="button" class="primary" @onclick="OnAdd" disabled="@(!Snapshot.HasGenres)">
+        @<button type="button" class="primary" @onclick="OnAdd" disabled="@(!Snapshot.CanEdit)">
             <Icon Name="plus" />Add movie
         </button>;
 }

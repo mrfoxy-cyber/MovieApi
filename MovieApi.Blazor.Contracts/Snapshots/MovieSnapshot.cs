@@ -12,4 +12,5 @@ public sealed record MovieSnapshot(
     // Keep lossless inputs alongside the formatted runtime and country.
     int DurationSeconds,
     int? GenreId,
-    string? CountryValue);
+    string? CountryValue,
+    AgeRatingSnapshot Rating);

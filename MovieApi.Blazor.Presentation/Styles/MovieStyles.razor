@@ -7,13 +7,13 @@
                 <span class="runtime"><Icon Name="clock" />@movie.Runtime</span>
             </span>
             <strong>@movie.Title</strong>
-            <span class="meta">@movie.Year <span>·</span> @movie.Genre</span>
+            <span class="meta">@movie.Year <span>·</span> @movie.Genre <span class="age">@movie.Rating.Label</span></span>
         </span>;
 
     public static RenderFragment Compact(MovieSnapshot movie) =>
         @<span class="card-content compact">
             <strong>@movie.Title</strong>
-            <span class="meta">@movie.Year <span>·</span> @movie.Genre</span>
+            <span class="meta">@movie.Year <span>·</span> @movie.Genre <span class="age">@movie.Rating.Label</span></span>
             <span class="meta"><Icon Name="clock" />@movie.Runtime</span>
         </span>;
 
@@ -23,6 +23,7 @@
             <td data-label="Genre">@movie.Genre</td>
             <td data-label="Country">@movie.Country</td>
             <td data-label="Runtime">@movie.Runtime</td>
+            <td data-label="Age">@movie.Rating.Label</td>
         </text>;
 
     public static RenderFragment<MovieSnapshot> SummaryFor(MovieDetailsStyle style) => style switch
@@ -36,6 +37,7 @@
         @<div class="summary compact-summary">
             <h2>@movie.Title</h2>
             <p>@movie.Year · @movie.Runtime · @movie.Genre · @movie.Country</p>
+            @AgeSummary(movie.Rating)
         </div>;
 
     public static RenderFragment Summary(MovieSnapshot movie) =>
@@ -45,14 +47,29 @@
                 <h2>@movie.Title</h2>
                 <p>@movie.Year · @movie.Runtime</p>
                 <p>Genre · @movie.Genre</p>
-                <p>Country · @movie.Country</p>
+                <p>Production country · @movie.Country</p>
+                @AgeSummary(movie.Rating)
             </div>
+        </div>;
+
+    private static RenderFragment AgeSummary(AgeRatingSnapshot rating) =>
+        @<div class="age-summary">
+            <p>Default age · @(rating.DefaultMinimumAge)+</p>
+            @if (rating.ViewingCountry.Length > 0)
+            {
+                <p>Viewing in @rating.ViewingCountry · <strong>@rating.Label</strong></p>
+            }
+            @if (rating.Overrides.Length > 0)
+            {
+                <p>Overrides · @string.Join(" · ", rating.Overrides.Select(a => $"{a.CountryCode} {a.MinimumAge}+"))</p>
+            }
         </div>;
 
     public static RenderFragment DeleteWarning(DeleteMovieSnapshot movie) =>
         @<div class="delete-warning">
             <h2>Delete @movie.Title (@movie.Year)?</h2>
-            <p>This permanently removes the movie, its details, budget and reviews. The actors stay in your library.</p>
+            <p>Default age · @(movie.DefaultMinimumAge)+</p>
+            <p>This permanently removes the movie, its age overrides, details, budget and reviews. The actors stay in your library.</p>
         </div>;
 
     public static RenderFragment Details(MovieDetailsSnapshot details) =>

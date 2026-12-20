@@ -18,9 +18,10 @@ using Shared.Blazor.Components.Paging;
 
 var response = new MovieDetailsResponse(7, "Lost in Time", 2026, 6017, null, "Science fiction", "test.png",
     null, "Swedish", [new(1, null, "Alex", "West", null), new(2, "Stage name", "A", "B", null)],
-    [new(1, "Sam", null, 4)], GenreId: 5);
+    [new(1, "Sam", null, 4)], GenreId: 5, DefaultMinimumAge: 12, AgeOverrides: [new("SE", 15)], MinimumAge: 15);
+var options = new AgeOptionsSnapshot(18, 99, [new("SE", "Sweden"), new("FI", "Finland")]);
 var baseAddress = new Uri("https://movies.example/");
-var movie = MovieSnapshotMapper.From(response, baseAddress);
+var movie = MovieSnapshotMapper.From(response, baseAddress, "SE");
 if (movie.PosterUrl != "https://movies.example/test.png")
     throw new InvalidOperationException("The adapter should resolve the poster URL.");
 if (movie.Id != 7 || movie.Runtime != "1h 40m" || movie.Country != "Missing")
@@ -50,7 +51,8 @@ await renderer.Dispatcher.InvokeAsync(async () =>
     if (!summary.Contains("test.png") || compactSummary.Contains("<img") || !compactSummary.Contains("<h2"))
         throw new InvalidOperationException("Both summaries need a heading. Only Full should show artwork.");
     if (!row.Contains("Missing") || !summary.Contains("Missing") || row.Contains("<text") ||
-        row.Split("<td ").Length != 5)
+        row.Split("<td ").Length != 6 || !row.Contains("15") || !summary.Contains("Default age") ||
+        !summary.Contains("Viewing in SE") || !poster.Contains("15"))
         throw new InvalidOperationException($"Unexpected table or details markup: {row} {summary}");
     Console.WriteLine("Passed  One snapshot rendered as poster, compact card, table row and details summary.");
 
@@ -68,7 +70,7 @@ await renderer.Dispatcher.InvokeAsync(async () =>
     var deletion = await renderer.RenderComponentAsync<DeleteMovie>(ParameterView.FromDictionary(
         new Dictionary<string, object?>
         {
-            ["Snapshot"] = new DeleteMovieSnapshot(movie.Id, movie.Title, movie.Year),
+            ["Snapshot"] = new DeleteMovieSnapshot(movie.Id, movie.Title, movie.Year, movie.Rating.DefaultMinimumAge),
             ["Style"] = (RenderFragment<DeleteMovieSnapshot>)MovieStyles.DeleteWarning
         }));
     var warning = deletion.ToHtmlString();
@@ -78,10 +80,12 @@ await renderer.Dispatcher.InvokeAsync(async () =>
     var editor = await renderer.RenderComponentAsync<MovieForm>(ParameterView.FromDictionary(
         new Dictionary<string, object?>
         {
-            ["Snapshot"] = new MovieFormSnapshot([new(5, "Science fiction")], movie),
+            ["Snapshot"] = new MovieFormSnapshot([new(5, "Science fiction")], options, movie),
             ["Style"] = (RenderFragment<MovieForm>)LibraryStyles.MovieFields
         }));
     var form = editor.ToHtmlString();
+    foreach (var value in new[] { "Default minimum age", "value=\"12\"", "value=\"15\"", "Sweden", "Remove override SE" })
+        if (!form.Contains(value)) throw new InvalidOperationException($"Missing {value} in the age fields.");
     foreach (var value in new[] { "Edit movie", "Save changes", "Cancel", "Lost in Time", "value=\"2026\"",
         "value=\"100\"", "value=\"17\"", "value=\"5\"" })
         if (!form.Contains(value)) throw new InvalidOperationException($"Missing {value} in {form}");
@@ -94,7 +98,7 @@ await renderer.Dispatcher.InvokeAsync(async () =>
     if (empty.Details.Cast != "No cast listed." || empty.Details.Reviews.Length != 0)
         throw new InvalidOperationException("Empty cast and reviews should work without an extra request.");
 
-    var library = new LibrarySnapshot("Lost", "Drama", true, 12, [new(1, "Drama")]);
+    var library = new LibrarySnapshot("Lost", "Drama", true, 12, [new(1, "Drama")], "SE", options);
     var header = await renderer.RenderComponentAsync<LibraryHeader>(ParameterView.FromDictionary(
         new Dictionary<string, object?>
         {

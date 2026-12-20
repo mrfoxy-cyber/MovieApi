@@ -3,11 +3,14 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.JsonPatch.SystemTextJson;
 using Microsoft.AspNetCore.Mvc;
 using MovieAPI.ApiContracts.Pagination;
+using MovieAPI.ApiContracts.Movies.Responses;
+using MovieAPI.Core.Models;
 using MovieAPI.Contracts.Diagnostics;
 using MovieAPI.Contracts.DTOs;
 using MovieAPI.Contracts.Pagination;
 using MovieAPI.Contracts.ServiceResults;
 using MovieAPI.Contracts.Services;
+using MovieAPI.Core.Rules;
 using MovieAPI.Presentation.Mappers;
 using MovieAPI.Presentation.Responses;
 
@@ -22,6 +25,20 @@ namespace MovieAPI.Presentation.Controllers;
 [Route("api/v{version:apiVersion}/movies")]
 public class MoviesV2Controller(IServiceManager services) : ServiceControllerBase
 {
+    /// <summary>Returns the initial minimum age, upper limit and available viewing countries for movie forms.</summary>
+    [HttpGet("age-options")]
+    [MapToApiVersion("2.0")]
+    [ProducesResponseType<AgeOptionsResponse>(StatusCodes.Status200OK)]
+    public ActionResult<AgeOptionsResponse> GetAgeOptions() =>
+        Ok(new AgeOptionsResponse(MovieMetadata.InitialMinimumAge, MovieMetadata.MaxMinimumAge, MovieAgeRules.Countries));
+
+    private ActionResult? ValidateViewingCountry(string? viewingCountry)
+    {
+        if (viewingCountry is null || MovieAgeRules.IsCountryCode(MovieAgeRules.Normalize(viewingCountry))) return null;
+        ModelState.AddModelError(nameof(viewingCountry), "Use a two-letter viewing country code such as SE.");
+        return ValidationProblem(ModelState);
+    }
+
     /// <summary>Lists movies that match all supplied filters.</summary>
     /// <remarks>Cast filters must match the same acting identity. With personId, the response includes only that person's credits and active reviews.
     /// Both flags on requires both roles. Both flags off matches either role and omits both collections.</remarks>
@@ -34,6 +51,7 @@ public class MoviesV2Controller(IServiceManager services) : ServiceControllerBas
     /// <param name="personId">Person ID from GET /api/v2/persons. Set withReviews=false for acting credits across stage names or withActors=false for active reviews by this person.</param>
     /// <param name="title">Exact movie title.</param>
     /// <param name="search">Text anywhere in the movie title.</param>
+    /// <param name="viewingCountry">Optional two-letter country code to preview the applicable minimum age. Omit for the default.</param>
     /// <param name="withActors">Defaults to true. Set to false to omit the cast. The actor filter still applies.</param>
     /// <param name="withReviews">Defaults to true. Set to false to omit active reviews.</param>
     /// <param name="withDetails">Defaults to true. Set to false to omit synopsis, languageId, language, budgetAmount, currencyId and currency.</param>
@@ -55,16 +73,19 @@ public class MoviesV2Controller(IServiceManager services) : ServiceControllerBas
         [FromQuery] string? stageName = null,
         [FromQuery] int? actorId = null,
         [FromQuery] int? personId = null,
-        [FromQuery] string? search = null)
+        [FromQuery] string? search = null,
+        [FromQuery] string? viewingCountry = null)
     {
+        if (ValidateViewingCountry(viewingCountry) is { } invalid) return invalid;
         var page = await services.Movies.GetMoviesAsync(genre, year, actor, title, paging,
             withActors, withReviews, withDetails, stageName, actorId, personId, search);
-        return Ok(page.ToPagedResponse(movie => movie.ToLookupResponse(withActors, withReviews, withDetails)));
+        return Ok(page.ToPagedResponse(movie => movie.ToLookupResponse(withActors, withReviews, withDetails, viewingCountry)));
     }
 
     /// <summary>Gets a movie with optional details, cast and active reviews.</summary>
     /// <param name="id">The movie ID.</param>
     /// <param name="withActors">Set to true to include the cast. If false or omitted, the response omits the actors field.</param>
+    /// <param name="viewingCountry">Optional two-letter country code for the age preview.</param>
     /// <param name="withReviews">Defaults to true. Set to false to omit reviews.</param>
     /// <param name="withDetails">Defaults to true. Set to false to omit synopsis, languageId, language, budgetAmount, currencyId and currency.</param>
     /// <response code="200">The V2 movie, including its release year as <c>year</c>.</response>
@@ -76,11 +97,13 @@ public class MoviesV2Controller(IServiceManager services) : ServiceControllerBas
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> GetMovie(int id, [FromQuery] bool withActors = false,
-        [FromQuery] bool withReviews = true, [FromQuery] bool withDetails = true)
+        [FromQuery] bool withReviews = true, [FromQuery] bool withDetails = true,
+        [FromQuery] string? viewingCountry = null)
     {
+        if (ValidateViewingCountry(viewingCountry) is { } invalid) return invalid;
         var movie = await services.Movies.GetMovieByIdAsync(id, withActors, withReviews, withDetails);
         if (movie is null) return NotFound();
-        return Ok(movie.ToLookupResponse(withActors, withReviews, withDetails));
+        return Ok(movie.ToLookupResponse(withActors, withReviews, withDetails, viewingCountry));
     }
 
     /// <summary>Gets a movie’s ID, title and release year.</summary>

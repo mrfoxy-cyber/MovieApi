@@ -427,6 +427,27 @@ Review lists and nested reviews include active rows. GET by review ID returns
 HTTP 404 with `code` set to `REVIEW_ARCHIVED` or `REVIEW_NOT_FOUND`. DELETE removes
 either an active or an archived review permanently, including its rating.
 
+## Movie age ratings
+
+The `AddMovieAgeRatings` migration gives existing movies a default minimum age of 18. New movies also start at 18 unless a different age is provided. A reviewer can change it by editing the movie. Adding a star review has no effect on the minimum age.
+
+Use `GET /api/v2/movies/age-options` to obtain the initial age, maximum and available viewing countries. Supply the following fields alongside the usual movie fields on POST or PUT.
+
+```json
+{
+  "defaultMinimumAge": 12,
+  "ageOverrides": [
+    { "countryCode": "SE", "minimumAge": 15 },
+    { "countryCode": "FI", "minimumAge": 0 }
+  ]
+}
+```
+
+- Ages are whole numbers from 0 to 99. Zero means all ages. Each movie can have one override per country. Codes are trimmed and uppercased before validation.
+- PUT preserves omitted or null age fields. A supplied array replaces the overrides, so `[]` removes them all. The database enforces uniqueness per movie and country and removes overrides when the movie is deleted.
+- `GET /api/v2/movies?viewingCountry=SE` and `GET /api/v2/movies/{id}?viewingCountry=SE` return the effective `minimumAge`. The example above gives 15 in Sweden, 0 in Finland and 12 elsewhere. The default response includes the stored default and overrides. With `withDetails=false` those two fields are omitted, and the effective age is only included when a viewing country is supplied.
+- The viewing country is independent of the production country. This preview does not authorize or restrict access to a movie.
+
 ## Request and response DTOs
 
 SQL Server generates IDs for new records. PUT uses the ID from the URL.

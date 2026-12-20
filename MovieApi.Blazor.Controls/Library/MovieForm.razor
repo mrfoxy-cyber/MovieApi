@@ -1,3 +1,5 @@
+@using System.Collections.Immutable
+
 <Modal Label="@Heading" OnClose="OnClose" Busy="Snapshot.Saving">
     <h2>@Heading</h2>
     <form @onsubmit="Save" @onsubmit:preventDefault>
@@ -24,11 +26,23 @@
     private string title = "";
     private int? year, minutes, genreId, seconds = 0;
     private string? country, validationError;
+    private int? defaultAge;
+    private readonly List<AgeRow> ageRows = [];
+
+    private sealed class AgeRow(string code, int? age)
+    {
+        public string Code { get; set; } = code;
+        public int? Age { get; set; } = age;
+    }
 
     // Load once so an error or busy-state render never overwrites the user's draft.
     protected override void OnInitialized()
     {
+        defaultAge = Snapshot.AgeOptions.InitialMinimumAge;
         if (Snapshot.Original is not { } movie) return;
+        defaultAge = movie.Rating.DefaultMinimumAge;
+        foreach (var rule in movie.Rating.Overrides)
+            ageRows.Add(new AgeRow(rule.CountryCode, rule.MinimumAge));
         title = movie.Title;
         year = movie.Year;
         minutes = movie.DurationSeconds / 60;
@@ -61,7 +75,38 @@
         </label>;
 
     public RenderFragment CountryField =>
-        @<label>Country (optional)<input maxlength="100" @bind="country" /></label>;
+        @<label>Production country (optional)<input maxlength="100" @bind="country" /></label>;
+
+    public RenderFragment AgeFields =>
+        @<section class="ages" aria-label="Age ratings">
+            <label>Default minimum age
+                <input type="number" min="0" max="@Snapshot.AgeOptions.MaximumAge" required @bind="defaultAge" />
+            </label>
+            <p>0 means all ages. Each override applies only in its viewing country.</p>
+            @foreach (var row in ageRows)
+            {
+                <div class="override" @key="row">
+                    <label>Viewing country
+                        <select required @bind="row.Code">
+                            <option value="">Choose country</option>
+                            @foreach (var region in Snapshot.AgeOptions.Countries)
+                            {
+                                <option value="@region.Code" disabled="@ageRows.Any(other => other != row && other.Code == region.Code)">
+                                    @region.Name (@region.Code)
+                                </option>
+                            }
+                        </select>
+                    </label>
+                    <label>Minimum age
+                        <input type="number" min="0" max="@Snapshot.AgeOptions.MaximumAge" required @bind="row.Age" />
+                    </label>
+                    <button type="button" aria-label="@($"Remove override {row.Code}")"
+                            @onclick="() => ageRows.Remove(row)">Remove</button>
+                </div>
+            }
+            <button type="button" class="add-override" disabled="@(ageRows.Count >= Snapshot.AgeOptions.Countries.Length)"
+                    @onclick="() => ageRows.Add(new AgeRow(string.Empty, null))">Add country override</button>
+        </section>;
 
     private async Task Save()
     {
@@ -79,9 +124,20 @@
             return;
         }
 
+        if (!ValidAge(defaultAge) || ageRows.Any(r => !ValidAge(r.Age) || string.IsNullOrEmpty(r.Code)) ||
+            ageRows.Select(r => r.Code).Distinct().Count() != ageRows.Count)
+        {
+            validationError = $"Choose each country once and enter ages from 0 to {Snapshot.AgeOptions.MaximumAge}.";
+            return;
+        }
+
         validationError = null;
+        var overrides = ageRows.OrderBy(r => r.Code, StringComparer.Ordinal)
+            .Select(r => new CountryAgeSnapshot(r.Code, r.Age!.Value)).ToImmutableArray();
         var movie = new MovieDraft(title.Trim(), year.Value, (int)duration, genreId.Value,
-            string.IsNullOrWhiteSpace(country) ? null : country.Trim());
+            string.IsNullOrWhiteSpace(country) ? null : country.Trim(), defaultAge!.Value, overrides);
         await OnSave.InvokeAsync(movie);
     }
+
+    private bool ValidAge(int? age) => age is >= 0 && age <= Snapshot.AgeOptions.MaximumAge;
 }

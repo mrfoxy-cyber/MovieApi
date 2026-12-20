@@ -5,6 +5,7 @@ using MovieAPI.Contracts.Repositories;
 using MovieAPI.Contracts.Validation;
 using MovieAPI.Core.Errors;
 using MovieAPI.Core.Models;
+using MovieAPI.Core.Rules;
 using MovieAPI.Data.Extensions;
 
 namespace MovieAPI.Data.Repositories
@@ -52,6 +53,10 @@ namespace MovieAPI.Data.Repositories
             Duration = row.Duration,
             Country = row.Country,
             PosterPath = row.PosterPath,
+            DefaultMinimumAge = row.DefaultMinimumAge,
+            AgeOverrides = _context.Set<MovieAgeOverride>().Where(a => a.MovieId == row.MovieId)
+                .OrderBy(a => a.CountryCode)
+                .Select(a => new CountryAge { CountryCode = a.CountryCode, MinimumAge = a.MinimumAge }).ToList(),
             GenreId = row.GenreId,
             Genre = row.GenreName,
             Synopsis = row.Synopsis,
@@ -159,6 +164,9 @@ namespace MovieAPI.Data.Repositories
                 Duration = movie.Duration,
                 Country = movie.Country,
                 PosterPath = movie.PosterPath,
+                DefaultMinimumAge = movie.DefaultMinimumAge,
+                AgeOverrides = movie.AgeOverrides.OrderBy(a => a.CountryCode)
+                    .Select(a => new CountryAge { CountryCode = a.CountryCode, MinimumAge = a.MinimumAge }).ToList(),
                 GenreId = movie.GenreId,
                 Genre = movie.Genre.Name
             });
@@ -244,9 +252,9 @@ namespace MovieAPI.Data.Repositories
         /// </remarks>
         public async Task StageUpdateAsync(IMovieWrite proposed, bool updateDetails = true)
         {
-            var metadata = updateDetails
-                ? await GetWithDetailsForUpdateAsync(proposed.Id)
-                : await _context.MovieMetadata.FindAsync(proposed.Id);
+            IQueryable<MovieMetadata> query = _context.MovieMetadata.Include(m => m.AgeOverrides);
+            if (updateDetails) query = query.Include(m => m.Details).ThenInclude(d => d!.Budget);
+            var metadata = await query.SingleOrDefaultAsync(m => m.Id == proposed.Id);
             if (metadata is null) throw new InvalidOperationException(ErrorMessages.MovieDisappearedDuringTransaction);
             ApplyFields(metadata, proposed, updateDetails);
         }
@@ -261,10 +269,25 @@ namespace MovieAPI.Data.Repositories
             metadata.Year = proposed.Year;
             metadata.Duration = proposed.Duration;
             metadata.Country = proposed.Country;
+            metadata.DefaultMinimumAge = proposed.DefaultMinimumAge;
+            ApplyAgeOverrides(metadata, proposed.AgeOverrides);
             metadata.GenreId = proposed.GenreId!.Value;
             if (hasDetails)
                 ApplyDetails(metadata, proposed.Synopsis!, proposed.LanguageId!.Value,
                     proposed.BudgetAmount!.Value, proposed.CurrencyId!.Value);
+        }
+
+        // Keep existing keys. Only insert, update or remove the countries that actually changed.
+        private static void ApplyAgeOverrides(MovieMetadata movie, IReadOnlyList<CountryAge> rules)
+        {
+            var remaining = rules.ToDictionary(rule => rule.CountryCode);
+            foreach (var stored in movie.AgeOverrides.ToArray())
+            {
+                if (remaining.Remove(stored.CountryCode, out var rule)) stored.MinimumAge = rule.MinimumAge;
+                else movie.AgeOverrides.Remove(stored);
+            }
+            foreach (var rule in remaining.Values)
+                movie.AgeOverrides.Add(new MovieAgeOverride { CountryCode = rule.CountryCode, MinimumAge = rule.MinimumAge });
         }
 
         /// <summary>Load the current details and budget together so a replacement can reuse both keys.</summary>

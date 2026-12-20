@@ -16,6 +16,8 @@ public class MovieCreateDTO
     public int Duration { get; set; }
     [MaxLength(MovieMetadata.MaxCountryLength)]
     public string? Country { get => field; set => field = TextCleanup.Trim(value); }
+    public int? DefaultMinimumAge { get; set; }
+    public IReadOnlyList<Core.Rules.CountryAge>? AgeOverrides { get; set; }
     [Range(1, int.MaxValue)]
     public int? GenreId { get; set; }
     [MaxLength(TextLimits.GenreName)]

@@ -16,6 +16,8 @@ public interface IMovieWrite : IMovieDetailFields
     int Year { get; }
     int Duration { get; }
     string? Country { get; }
+    int DefaultMinimumAge { get; }
+    IReadOnlyList<Core.Rules.CountryAge> AgeOverrides { get; }
     int? GenreId { get; }
 }
 

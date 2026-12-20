@@ -8,6 +8,7 @@ internal sealed class MovieDetailsViewRow
     public int Duration { get; set; }
     public string? Country { get; set; }
     public string? PosterPath { get; set; }
+    public int DefaultMinimumAge { get; set; }
     public int GenreId { get; set; }
     public required string GenreName { get; set; }
     public int? DetailsId { get; set; }

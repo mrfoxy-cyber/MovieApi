@@ -19,7 +19,7 @@ public sealed class MovieCoordinator(IMovieService service)
     public Task InitializeAsync(CancellationToken lifetime)
     {
         pageLifetime = lifetime;
-        return Task.WhenAll(LoadGenresAsync(), LoadMoviesAsync(1));
+        return Task.WhenAll(LoadGenresAsync(), LoadAgeOptionsAsync(), LoadMoviesAsync(1));
     }
 
     public void SelectMovie(MovieSnapshot movie, MovieDetailsStyle style)
@@ -47,6 +47,13 @@ public sealed class MovieCoordinator(IMovieService service)
         return LoadMoviesAsync(1);
     }
 
+    public Task PreviewCountryAsync(string countryCode)
+    {
+        var page = State.Movies?.CurrentPage ?? 1;
+        Update(state => state with { ViewingCountry = countryCode, Movies = null });
+        return LoadMoviesAsync(page);
+    }
+
     public Task ClearFiltersAsync()
     {
         Update(state => state with { Search = "", Genre = "" });
@@ -56,15 +63,16 @@ public sealed class MovieCoordinator(IMovieService service)
     public void OpenAddMovie()
     {
         if (State.DeleteConfirmation is not null) return;
-        Update(state => state with { Form = new MovieFormSnapshot(state.Genres), SelectedMovie = null });
+        if (State.AgeOptions is not { } options || State.Genres.IsEmpty) return;
+        Update(state => state with { Form = new MovieFormSnapshot(state.Genres, options), SelectedMovie = null });
     }
 
     public void EditSelectedMovie()
     {
         if (State.SelectedMovie is not { } selected || State.Form is not null ||
-            State.DeleteConfirmation is not null || State.Genres.IsEmpty) return;
+            State.DeleteConfirmation is not null || State.Genres.IsEmpty || State.AgeOptions is not { } options) return;
         // Keep the selection so cancelling returns to the original details.
-        Update(state => state with { Form = new MovieFormSnapshot(state.Genres, selected.Movie) });
+        Update(state => state with { Form = new MovieFormSnapshot(state.Genres, options, selected.Movie) });
     }
 
     public void CloseForm()
@@ -77,7 +85,9 @@ public sealed class MovieCoordinator(IMovieService service)
         if (State.Form is not { Saving: false } form) return;
         if (form.Original is { } source && movie.Title == source.Title.Trim() &&
             movie.Year == source.Year && movie.DurationSeconds == source.DurationSeconds &&
-            movie.GenreId == source.GenreId && (movie.Country ?? "") == (source.CountryValue?.Trim() ?? ""))
+            movie.GenreId == source.GenreId && (movie.Country ?? "") == (source.CountryValue?.Trim() ?? "") &&
+            movie.DefaultMinimumAge == source.Rating.DefaultMinimumAge &&
+            movie.AgeOverrides.SequenceEqual(source.Rating.Overrides))
         {
             Update(state => state with { Form = form with { Error = "No changes yet. Edit a field or choose Cancel." } });
             return;
@@ -113,7 +123,7 @@ public sealed class MovieCoordinator(IMovieService service)
     {
         if (State.SelectedMovie is not { } selected || State.Form is not null || State.DeleteConfirmation is not null) return;
         var movie = selected.Movie;
-        Update(state => state with { DeleteConfirmation = new(movie.Id, movie.Title, movie.Year) });
+        Update(state => state with { DeleteConfirmation = new(movie.Id, movie.Title, movie.Year, movie.Rating.DefaultMinimumAge) });
     }
 
     public void CancelDelete()
@@ -150,6 +160,22 @@ public sealed class MovieCoordinator(IMovieService service)
         return LoadMoviesAsync(page, notice: notice);
     }
 
+    public async Task LoadAgeOptionsAsync()
+    {
+        Update(state => state with { AgeOptionsFailed = false });
+        try
+        {
+            var options = await service.GetAgeOptionsAsync(pageLifetime);
+            if (!pageLifetime.IsCancellationRequested)
+                Update(state => state with { AgeOptions = options });
+        }
+        catch (Exception ex) when (ex is MovieLoadException or OperationCanceledException)
+        {
+            if (!pageLifetime.IsCancellationRequested)
+                Update(state => state with { AgeOptionsFailed = true });
+        }
+    }
+
     public async Task LoadGenresAsync()
     {
         Update(state => state with { GenresFailed = false });
@@ -179,12 +205,12 @@ public sealed class MovieCoordinator(IMovieService service)
         try
         {
             if (delayMilliseconds > 0) await Task.Delay(delayMilliseconds, request.Token);
-            var movies = await service.GetMoviesAsync(page, State.Search, State.Genre, request.Token);
+            var movies = await service.GetMoviesAsync(page, State.Search, State.Genre, State.ViewingCountry, request.Token);
             // Editing or deleting can remove the last match on a filtered page.
             if (!request.IsCancellationRequested && movies.TotalPages > 0 && page > movies.TotalPages)
             {
                 page = movies.TotalPages;
-                movies = await service.GetMoviesAsync(page, State.Search, State.Genre, request.Token);
+                movies = await service.GetMoviesAsync(page, State.Search, State.Genre, State.ViewingCountry, request.Token);
             }
             // An older request may finish after a new search has started.
             if (!request.IsCancellationRequested)

@@ -255,6 +255,44 @@ namespace MovieAPI.Data.Migrations
                     b.ToTable("Languages");
                 });
 
+            modelBuilder.Entity("MovieAPI.Core.Models.MovieAgeOverride", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("CountryCode")
+                        .IsRequired()
+                        .HasMaxLength(2)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(2)");
+
+                    b.Property<DateTimeOffset?>("CreatedAtUtc")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetimeoffset")
+                        .HasDefaultValueSql("TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00')");
+
+                    b.Property<int>("MinimumAge")
+                        .HasColumnType("int");
+
+                    b.Property<int>("MovieId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("MovieId", "CountryCode")
+                        .IsUnique();
+
+                    b.ToTable("MovieAgeOverride", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_MovieAgeOverride_CountryCode", "[CountryCode] COLLATE Latin1_General_100_BIN2 LIKE '[A-Z][A-Z]'");
+
+                            t.HasCheckConstraint("CK_MovieAgeOverride_MinimumAge", "[MinimumAge] BETWEEN 0 AND 99");
+                        });
+                });
+
             modelBuilder.Entity("MovieAPI.Core.Models.MovieDetails", b =>
                 {
                     b.Property<int>("Id")
@@ -315,6 +353,11 @@ namespace MovieAPI.Data.Migrations
                         .HasColumnType("datetimeoffset")
                         .HasDefaultValueSql("TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00')");
 
+                    b.Property<int>("DefaultMinimumAge")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(18);
+
                     b.Property<int>("Duration")
                         .HasColumnType("int");
 
@@ -343,6 +386,8 @@ namespace MovieAPI.Data.Migrations
 
                     b.ToTable("MovieMetadata", null, t =>
                         {
+                            t.HasCheckConstraint("CK_MovieMetadata_DefaultMinimumAge", "[DefaultMinimumAge] BETWEEN 0 AND 99");
+
                             t.HasCheckConstraint("CK_MovieMetadata_Title_Trimmed", "DATALENGTH([Title]) = DATALENGTH(TRIM(NCHAR(9)+NCHAR(10)+NCHAR(11)+NCHAR(12)+NCHAR(13)+NCHAR(32)+NCHAR(133)+NCHAR(160)+NCHAR(5760)+NCHAR(8192)+NCHAR(8193)+NCHAR(8194)+NCHAR(8195)+NCHAR(8196)+NCHAR(8197)+NCHAR(8198)+NCHAR(8199)+NCHAR(8200)+NCHAR(8201)+NCHAR(8202)+NCHAR(8232)+NCHAR(8233)+NCHAR(8239)+NCHAR(8287)+NCHAR(12288) FROM [Title]))");
                         });
                 });
@@ -418,6 +463,9 @@ namespace MovieAPI.Data.Migrations
 
             modelBuilder.Entity("MovieAPI.Data.MovieDetailsViewRow", b =>
                 {
+                    b.Property<int>("MovieId")
+                        .HasColumnType("int");
+
                     b.Property<decimal?>("BudgetAmount")
                         .HasColumnType("decimal(18,4)");
 
@@ -432,6 +480,9 @@ namespace MovieAPI.Data.Migrations
 
                     b.Property<string>("CurrencyName")
                         .HasColumnType("nvarchar(max)");
+
+                    b.Property<int>("DefaultMinimumAge")
+                        .HasColumnType("int");
 
                     b.Property<int?>("DetailsId")
                         .HasColumnType("int");
@@ -452,9 +503,6 @@ namespace MovieAPI.Data.Migrations
                     b.Property<string>("LanguageName")
                         .HasColumnType("nvarchar(max)");
 
-                    b.Property<int>("MovieId")
-                        .HasColumnType("int");
-
                     b.Property<string>("PosterPath")
                         .HasColumnType("nvarchar(max)");
 
@@ -467,6 +515,8 @@ namespace MovieAPI.Data.Migrations
 
                     b.Property<int>("Year")
                         .HasColumnType("int");
+
+                    b.HasKey("MovieId");
 
                     b.ToTable((string)null);
 
@@ -513,6 +563,15 @@ namespace MovieAPI.Data.Migrations
                         .IsRequired();
 
                     b.Navigation("Currency");
+                });
+
+            modelBuilder.Entity("MovieAPI.Core.Models.MovieAgeOverride", b =>
+                {
+                    b.HasOne("MovieAPI.Core.Models.MovieMetadata", null)
+                        .WithMany("AgeOverrides")
+                        .HasForeignKey("MovieId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("MovieAPI.Core.Models.MovieDetails", b =>
@@ -585,6 +644,8 @@ namespace MovieAPI.Data.Migrations
 
             modelBuilder.Entity("MovieAPI.Core.Models.MovieMetadata", b =>
                 {
+                    b.Navigation("AgeOverrides");
+
                     b.Navigation("Details");
 
                     b.Navigation("Reviews");

@@ -3,4 +3,12 @@ form { margin-top: 1.25rem; }
 label { gap: var(--space-xs); min-width: 0; }
 input, select { background: var(--canvas); }
 fieldset { margin: 0; border: 0; padding: 0; min-width: 0; }
+.ages { display: grid; gap: var(--space-sm); padding-top: var(--space-md); border-top: 1px solid var(--border); min-width: 0; }
+.ages p { color: var(--muted); font-size: var(--font-small); }
+.override { display: grid; gap: var(--space-sm); grid-template-columns: minmax(0, 1fr) 8rem auto; align-items: end; }
+.add-override { justify-self: start; color: var(--accent); }
+@media (max-width: 33rem) {
+    .override { grid-template-columns: minmax(0, 1fr) auto; }
+    .override label:first-child { grid-column: 1 / -1; }
+}
 .actions { display: flex; justify-content: flex-end; gap: var(--space-sm); flex-wrap: wrap; margin-top: var(--space-sm); }

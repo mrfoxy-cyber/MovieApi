@@ -2,6 +2,8 @@ using MovieAPI.Contracts.Services;
 using MovieAPI.Contracts.Repositories;
 using MovieAPI.Contracts.DTOs;
 using MovieAPI.Core.Errors;
+using MovieAPI.Core.Models;
+using MovieAPI.Core.Rules;
 using MovieAPI.Contracts.Pagination;
 using MovieAPI.Contracts.ServiceResults;
 using MovieAPI.Contracts.Validation;
@@ -72,6 +74,8 @@ internal sealed class MovieService(IUnitOfwork unitOfWork) : IMovieService
             Year = request.Year,
             Duration = request.Duration,
             Country = request.Country,
+            DefaultMinimumAge = request.DefaultMinimumAge ?? MovieMetadata.InitialMinimumAge,
+            AgeOverrides = NormalizeOverrides(request.AgeOverrides ?? []),
             GenreId = request.GenreId,
             Genre = request.Genre,
             Synopsis = request.Synopsis,
@@ -105,6 +109,9 @@ internal sealed class MovieService(IUnitOfwork unitOfWork) : IMovieService
         proposed.Year = request.Year;
         proposed.Duration = request.Duration;
         proposed.Country = request.Country;
+        // Older clients omit these fields. An explicit empty collection clears the overrides.
+        proposed.DefaultMinimumAge = request.DefaultMinimumAge ?? current.DefaultMinimumAge;
+        if (request.AgeOverrides is not null) proposed.AgeOverrides = NormalizeOverrides(request.AgeOverrides);
         proposed.GenreId = request.GenreId;
         proposed.Genre = request.Genre;
         return await PrepareAndStageUpdateAsync(proposed, current, includeRelatedData: false);
@@ -179,6 +186,7 @@ internal sealed class MovieService(IUnitOfwork unitOfWork) : IMovieService
         MovieDTO proposed, List<ValidationError> errors, MovieDTO? current = null, bool detailsRequested = false)
     {
         if (GenreValidation.ValidateSelection(proposed) is { } selection) errors.Add(selection);
+        if (MovieValidation.ValidateAges(proposed) is { } ageError) errors.Add(ageError);
         var checkDetails = detailsRequested || (current is null && MovieDetailsValidation.HasDetails(proposed));
         if (checkDetails) errors.AddRange(MovieDetailsValidation.ValidateDetails(proposed));
         if (errors.Count != 0) return errors;
@@ -215,6 +223,10 @@ internal sealed class MovieService(IUnitOfwork unitOfWork) : IMovieService
         }
         return errors;
     }
+
+    private static CountryAge[] NormalizeOverrides(IEnumerable<CountryAge> rules) =>
+        rules.Select(rule => rule with { CountryCode = MovieAgeRules.Normalize(rule.CountryCode) })
+            .OrderBy(rule => rule.CountryCode, StringComparer.Ordinal).ToArray();
 
     private static ServiceResult<MovieDTO> MissingMovie() =>
         ServiceResult<MovieDTO>.NotFound(ErrorMessages.MovieNotFound);

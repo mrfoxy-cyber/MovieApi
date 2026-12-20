@@ -16,7 +16,14 @@
                SearchChanged="OnSearchChanged" OnAdd="OnAddRequested" />
 
 <LibraryToolbar Snapshot="library" Style="LibraryStyles.Toolbar"
+                ViewingCountryChanged="OnViewingCountryChanged"
                 GenreChanged="OnGenreChanged" ListViewChanged="OnListViewChanged" />
+
+@if (state.AgeOptionsFailed)
+{
+    <LibraryNotice Snapshot="NoticeSnapshot.AgeOptionsUnavailable" Style="LibraryStyles.Alert"
+                   OnAction="RetryAgeOptionsAsync" />
+}
 
 @if (state.GenresFailed)
 {
@@ -87,6 +94,6 @@ else if (selected is not null)
 {
     <MovieDetails Snapshot="selected.Movie"
                   SummaryStyle="@MovieStyles.SummaryFor(selected.Style)" Style="MovieStyles.Details"
-                  CanEdit="library.HasGenres" OnEdit="OnEditRequested"
+                  CanEdit="library.CanEdit" OnEdit="OnEditRequested"
                   OnDelete="OnDeleteRequested" OnClose="OnDetailsClosed" />
 }
