@@ -172,11 +172,17 @@ actor, I also lock the movie row so the second request waits for the first
 to finish. I even wrote a [test for that last spot](MovieAPI.Tests/BusinessRules/ConfiguredLimitIntegrationTests.cs)
 to check that one request succeeds and the other gets a conflict.
 
-There’s a learning curve, and I can see why someone opening the project for the
-first time might find it hard to follow. Once I got used to it, though, I could
-fit a whole chain of steps into one thought. “Yeah, that’s something I need to
-change in the unit of work.” I can go straight there without first having to
-hold every repository call and transaction step in my head.
+There’s a learning curve, and I can see how all these abstractions might make
+the project harder to follow at first. What I like about them is how they
+divide up the responsibilities. At least for me, knowing which part does what
+makes it easier to see how the whole application fits together.
+
+For example, I don’t have to remember every business rule to follow what
+happens when I add an actor to a movie. I just need to know where to look.
+The [business rule validator](MovieAPI.Services/BusinessRules/BusinessRuleValidator.cs)
+gives me an overview of the checks. If I want to see exactly how the cast
+limit works, I can follow it from there to
+[`ActorRules`](MovieAPI.Services/BusinessRules/ActorRules.cs).
 
 ### How would I use this in a real project?
 
