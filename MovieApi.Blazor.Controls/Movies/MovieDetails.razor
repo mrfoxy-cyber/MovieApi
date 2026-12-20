@@ -1,5 +1,10 @@
 <Modal Label="@Snapshot.Title" OnClose="OnClose">
     @SummaryStyle(Snapshot)
+    <button class="edit" type="button" disabled="@(!CanEdit)" @onclick="OnEdit">Edit movie</button>
+    @if (!CanEdit)
+    {
+        <p role="status">Editing requires the genre list. Close this dialog and retry loading genres.</p>
+    }
     @Style(Snapshot.Details)
 </Modal>
 
@@ -8,4 +13,6 @@
     [Parameter, EditorRequired] public RenderFragment<MovieSnapshot> SummaryStyle { get; set; } = default!;
     [Parameter, EditorRequired] public RenderFragment<MovieDetailsSnapshot> Style { get; set; } = default!;
     [Parameter, EditorRequired] public EventCallback OnClose { get; set; }
+    [Parameter, EditorRequired] public EventCallback OnEdit { get; set; }
+    [Parameter, EditorRequired] public bool CanEdit { get; set; }
 }

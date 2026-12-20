@@ -16,9 +16,9 @@ using MovieApi.Blazor.Presentation.Styles;
 using MovieApi.Blazor.Services.Mapping;
 using Shared.Blazor.Components.Paging;
 
-var response = new MovieDetailsResponse(7, "Lost in Time", 2026, 6000, null, "Science fiction", "test.png",
+var response = new MovieDetailsResponse(7, "Lost in Time", 2026, 6017, null, "Science fiction", "test.png",
     null, "Swedish", [new(1, null, "Alex", "West", null), new(2, "Stage name", "A", "B", null)],
-    [new(1, "Sam", null, 4)]);
+    [new(1, "Sam", null, 4)], GenreId: 5);
 var baseAddress = new Uri("https://movies.example/");
 var movie = MovieSnapshotMapper.From(response, baseAddress);
 if (movie.PosterUrl != "https://movies.example/test.png")
@@ -58,10 +58,25 @@ await renderer.Dispatcher.InvokeAsync(async () =>
         new Dictionary<string, object?>
         {
             ["Snapshot"] = selected.Movie,
+            ["CanEdit"] = true,
             ["SummaryStyle"] = MovieStyles.SummaryFor(selected.Style),
             ["Style"] = (RenderFragment<MovieDetailsSnapshot>)MovieStyles.Details
         }));
     var body = dialog.ToHtmlString();
+    if (!body.Contains("Edit movie")) throw new InvalidOperationException("The details should offer editing.");
+    var editor = await renderer.RenderComponentAsync<MovieForm>(ParameterView.FromDictionary(
+        new Dictionary<string, object?>
+        {
+            ["Snapshot"] = new MovieFormSnapshot([new(5, "Science fiction")], movie),
+            ["Style"] = (RenderFragment<MovieForm>)LibraryStyles.MovieFields
+        }));
+    var form = editor.ToHtmlString();
+    foreach (var value in new[] { "Edit movie", "Save changes", "Cancel", "Lost in Time", "value=\"2026\"",
+        "value=\"100\"", "value=\"17\"", "value=\"5\"" })
+        if (!form.Contains(value)) throw new InvalidOperationException($"Missing {value} in {form}");
+    if (form.Contains("Missing") || movie.CountryValue is not null || movie.GenreId != 5)
+        throw new InvalidOperationException("The form must use raw values, not display fallbacks.");
+    Console.WriteLine("Passed  Edit form preserves seconds, genre ID and an empty country.");
     foreach (var value in new[] { "No synopsis yet.", "Swedish", "Alex West, Stage name", "No comment.", "4/5" })
         if (!body.Contains(value)) throw new InvalidOperationException($"Missing {value} in {body}");
     var empty = MovieSnapshotMapper.From(response with { Actors = [], Reviews = [] }, baseAddress);

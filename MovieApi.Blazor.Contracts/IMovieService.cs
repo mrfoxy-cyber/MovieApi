@@ -7,5 +7,6 @@ public interface IMovieService
 {
     Task<MovieListSnapshot> GetMoviesAsync(int page, string search, string genre, CancellationToken cancellationToken);
     Task<ImmutableArray<GenreSnapshot>> GetGenresAsync(CancellationToken cancellationToken);
-    Task<SaveMovieResult> CreateAsync(NewMovie movie, CancellationToken cancellationToken);
+    Task<SaveMovieResult> CreateAsync(MovieDraft movie, CancellationToken cancellationToken);
+    Task<SaveMovieResult> UpdateAsync(int id, MovieDraft movie, CancellationToken cancellationToken);
 }

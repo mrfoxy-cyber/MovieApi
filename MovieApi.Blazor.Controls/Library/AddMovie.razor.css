@@ -1,5 +1,0 @@
-form, label { display: grid; gap: var(--space-md); }
-form { margin-top: 1.25rem; }
-label { gap: var(--space-xs); min-width: 0; }
-input, select { background: var(--canvas); }
-button { margin-top: .6rem; }

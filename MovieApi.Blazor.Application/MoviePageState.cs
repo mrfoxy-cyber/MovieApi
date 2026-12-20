@@ -11,7 +11,8 @@ public sealed record MoviePageState
     public ImmutableArray<GenreSnapshot> Genres { get; init; } = [];
     public MovieListSnapshot? Movies { get; init; }
     public SelectedMovieSnapshot? SelectedMovie { get; init; }
-    public AddMovieSnapshot? AddMovie { get; init; }
+    public MovieFormSnapshot? Form { get; init; }
+    public string? SaveNotice { get; init; }
     public bool Loading { get; init; }
     public bool GenresFailed { get; init; }
     public int? FailedPage { get; init; }

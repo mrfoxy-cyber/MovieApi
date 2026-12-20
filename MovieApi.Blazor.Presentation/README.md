@@ -44,7 +44,7 @@ flowchart TD
 
 ### Follow a shared component
 
-1. [Controls](../MovieApi.Blazor.Controls/MovieApi.Blazor.Controls.csproj) references Shared.Blazor.Components so [MovieDetails](../MovieApi.Blazor.Controls/Movies/MovieDetails.razor) and [AddMovie](../MovieApi.Blazor.Controls/Library/AddMovie.razor) can wrap their own content in [Modal](../Shared.Blazor.Components/Common/Modal.razor). The header and toolbar use [Icon](../Shared.Blazor.Components/Common/Icon.razor) directly.
+1. [Controls](../MovieApi.Blazor.Controls/MovieApi.Blazor.Controls.csproj) references Shared.Blazor.Components so [MovieDetails](../MovieApi.Blazor.Controls/Movies/MovieDetails.razor) and [MovieForm](../MovieApi.Blazor.Controls/Library/MovieForm.razor) can wrap their own content in [Modal](../Shared.Blazor.Components/Common/Modal.razor). The header and toolbar use [Icon](../Shared.Blazor.Components/Common/Icon.razor) directly.
 2. [Presentation](MovieApi.Blazor.Presentation.csproj) also references the shared project. [MovieStyles](Styles/MovieStyles.razor) uses the clock icon and [Movies](Pages/Movies.razor) uses the pager. Both projects import `Shared.Blazor.Components.Common` in their own `_Imports.razor` so they can write `<Icon>` and `<Modal>`.
 3. Razor passes the markup inside `<Modal>` as `ChildContent`. The modal draws its close icon, renders that content and calls the supplied `OnClose` callback. MovieDetails forwards it to the page, where [OnDetailsClosed](Pages/Connections/Movies.MovieDetails.cs) tells the coordinator to clear the selection.
 
@@ -85,7 +85,16 @@ sequenceDiagram
     Page-->>Header: Updated LibrarySnapshot
 ```
 
-The same pattern covers genre, view, paging, retry, selection and the add dialog. Loading the list and genres starts together. The page cancels pending work on disposal. A control keeps only local interaction details such as an unfinished form field or a failed poster image. The add form sends [NewMovie](../MovieApi.Blazor.Contracts/NewMovie.cs) with minutes. The service converts them to seconds for MovieAPI.
+The same pattern covers genre, view, paging, retry, selection and the shared movie form. Loading the list and genres starts together. The page cancels pending work on disposal. A control keeps only local interaction details such as an unfinished form field or a failed poster image.
+
+### Edit one movie
+
+1. Open a movie and click **Edit movie**. [OnEditRequested](Pages/Connections/Movies.MovieDetails.cs) tells the coordinator to put the selected movie in `Form.Original`. The form replaces the details dialog and reads the original values once. Opening the form makes no HTTP request.
+2. [MovieForm](../MovieApi.Blazor.Controls/Library/MovieForm.razor) keeps the editable fields locally. It splits the original duration into minutes and seconds and uses the actual country value, so a missing country stays blank. **Cancel** drops the draft and shows the unchanged details.
+3. **Save changes** passes a [MovieDraft](../MovieApi.Blazor.Contracts/MovieDraft.cs) through [OnSaveRequested](Pages/Connections/Movies.MovieForm.cs). The coordinator takes the ID from the original movie and calls `PUT /api/v2/movies/{id}`. **Add movie** uses the same form without an original, so the coordinator chooses `POST`.
+4. An unchanged draft stays open without sending a request. A rejected edit leaves the draft open for correction. A successful edit refreshes the current page with its filters and view intact. A movie can disappear from the results if its new title or genre no longer matches.
+
+The editor updates title, year, duration, genre and country. The API can adjust active reviews when the year changes. It has no version check for simultaneous edits, so a later save can overwrite earlier changes.
 
 ## Start with one card
 
@@ -116,21 +125,21 @@ In the card, `@Style(Snapshot)` means “draw this movie using the chosen templa
 Read each line in [Movies.razor](Pages/Movies.razor) from left to right. The component receives a snapshot, a style and any callbacks it needs.
 
 ```razor
-<AddMovie Snapshot="form" Style="LibraryStyles.AddForm"
-          OnClose="OnAddCancelled" OnSave="OnSaveRequested" />
+<MovieForm @key="form.Original?.Id" Snapshot="form" Style="LibraryStyles.MovieFields"
+           OnClose="OnFormCancelled" OnSave="OnSaveRequested" />
 ```
 
-Try changing just `LibraryStyles.AddForm` to `LibraryStyles.StackedForm`. Year and minutes now appear on separate lines. The same fields send their values to the same save method.
+Try changing just `LibraryStyles.MovieFields` to `LibraryStyles.StackedForm`. Year and minutes now appear on separate lines. The same fields send their values to the same save method.
 
 | Component | Input | Where its layout lives |
 |---|---|---|
 | Header and toolbar | [LibrarySnapshot](../MovieApi.Blazor.Contracts/Snapshots/LibrarySnapshot.cs) | [LibraryStyles](Styles/LibraryStyles.razor) arranges the search, genre picker and view buttons |
-| Add form | [AddMovieSnapshot](../MovieApi.Blazor.Contracts/Snapshots/AddMovieSnapshot.cs) | [LibraryStyles](Styles/LibraryStyles.razor) arranges the form fields |
+| Add or edit form | [MovieFormSnapshot](../MovieApi.Blazor.Contracts/Snapshots/MovieFormSnapshot.cs) | [LibraryStyles](Styles/LibraryStyles.razor) arranges the form fields |
 | Loading, error and empty messages | [NoticeSnapshot](../MovieApi.Blazor.Contracts/Snapshots/NoticeSnapshot.cs) | [LibraryStyles](Styles/LibraryStyles.razor) renders an alert or status and an optional action |
 | Details dialog | Selected movie and its [MovieDetailsSnapshot](../MovieApi.Blazor.Contracts/Snapshots/MovieDetailsSnapshot.cs) | [MovieStyles](Styles/MovieStyles.razor) draws the summary and details together |
 | Pagination | [PaginationSnapshot](../Shared.Blazor.Components/Paging/PaginationSnapshot.cs) | [PageLayouts](../Shared.Blazor.Components/Paging/PageLayouts.cs) chooses which page numbers fit |
 
-Interactive controls use `@Style(this)`. Here, `this` means the component with its snapshot and wired controls. For example, `@header.SearchBox` places the input that [LibraryHeader](../MovieApi.Blazor.Controls/Library/LibraryHeader.razor) already connected to `SearchChanged`. The add form keeps unfinished edits local until you save.
+Interactive controls use `@Style(this)`. Here, `this` means the component with its snapshot and wired controls. For example, `@header.SearchBox` places the input that [LibraryHeader](../MovieApi.Blazor.Controls/Library/LibraryHeader.razor) already connected to `SearchChanged`. The movie form keeps unfinished edits local until you save.
 
 The shared pager uses a function that returns page numbers. Change `PageLayouts.AroundCurrent` to `PageLayouts.Compact` to keep just arrows and the current position. In another project, pass the page numbers, busy state and slot limit together as `Snapshot` and the page layout function as `Style`.
 
@@ -162,8 +171,8 @@ The C# compiler combines every `partial class Movies` below into one class. The 
 | MovieCard | [Movies.MovieCard.cs](Pages/Connections/Movies.MovieCard.cs) | Select the movie from the grid |
 | MovieRow | [Movies.MovieRow.cs](Pages/Connections/Movies.MovieRow.cs) | Select the movie from the table |
 | Pagination | [Movies.Pagination.cs](Pages/Connections/Movies.Pagination.cs) | Request the chosen page |
-| MovieDetails | [Movies.MovieDetails.cs](Pages/Connections/Movies.MovieDetails.cs) | Clear the selection shared by cards and rows |
-| AddMovie | [Movies.AddMovie.cs](Pages/Connections/Movies.AddMovie.cs) | Cancel or show the newly saved movie |
+| MovieDetails | [Movies.MovieDetails.cs](Pages/Connections/Movies.MovieDetails.cs) | Open the editor or clear the selection |
+| MovieForm | [Movies.MovieForm.cs](Pages/Connections/Movies.MovieForm.cs) | Cancel or save the draft |
 
 ## Select and close a movie
 
@@ -220,7 +229,7 @@ flowchart TD
     Choice --> Compact[MovieStyles.CompactSummary]
     Details --> Body[MovieStyles.Details]
     Summary --> Poster
-    Page --> Form[AddMovie]
+    Page --> Form[MovieForm]
     Details --> Modal
     Form --> Modal
     Modal --> Icon

@@ -25,6 +25,11 @@
 }
 
 <section aria-label="Movies" aria-busy="@(state.Loading ? "true" : "false")">
+    @if (state.SaveNotice is { } message)
+    {
+        <LibraryNotice Snapshot="new NoticeSnapshot(message)" Style="LibraryStyles.Status" />
+    }
+
     @if (state.FailedPage is int page)
     {
         <LibraryNotice Snapshot="NoticeSnapshot.PageFailed(page)" Style="LibraryStyles.Alert"
@@ -68,15 +73,14 @@
     }
 </section>
 
-@if (selected is not null)
+@if (state.Form is { } form)
+{
+    <MovieForm @key="form.Original?.Id" Snapshot="form" Style="LibraryStyles.MovieFields"
+               OnClose="OnFormCancelled" OnSave="OnSaveRequested" />
+}
+else if (selected is not null)
 {
     <MovieDetails Snapshot="selected.Movie"
                   SummaryStyle="@MovieStyles.SummaryFor(selected.Style)" Style="MovieStyles.Details"
-                  OnClose="OnDetailsClosed" />
-}
-
-@if (state.AddMovie is { } form)
-{
-    <AddMovie Snapshot="form" Style="LibraryStyles.AddForm"
-              OnClose="OnAddCancelled" OnSave="OnSaveRequested" />
+                  CanEdit="library.HasGenres" OnEdit="OnEditRequested" OnClose="OnDetailsClosed" />
 }

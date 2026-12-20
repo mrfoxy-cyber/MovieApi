@@ -1,0 +1,87 @@
+<Modal Label="@Heading" OnClose="OnClose" Busy="Snapshot.Saving">
+    <h2>@Heading</h2>
+    <form @onsubmit="Save" @onsubmit:preventDefault>
+        <fieldset disabled="@Snapshot.Saving">
+            @Style(this)
+        </fieldset>
+        @if ((validationError ?? Snapshot.Error) is string error) { <p role="alert">@error</p> }
+        <div class="actions">
+            <button type="button" disabled="@Snapshot.Saving" @onclick="OnClose">Cancel</button>
+            <button class="primary" type="submit" disabled="@Snapshot.Saving">
+                @(Snapshot.Saving ? "Saving…" : IsEditing ? "Save changes" : "Save movie")
+            </button>
+        </div>
+    </form>
+</Modal>
+
+@code {
+    [Parameter, EditorRequired] public MovieFormSnapshot Snapshot { get; set; } = default!;
+    [Parameter, EditorRequired] public RenderFragment<MovieForm> Style { get; set; } = default!;
+    [Parameter, EditorRequired] public EventCallback OnClose { get; set; }
+    [Parameter, EditorRequired] public EventCallback<MovieDraft> OnSave { get; set; }
+    public bool IsEditing => Snapshot.Original is not null;
+    private string Heading => IsEditing ? "Edit movie" : "Add movie";
+    private string title = "";
+    private int? year, minutes, genreId, seconds = 0;
+    private string? country, validationError;
+
+    // Load once so an error or busy-state render never overwrites the user's draft.
+    protected override void OnInitialized()
+    {
+        if (Snapshot.Original is not { } movie) return;
+        title = movie.Title;
+        year = movie.Year;
+        minutes = movie.DurationSeconds / 60;
+        seconds = movie.DurationSeconds % 60;
+        genreId = movie.GenreId;
+        country = movie.CountryValue;
+    }
+
+    public RenderFragment TitleField =>
+        @<label>Title<input required maxlength="450" @bind="title" /></label>;
+
+    public RenderFragment YearField =>
+        @<label>Year<input type="number" min="1" max="@(IsEditing ? 9999 : 3000)" required @bind="year" /></label>;
+
+    public RenderFragment MinutesField =>
+        @<label>Minutes<input type="number" min="@(IsEditing ? 0 : 1)" max="@(int.MaxValue / 60)" required @bind="minutes" /></label>;
+
+    public RenderFragment SecondsField =>
+        @<label>Seconds<input type="number" min="0" max="59" required @bind="seconds" /></label>;
+
+    public RenderFragment GenreField =>
+        @<label>Genre
+            <select required @bind="genreId">
+                <option value="">Choose genre</option>
+                @foreach (var genre in Snapshot.Genres)
+                {
+                    <option value="@genre.Id">@genre.Name</option>
+                }
+            </select>
+        </label>;
+
+    public RenderFragment CountryField =>
+        @<label>Country (optional)<input maxlength="100" @bind="country" /></label>;
+
+    private async Task Save()
+    {
+        if (Snapshot.Saving) return;
+        if (string.IsNullOrWhiteSpace(title) || year is null || minutes is null || seconds is null || genreId is null)
+        {
+            validationError = "Enter a title, year, duration and genre.";
+            return;
+        }
+
+        var duration = minutes.Value * 60L + seconds.Value;
+        if (duration is < 1 or > int.MaxValue || seconds is < 0 or > 59 || minutes < 0)
+        {
+            validationError = "Enter a positive duration with 0 to 59 seconds.";
+            return;
+        }
+
+        validationError = null;
+        var movie = new MovieDraft(title.Trim(), year.Value, (int)duration, genreId.Value,
+            string.IsNullOrWhiteSpace(country) ? null : country.Trim());
+        await OnSave.InvokeAsync(movie);
+    }
+}

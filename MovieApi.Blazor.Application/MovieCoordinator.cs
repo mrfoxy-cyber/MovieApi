@@ -23,7 +23,7 @@ public sealed class MovieCoordinator(IMovieService service)
     }
 
     public void SelectMovie(MovieSnapshot movie, MovieDetailsStyle style) =>
-        Update(state => state with { SelectedMovie = new SelectedMovieSnapshot(movie, style), AddMovie = null });
+        Update(state => state with { SelectedMovie = new SelectedMovieSnapshot(movie, style), Form = null });
 
     public void CloseMovie() => Update(state => state with { SelectedMovie = null });
 
@@ -49,32 +49,59 @@ public sealed class MovieCoordinator(IMovieService service)
 
     public void OpenAddMovie() => Update(state => state with
     {
-        AddMovie = new AddMovieSnapshot(state.Genres),
+        Form = new MovieFormSnapshot(state.Genres),
         SelectedMovie = null
     });
 
-    public void CloseAddMovie() => Update(state => state with { AddMovie = null });
-
-    public async Task SaveMovieAsync(NewMovie movie)
+    public void EditSelectedMovie()
     {
-        if (State.AddMovie is not { Saving: false } form) return;
-        var pending = form with { Saving = true, Error = null };
-        Update(state => state with { AddMovie = pending });
+        if (State.SelectedMovie is not { } selected || State.Form is not null || State.Genres.IsEmpty) return;
+        // Keep the selection so cancelling returns to the original details.
+        Update(state => state with { Form = new MovieFormSnapshot(state.Genres, selected.Movie) });
+    }
 
-        var result = await service.CreateAsync(movie, pageLifetime);
-        if (pageLifetime.IsCancellationRequested || State.AddMovie != pending) return;
+    public void CloseForm()
+    {
+        if (State.Form is { Saving: false }) Update(state => state with { Form = null });
+    }
 
-        if (result != SaveMovieResult.Saved)
+    public async Task SaveMovieAsync(MovieDraft movie)
+    {
+        if (State.Form is not { Saving: false } form) return;
+        if (form.Original is { } source && movie.Title == source.Title.Trim() &&
+            movie.Year == source.Year && movie.DurationSeconds == source.DurationSeconds &&
+            movie.GenreId == source.GenreId && (movie.Country ?? "") == (source.CountryValue?.Trim() ?? ""))
         {
-            var message = result == SaveMovieResult.DuplicateTitle
-                ? "A movie with that title already exists."
-                : "Couldn't save the movie. Check the fields and your connection.";
-            Update(state => state with { AddMovie = form with { Error = message } });
+            Update(state => state with { Form = form with { Error = "No changes yet. Edit a field or choose Cancel." } });
             return;
         }
 
-        Update(state => state with { AddMovie = null, Search = movie.Title, Genre = "" });
-        await LoadMoviesAsync(1);
+        var pending = form with { Saving = true, Error = null };
+        Update(state => state with { Form = pending });
+
+        var result = form.Original is { } original
+            ? await service.UpdateAsync(original.Id, movie, pageLifetime)
+            : await service.CreateAsync(movie, pageLifetime);
+        if (pageLifetime.IsCancellationRequested || !ReferenceEquals(State.Form, pending)) return;
+
+        if (!result.Succeeded)
+        {
+            Update(state => state with { Form = form with { Error = result.Message } });
+            return;
+        }
+
+        if (form.Original is null)
+        {
+            Update(state => state with { Form = null, Search = movie.Title, Genre = "" });
+            await LoadMoviesAsync(1);
+            return;
+        }
+
+        var page = State.Movies?.CurrentPage ?? 1;
+        Update(state => state with { Form = null, SelectedMovie = null, Movies = null });
+        var notice = $"Saved changes to {movie.Title}.";
+        if (result.Message is not null) notice += $" {result.Message}";
+        await LoadMoviesAsync(page, saveNotice: notice);
     }
 
     public async Task LoadGenresAsync()
@@ -97,16 +124,22 @@ public sealed class MovieCoordinator(IMovieService service)
 
     public Task GoToPageAsync(int page) => LoadMoviesAsync(page);
 
-    private async Task LoadMoviesAsync(int page, int delayMilliseconds = 0)
+    private async Task LoadMoviesAsync(int page, int delayMilliseconds = 0, string? saveNotice = null)
     {
         activeRequest?.Cancel();
         using var request = CancellationTokenSource.CreateLinkedTokenSource(pageLifetime);
         activeRequest = request;
-        Update(state => state with { Loading = true, FailedPage = null });
+        Update(state => state with { Loading = true, FailedPage = null, SaveNotice = saveNotice });
         try
         {
             if (delayMilliseconds > 0) await Task.Delay(delayMilliseconds, request.Token);
             var movies = await service.GetMoviesAsync(page, State.Search, State.Genre, request.Token);
+            // Editing a title or genre can remove the last match on a filtered page.
+            if (!request.IsCancellationRequested && movies.TotalPages > 0 && page > movies.TotalPages)
+            {
+                page = movies.TotalPages;
+                movies = await service.GetMoviesAsync(page, State.Search, State.Genre, request.Token);
+            }
             // An older request may finish after a new search has started.
             if (!request.IsCancellationRequested)
                 Update(state => state with { Movies = movies });

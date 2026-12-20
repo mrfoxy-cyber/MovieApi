@@ -27,8 +27,13 @@ h1 { font-size: clamp(1.7rem, 3.2vw, 2.35rem); line-height: 1.2; letter-spacing:
 .toolbar span:empty { background: transparent; }
 p { padding: 1.5rem 0; }
 p[role=status] { color: var(--muted); }
-.fields, .pair { display: grid; gap: var(--space-md); min-width: 0; }
+.fields, .pair, .trio { display: grid; gap: var(--space-md); min-width: 0; }
 .pair { grid-template-columns: 1fr 1fr; }
+.trio { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+@media (max-width: 26rem) {
+    .trio { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .trio ::deep label:first-child { grid-column: 1 / -1; }
+}
 @media (max-width: 43rem) {
     header { flex-wrap: wrap; gap: .85rem; padding-block: 1rem; }
     .brand { font-size: 1.3rem; }

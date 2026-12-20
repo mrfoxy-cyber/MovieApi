@@ -1,0 +1,6 @@
+form, label { display: grid; gap: var(--space-md); }
+form { margin-top: 1.25rem; }
+label { gap: var(--space-xs); min-width: 0; }
+input, select { background: var(--canvas); }
+fieldset { margin: 0; border: 0; padding: 0; min-width: 0; }
+.actions { display: flex; justify-content: flex-end; gap: var(--space-sm); flex-wrap: wrap; margin-top: var(--space-sm); }

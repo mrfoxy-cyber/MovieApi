@@ -24,22 +24,24 @@
             @notice.ActionButton
         </text>;
 
-    public static RenderFragment AddForm(AddMovie form) =>
+    public static RenderFragment MovieFields(MovieForm form) =>
         @<div class="fields">
             @form.TitleField
-            <div class="pair">
+            <div class="@(form.IsEditing ? "trio" : "pair")">
                 @form.YearField
                 @form.MinutesField
+                @if (form.IsEditing) { @form.SecondsField }
             </div>
             @form.GenreField
             @form.CountryField
         </div>;
 
-    public static RenderFragment StackedForm(AddMovie form) =>
+    public static RenderFragment StackedForm(MovieForm form) =>
         @<div class="fields">
             @form.TitleField
             @form.YearField
             @form.MinutesField
+            @if (form.IsEditing) { @form.SecondsField }
             @form.GenreField
             @form.CountryField
         </div>;

@@ -15,7 +15,10 @@ public static class MovieSnapshotMapper
         Display.Text(movie.Genre),
         Display.Text(movie.Country),
         movie.PosterUrl is { Length: > 0 } path ? new Uri(baseAddress, path).AbsoluteUri : null,
-        DetailsFrom(movie));
+        DetailsFrom(movie),
+        movie.Duration,
+        movie.GenreId,
+        movie.Country);
 
     private static MovieDetailsSnapshot DetailsFrom(MovieDetailsResponse movie)
     {

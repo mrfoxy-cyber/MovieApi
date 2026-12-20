@@ -4,4 +4,4 @@ namespace MovieAPI.ApiContracts.Movies.Responses;
 public sealed record MovieDetailsResponse(
     int Id, string Title, int Year, int Duration, string? Country, string? Genre, string? PosterUrl,
     string? Synopsis, string? Language, IReadOnlyList<MovieActorResponse> Actors,
-    IReadOnlyList<MovieReviewResponse> Reviews);
+    IReadOnlyList<MovieReviewResponse> Reviews, int? GenreId = null);

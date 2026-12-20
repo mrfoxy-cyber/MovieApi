@@ -54,16 +54,36 @@ public sealed class MovieService(IHttpClientFactory factory) : IMovieService
         }
     }
 
-    public async Task<SaveMovieResult> CreateAsync(NewMovie movie, CancellationToken cancellationToken)
+    public Task<SaveMovieResult> CreateAsync(MovieDraft movie, CancellationToken cancellationToken)
+    {
+        var request = new CreateMovieRequest(movie.Title, movie.Year, movie.DurationSeconds,
+            movie.GenreId, movie.Country);
+        return SaveAsync(client => client.PostAsJsonAsync("api/v2/movies", request, cancellationToken));
+    }
+
+    public Task<SaveMovieResult> UpdateAsync(int id, MovieDraft movie, CancellationToken cancellationToken)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(id, 1);
+        var request = new UpdateMovieRequest(movie.Title, movie.Year, movie.DurationSeconds,
+            movie.GenreId, movie.Country);
+        return SaveAsync(client => client.PutAsJsonAsync($"api/v2/movies/{id}", request, cancellationToken));
+    }
+
+    private async Task<SaveMovieResult> SaveAsync(Func<HttpClient, Task<HttpResponseMessage>> send)
     {
         using var client = factory.CreateClient("MovieApi");
-        var request = new CreateMovieRequest(movie.Title, movie.Year, checked(movie.Minutes * 60),
-            movie.GenreId, movie.Country);
         try
         {
-            using var result = await client.PostAsJsonAsync("api/v2/movies", request, cancellationToken);
+            using var result = await send(client);
             if (result.StatusCode == HttpStatusCode.Conflict) return SaveMovieResult.DuplicateTitle;
-            return result.IsSuccessStatusCode ? SaveMovieResult.Saved : SaveMovieResult.Failed;
+            if (result.StatusCode == HttpStatusCode.NotFound)
+                return new(false, "This movie could not be found. Close the form and refresh the library.");
+            if (result.StatusCode == HttpStatusCode.BadRequest)
+                return new(false, "Check the movie fields. The genre must also fit the existing cast and budget.");
+            if (!result.IsSuccessStatusCode) return SaveMovieResult.Failed;
+            return result.Headers.TryGetValues("X-Review-Limit-Notice", out var notices)
+                ? new(true, notices.FirstOrDefault())
+                : SaveMovieResult.Saved;
         }
         catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException)
         {

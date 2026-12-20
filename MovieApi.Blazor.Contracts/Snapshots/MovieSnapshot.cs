@@ -8,4 +8,8 @@ public sealed record MovieSnapshot(
     string Genre,
     string Country,
     string? PosterUrl,
-    MovieDetailsSnapshot Details);
+    MovieDetailsSnapshot Details,
+    // Keep lossless inputs alongside the formatted runtime and country.
+    int DurationSeconds,
+    int? GenreId,
+    string? CountryValue);
