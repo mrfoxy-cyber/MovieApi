@@ -1,5 +1,36 @@
 # Movie API
 
+## A note about this project
+
+I built this movie API as a school assignment to learn C#, .NET and Clean
+Architecture. Our teacher left the assignment fairly open. Part of the
+challenge was deciding how to interpret the requirements and what they
+should look like in a working API.
+
+I had a lot of fun with it. My school allows AI assistance, and even with
+that help, I found the work challenging.
+
+When I worked in QA, I kept seeing words in square brackets above methods
+and wondering what they actually did. This project finally gave me time
+to dig into C# attributes and write one of my own. The
+[service interceptor](MovieAPI.Services/ServiceInterceptor.cs) looks for
+[`[UnitOfWork]`](MovieAPI.Contracts/Services/UnitOfWorkAttribute.cs) to
+decide which calls to run in a transaction.
+
+I also tried out an idea I’ve been developing that I call [Frontier](Frontiers.md).
+The idea here is to use what changed in a save to work out which business
+rules need checking. I got it working. Whether it helps enough to justify
+the extra complexity is still an open question for me. I’d love to build
+the same API a few different ways and run the same tests against each
+version to see how they compare. I’ve only had time to build this one so far.
+
+I doubt this is the best way to build a movie API. It’s my best attempt so
+far at dividing up the responsibilities in a way that makes sense to me.
+I’d love to hear what you think. What did I miss? What’s likely to break?
+And what would you keep?
+
+## API overview
+
 A .NET 10 Web API for movies, actors, genres, reviews and reports. The v2 API supports reads and writes. The v3 example exposes a compact, read-only movie lookup.
 
 See the [JWT lab walkthrough](JWT-Assignment.md) for local login or run the [separate issuer and key rotation demo](Authentication/KeyRotation.md) with three API processes.
