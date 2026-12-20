@@ -77,6 +77,23 @@ flowchart TD
 
 ### Validation preserves evidence
 
+If I change a review from “Good” to “Fine”, the length stays the same. I still
+want to know which review changed. Each entry in `WrittenFields` identifies the
+entity, row and field, and records whether the write sets it to null. For the
+comment, the validator only needs the character count. A title change needs more
+information because the uniqueness check has to compare the proposed title.
+
+[FrontierCoverageTests](MovieAPI.Tests/MetaTests/Coverage/FrontierCoverageTests.cs)
+generates test values and compares the writes EF tracks with the fields the
+frontier records. I still want to think about each new field. A separate
+[business test](MovieAPI.Tests/MetaTests/Coverage/FrontierCoverageTests.Business.cs)
+asks me to decide whether the usual marker, length or foreign key is enough
+or a rule needs something more.
+
+I [benchmarked the capture step](tools/FrontierBenchmark/README.md) to see how
+much space this takes. On my x64 run, recording a birth date edit added 56 bytes
+to the finished frontier. In a batch, each additional field took 24 bytes.
+
 [ChangeFrontier](MovieAPI.Core/Changes/ChangeFrontier.cs) keeps both the added and removed credit. [PlanValidation](MovieAPI.Services/BusinessRules/BusinessRuleValidator.cs) uses them in two independent calculations. [ActorRules](MovieAPI.Services/BusinessRules/ActorRules.cs) checks membership for the new credit and calculates the net cast change per movie. For movie 7, the change is +1 − 1 = 0. Deleting the two edits after counting would hide the membership check.
 
 Try [AReplacementNeedsMembershipChecksButOnlyNetAdditionsCanExceedTheCastLimit](MovieAPI.Tests/BusinessRules/ChangeFrontierTests.cs). Find movie 7 in `Relationships.Membership` and check that it is absent from `Limits.IncreasedCasts`.

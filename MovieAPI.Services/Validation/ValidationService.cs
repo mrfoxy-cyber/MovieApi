@@ -15,7 +15,8 @@ public sealed class ValidationService : IValidationService
         MovieValidation.ValidateWrite(movie, updateDetails, out writeDetails);
 
     /// <summary>Reuse the written-field check before staging a genre creation or rename.</summary>
-    internal static ValidationError? ValidateGenreName(string? name) => GenreValidation.ValidateName(name);
+    internal static ValidationError? ValidateGenreName(string? name) =>
+        GenreValidation.ValidateName(string.IsNullOrWhiteSpace(name));
 
     /// <summary>Collect annotation errors for a direct service call or a movie assembled after PATCH.</summary>
     internal static List<ValidationError> ValidateInput(object request)
@@ -53,10 +54,10 @@ public sealed class ValidationService : IValidationService
 
     private static ValidationError? ValidateText(RequiredText text) => text.Field switch
     {
-        TextField.Name => PersonValidation.ValidateName(text.Value),
-        TextField.LastName => PersonValidation.ValidateLastName(text.Value),
-        TextField.GenreName => GenreValidation.ValidateName(text.Value),
-        TextField.Synopsis => MovieDetailsValidation.ValidateSynopsis(text.Value),
+        TextField.Name => PersonValidation.ValidateName(text.IsBlank),
+        TextField.LastName => PersonValidation.ValidateLastName(text.IsBlank),
+        TextField.GenreName => GenreValidation.ValidateName(text.IsBlank),
+        TextField.Synopsis => MovieDetailsValidation.ValidateSynopsis(text.IsBlank),
         _ => throw new ArgumentOutOfRangeException(nameof(text))
     };
 }

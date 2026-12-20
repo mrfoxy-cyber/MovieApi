@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
+using Microsoft.EntityFrameworkCore.Metadata;
 using MovieAPI.Core.Changes;
 using MovieAPI.Core.Models;
 
@@ -16,6 +17,7 @@ internal sealed class ChangeFrontierBuilder
     private readonly HashSet<(Type Target, string Field, int Id)> references = [];
     private readonly ImmutableArray<TextLength>.Builder lengths = Buffer<TextLength>();
     private readonly ImmutableArray<RequiredText>.Builder requiredTexts = Buffer<RequiredText>();
+    private readonly ImmutableArray<FieldWrite>.Builder writtenFields = Buffer<FieldWrite>();
     private readonly ImmutableArray<int>.Builder durations = Buffer<int>();
     private readonly ImmutableArray<int>.Builder defaultMinimumAges = Buffer<int>();
     private readonly ImmutableArray<int>.Builder overrideMinimumAges = Buffer<int>();
@@ -38,19 +40,22 @@ internal sealed class ChangeFrontierBuilder
 
     public void Capture(EntityEntry entry)
     {
-        if (entry.State != EntityState.Deleted)
-            CaptureFields(entry);
-
         // A cast link has a composite key and no independent entity ID.
         if (entry.Metadata.Name == "MovieActor")
         {
             var credit = new Credit((int)entry.CurrentValues["MovieId"]!, (int)entry.CurrentValues["ActorId"]!);
-            if (entry.State == EntityState.Added) addedCredits.Add(credit);
+            if (entry.State == EntityState.Added)
+            {
+                addedCredits.Add(credit);
+                CaptureFields(entry, null);
+            }
             if (entry.State == EntityState.Deleted) removedCredits.Add(credit);
             return;
         }
 
         var id = CaptureIdentity(entry);
+        if (entry.State != EntityState.Deleted)
+            CaptureFields(entry, id);
         CaptureBusinessChanges(entry, id);
     }
 
@@ -69,13 +74,25 @@ internal sealed class ChangeFrontierBuilder
         return id;
     }
 
-    private void CaptureFields(EntityEntry entry)
+    private void CaptureFields(EntityEntry entry, int? id)
     {
+        var inserting = entry.State == EntityState.Added;
         foreach (var property in entry.Properties)
         {
-            if (entry.State != EntityState.Added && !property.IsModified) continue;
-
+            if (!inserting && !property.IsModified) continue;
             var field = property.Metadata;
+            var behavior = inserting ? field.GetBeforeSaveBehavior() : field.GetAfterSaveBehavior();
+            if (behavior != PropertySaveBehavior.Save) continue;
+
+            // Keys are represented by Added, Deleted and the two credit collections.
+            // Record the write even when a nullable field is cleared or no rule uses its value.
+            // Required strings can still be null before validation. Avoid boxing non-nullable scalars.
+            var canBeNull = !field.ClrType.IsValueType || field.IsNullable;
+            var isNull = canBeNull && property.CurrentValue is null;
+            if (id is int rowId && !field.IsPrimaryKey())
+                writtenFields.Add(new(entry.Metadata.ClrType, rowId, field.Name, isNull));
+            if (isNull) continue;
+
             if (field.GetMaxLength() is int limit && property.CurrentValue is string text)
                 lengths.Add(new(field.Name, text.Length, limit));
 
@@ -168,6 +185,7 @@ internal sealed class ChangeFrontierBuilder
                 .Select(r => new ReferenceEdit(r.Field, r.Id, removals.Contains(r.Target, r.Id)))],
             TextLengths = lengths.DrainToImmutable(),
             RequiredTexts = requiredTexts.DrainToImmutable(),
+            WrittenFields = writtenFields.DrainToImmutable(),
             Durations = durations.DrainToImmutable(),
             DefaultMinimumAges = defaultMinimumAges.DrainToImmutable(),
             OverrideMinimumAges = overrideMinimumAges.DrainToImmutable(),

@@ -3,13 +3,14 @@ using MovieAPI.Core.Models;
 
 namespace MovieAPI.Core.Changes;
 
-/// <summary>The business-relevant writes in one save, before any database lookups.
-/// Each collection contains only the edits to that part of the catalog.
+/// <summary>The fields written in one save, before any database lookups.
+/// Typed collections carry the extra facts that validation and reconciliation need.
 /// New rows can have temporary IDs until the transaction writes them.</summary>
 public sealed record ChangeFrontier
 {
     public EntityIds Added { get; init; } = EntityIds.Empty;
     public EntityIds Deleted { get; init; } = EntityIds.Empty;
+    public ImmutableArray<FieldWrite> WrittenFields { get; init; } = [];
     public ImmutableArray<RequiredText> RequiredTexts { get; init; } = [];
     public ImmutableArray<TextLength> TextLengths { get; init; } = [];
     public ImmutableArray<int> Durations { get; init; } = [];
@@ -59,8 +60,15 @@ public sealed class EntityIds
     public bool Contains(Type entity, int id) => ids.TryGetValue(entity, out var keys) && keys.Contains(id);
 }
 
+/// <summary>One non-key field written on insert or update. An omitted field has no entry.
+/// Entity and Field reuse the type and property name from the model. No entity or value is retained.</summary>
+public readonly record struct FieldWrite(Type Entity, int Id, string Field, bool IsNull);
+
 public enum TextField { Name, LastName, GenreName, Synopsis }
-public readonly record struct RequiredText(TextField Field, string? Value);
+public readonly record struct RequiredText(TextField Field, bool IsBlank)
+{
+    public RequiredText(TextField field, string? value) : this(field, string.IsNullOrWhiteSpace(value)) { }
+}
 public readonly record struct TextLength(string Field, int Length, int Maximum);
 public readonly record struct ReferenceEdit(string Field, int Id, bool Deleted);
 public readonly record struct TitleEdit(int MovieId, string Title);

@@ -42,6 +42,8 @@ public class MovieSnapshotIntegrationTests : DatabaseFixture
         var changes = rules.LastFrontier!;
         Assert.NotEqual(movieKey, movie.Id);
         Assert.Equal(movieKey, Assert.Single(changes.Added.For<MovieMetadata>()));
+        Assert.Contains(new FieldWrite(typeof(MovieMetadata), movieKey, nameof(MovieMetadata.Title), false),
+            changes.WrittenFields);
         Assert.Equal(new Credit(movieKey, actorKey), Assert.Single(changes.AddedCredits));
         Assert.Equal(new GenreEdit(movieKey, genreKey), Assert.Single(changes.Genres));
         Assert.Equal(movieKey, Assert.Single(changes.Reviews).MovieId);
@@ -68,6 +70,8 @@ public class MovieSnapshotIntegrationTests : DatabaseFixture
 
         var changes = rules.LastFrontier!;
         Assert.Equal(600, Assert.Single(changes.Durations));
+        Assert.Equal(new FieldWrite(typeof(MovieMetadata), movie.Id, nameof(MovieMetadata.Duration), false),
+            Assert.Single(changes.WrittenFields));
         Assert.Empty(changes.RequiredTexts);
         Assert.Empty(changes.TextLengths);
         Assert.Empty(changes.Titles);

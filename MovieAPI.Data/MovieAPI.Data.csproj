@@ -9,6 +9,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="MovieAPI.Tests" />
     <EmbeddedResource Include="Sql\**\*.sql" />
   </ItemGroup>
 

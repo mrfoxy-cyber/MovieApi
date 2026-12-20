@@ -9,8 +9,8 @@ namespace MovieAPI.Services.Validation;
 internal static class GenreValidation
 {
     /// <summary>Require a nonblank catalog name for both creation and renaming.</summary>
-    internal static ValidationError? ValidateName(string? name) =>
-        string.IsNullOrWhiteSpace(name) ? new ValidationError(ErrorMessages.GenreNameRequired, nameof(Genre.Name)) : null;
+    internal static ValidationError? ValidateName(bool isBlank) =>
+        isBlank ? new ValidationError(ErrorMessages.GenreNameRequired, nameof(Genre.Name)) : null;
 
     // BR-011 start
     /// <summary>A movie can identify its genre by ID alone. Without an ID it needs a name for lookup.</summary>

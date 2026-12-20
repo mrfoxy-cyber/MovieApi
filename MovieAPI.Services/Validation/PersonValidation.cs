@@ -7,9 +7,9 @@ namespace MovieAPI.Services.Validation;
 /// <summary>Check the individual name fields shared by people and their actor records.</summary>
 internal static class PersonValidation
 {
-    internal static ValidationError? ValidateName(string? name) =>
-        string.IsNullOrWhiteSpace(name) ? new ValidationError(ErrorMessages.NameRequired, nameof(Person.Name)) : null;
+    internal static ValidationError? ValidateName(bool isBlank) =>
+        isBlank ? new ValidationError(ErrorMessages.NameRequired, nameof(Person.Name)) : null;
 
-    internal static ValidationError? ValidateLastName(string? lastName) =>
-        string.IsNullOrWhiteSpace(lastName) ? new ValidationError(ErrorMessages.LastNameRequired, nameof(Person.LastName)) : null;
+    internal static ValidationError? ValidateLastName(bool isBlank) =>
+        isBlank ? new ValidationError(ErrorMessages.LastNameRequired, nameof(Person.LastName)) : null;
 }

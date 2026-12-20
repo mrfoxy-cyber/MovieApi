@@ -261,9 +261,17 @@ of work save. Each retry builds a fresh frontier.
 
 [ChangeFrontierBuilder](../MovieAPI.Data/ChangeTracking/ChangeFrontierBuilder.cs) visits each
 changed entry once. EF supplies the keys, foreign keys, length limits and modified flags.
-The builder maps written fields to typed edits and resolves references after it has seen
-every addition and deletion. This works even when EF tracks a review before its new movie.
-Only Data keeps temporary key handles for the checks that run after the write.
+For each writable non-key field on an insert or update, `WrittenFields` records
+the entity type, row ID, field name and whether the value is null. A partial
+update records only the fields EF marks as modified. Clearing a person's birth
+date produces a marker with `IsNull` set to true. A name-only edit leaves the
+birth date out entirely. Neither edit needs to retain the person's birth date.
+
+The typed collections carry the extra facts the checks use. For a review
+comment, the length is enough. For a synopsis, validation also needs to know
+whether the text is blank. The frontier keeps neither text. It records inserts
+and deletions by key, including both keys for a cast link. Only Data keeps
+temporary key handles for checks after the write.
 
 For example, a title edit carries the movie ID and proposed title. The field validator
 checks the title text. The business layer checks for repeated titles in the same save
@@ -276,6 +284,24 @@ For age ratings, the frontier records the default age, override age and viewing
 country separately. A change to the minimum age alone needs only a range check.
 When the country changes, the business validator checks the code against the
 same list the API offers to the editor. Neither check needs a database lookup.
+
+[FrontierCoverageTests](../MovieAPI.Tests/MetaTests/Coverage/FrontierCoverageTests.cs)
+discovers writable fields from EF and generates a different value for each
+test. It checks insert and update markers, foreign keys, text lengths and
+clearing nullable fields. Extend `DifferentValue` when introducing a new type.
+
+The [business checks](../MovieAPI.Tests/MetaTests/Coverage/FrontierCoverageTests.Business.cs)
+ask for a decision on each new field, even when the automatic tests pass.
+If the marker and any length or foreign key are enough, include the field in
+`StandardCaptureIsEnough`. Otherwise, add an assertion for what the consumer
+needs. For example, the age rule needs `MovieAgeOverride.CountryCode` in
+`ViewingCountries` so it can check which country the editor selected.
+
+Run these checks without a database.
+
+```powershell
+dotnet test MovieAPI.Tests --filter "FullyQualifiedName~FrontierCoverageTests"
+```
 
 [BusinessRuleValidator.PlanValidation](../MovieAPI.Services/BusinessRules/BusinessRuleValidator.cs)
 combines the decisions from the actor, budget, genre and review rules. The
