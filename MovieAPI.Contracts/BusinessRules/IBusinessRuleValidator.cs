@@ -11,6 +11,7 @@ namespace MovieAPI.Contracts.BusinessRules;
 public interface IBusinessRuleValidator
 {
     ValidationPlan PlanValidation(ChangeFrontier changes);
+    ValidationError? ValidateViewingCountry(string? code);
     ValidationError MissingReference(ReferenceEdit reference);
     IEnumerable<ValidationError> ValidateRelationships(RelationshipPlan changes, RelationshipFacts stored);
     ValidationError? ValidateMinimumBudget(decimal minimum, decimal amount);

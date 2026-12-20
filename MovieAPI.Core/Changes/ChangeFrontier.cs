@@ -13,6 +13,9 @@ public sealed record ChangeFrontier
     public ImmutableArray<RequiredText> RequiredTexts { get; init; } = [];
     public ImmutableArray<TextLength> TextLengths { get; init; } = [];
     public ImmutableArray<int> Durations { get; init; } = [];
+    public ImmutableArray<int> DefaultMinimumAges { get; init; } = [];
+    public ImmutableArray<int> OverrideMinimumAges { get; init; } = [];
+    public ImmutableArray<string?> ViewingCountries { get; init; } = [];
     public ImmutableArray<Rating> Ratings { get; init; } = [];
     public ImmutableArray<ReferenceEdit> References { get; init; } = [];
     public ImmutableArray<TitleEdit> Titles { get; init; } = [];

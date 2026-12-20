@@ -26,6 +26,7 @@ namespace MovieAPI.Presentation.Controllers;
 public class MoviesV2Controller(IServiceManager services) : ServiceControllerBase
 {
     /// <summary>Returns the initial minimum age, upper limit and available viewing countries for movie forms.</summary>
+    /// <response code="200">The default age, maximum age and supported viewing countries.</response>
     [HttpGet("age-options")]
     [MapToApiVersion("2.0")]
     [ProducesResponseType<AgeOptionsResponse>(StatusCodes.Status200OK)]

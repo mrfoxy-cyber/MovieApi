@@ -285,6 +285,7 @@ public class MovieSnapshotIntegrationTests : DatabaseFixture
             return rules.ValidateBudget(settings, movie, ruleOrLookupChanged);
         }
         public ValidationError MissingReference(ReferenceEdit reference) => rules.MissingReference(reference);
+        public ValidationError? ValidateViewingCountry(string? code) => rules.ValidateViewingCountry(code);
         public IEnumerable<ValidationError> ValidateRelationships(RelationshipPlan changes, RelationshipFacts stored) =>
             rules.ValidateRelationships(changes, stored);
         public ValidationError? ValidateMinimumBudget(decimal minimum, decimal amount) =>

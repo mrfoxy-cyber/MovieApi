@@ -9,6 +9,7 @@ namespace MovieAPI.Contracts.BusinessRules;
 public sealed record ValidationPlan(ChangeFrontier Changes)
 {
     public required ImmutableArray<ReferenceEdit> References { get; init; }
+    public required ImmutableArray<string?> ViewingCountries { get; init; }
     public required RelationshipPlan Relationships { get; init; }
     public required ImmutableArray<decimal> Amounts { get; init; }
     public required decimal? MinimumBudget { get; init; }

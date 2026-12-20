@@ -21,6 +21,7 @@
         public int Duration { get; set; } // Duration in seconds
         public string? Country { get; set; } // Optional production country
         public string? PosterPath { get; set; }
+        /// <include file="../Documentation/BusinessRules.xml" path="/businessRules/businessRule[@id='BR-012']" />
         public int DefaultMinimumAge { get; set; } = InitialMinimumAge;
         public ICollection<MovieAgeOverride> AgeOverrides { get; set; } = [];
 

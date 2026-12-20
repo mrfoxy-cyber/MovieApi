@@ -18,6 +18,63 @@ namespace MovieAPI.Tests.BusinessRules;
 public class FieldValidationIntegrationTests : DatabaseFixture
 {
     [Fact]
+    [Trait("TestType", "Unit of work")]
+    [Trait("BusinessRule", "BR-012")]
+    [Trait("TestCase", "BR-012-T03")]
+    public async Task UnsupportedViewingCountryRejectsTheWholeSaveAndAllowsACorrection()
+    {
+        var movie = await CreateMovieAsync();
+        await using var request = CreateContext();
+        var work = TestPersistence.Work(request);
+        (await request.MovieMetadata.SingleAsync()).Title = "Should roll back";
+        request.Add(new MovieAgeOverride { MovieId = movie.Id, CountryCode = "QQ", MinimumAge = 7 });
+
+        await AssertRejectedAsync(work, nameof(MovieMetadata.AgeOverrides));
+        Assert.False(await Db.Set<MovieAgeOverride>().AnyAsync());
+        Assert.Equal(movie.Title, await Db.MovieMetadata.Select(m => m.Title).SingleAsync());
+
+        request.Add(new MovieAgeOverride { MovieId = movie.Id, CountryCode = "SE", MinimumAge = 0 });
+        await work.SaveChangesAsync();
+        var saved = await Db.Set<MovieAgeOverride>().SingleAsync();
+        Assert.Equal("SE", saved.CountryCode);
+        Assert.Equal(0, saved.MinimumAge);
+    }
+
+    [Fact]
+    [Trait("TestType", "Unit of work")]
+    [Trait("BusinessRule", "BR-012")]
+    [Trait("TestCase", "BR-012-T04")]
+    public async Task DetachedAgeEditsValidateOnlyWrittenColumns()
+    {
+        var movie = await CreateMovieAsync();
+        var saved = new MovieAgeOverride { MovieId = movie.Id, CountryCode = "SE", MinimumAge = 12 };
+        Db.Add(saved);
+        await Db.SaveChangesAsync();
+        await using var request = CreateContext();
+        var work = TestPersistence.Work(request);
+
+        var edit = new MovieAgeOverride { Id = saved.Id, CountryCode = "QQ", MinimumAge = 99 };
+        request.Attach(edit).Property(a => a.MinimumAge).IsModified = true;
+        await work.SaveChangesAsync();
+        request.ChangeTracker.Clear();
+        request.Attach(edit).Property(a => a.CountryCode).IsModified = true;
+        await AssertRejectedAsync(work, nameof(MovieMetadata.AgeOverrides));
+
+        edit.CountryCode = "FI";
+        edit.MinimumAge = -1;
+        request.Attach(edit).Property(a => a.CountryCode).IsModified = true;
+        await work.SaveChangesAsync();
+        request.ChangeTracker.Clear();
+        request.Attach(edit).Property(a => a.MinimumAge).IsModified = true;
+        await AssertRejectedAsync(work, nameof(MovieMetadata.AgeOverrides));
+
+        (await request.MovieMetadata.SingleAsync()).DefaultMinimumAge = 100;
+        await AssertRejectedAsync(work, nameof(MovieMetadata.DefaultMinimumAge));
+        var actual = await Db.Set<MovieAgeOverride>().AsNoTracking().SingleAsync();
+        Assert.Equal(("FI", 99), (actual.CountryCode, actual.MinimumAge));
+    }
+
+    [Fact]
     public async Task SynopsisLimitIncludesTrailingSpacesAndNeverCutsTheSavedText()
     {
         var movie = await CreateMovieAsync(movieKey: "m01");

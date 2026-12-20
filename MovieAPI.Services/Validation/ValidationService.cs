@@ -41,6 +41,10 @@ public sealed class ValidationService : IValidationService
             if (MovieValidation.ValidateYear(year.Year, added.Contains(year.MovieId)) is { } error) yield return error;
         foreach (var duration in changes.Durations)
             if (MovieValidation.ValidateDuration(duration) is { } error) yield return error;
+        foreach (var age in changes.DefaultMinimumAges)
+            if (MovieValidation.ValidateDefaultAge(age) is { } error) yield return error;
+        foreach (var age in changes.OverrideMinimumAges)
+            if (MovieValidation.ValidateOverrideAge(age) is { } error) yield return error;
         foreach (var budget in changes.Budgets)
             if (budget.Amount is decimal amount && BudgetValidation.ValidateAmount(amount) is { } error) yield return error;
         foreach (var rating in changes.Ratings)

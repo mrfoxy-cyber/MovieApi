@@ -96,6 +96,9 @@ namespace MovieAPI
             }
 
             app.UseHttpsRedirection();
+            // Serve posters listed in the build manifest. Rebuild after adding a poster.
+            // appsettings.json disables the static asset fallback because it made POST requests
+            // to missing API routes return 405 instead of 404, including login in remote mode.
             app.MapStaticAssets();
 
             app.UseStatusCodePages(async context =>

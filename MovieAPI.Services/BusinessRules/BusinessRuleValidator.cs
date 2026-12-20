@@ -19,6 +19,7 @@ public sealed class BusinessRuleValidator : IBusinessRuleValidator
         return new ValidationPlan(changes)
         {
             References = changes.References,
+            ViewingCountries = changes.ViewingCountries,
             Relationships = new RelationshipPlan
             {
                 Titles = changes.Titles,
@@ -56,6 +57,8 @@ public sealed class BusinessRuleValidator : IBusinessRuleValidator
             }
         };
     }
+
+    public ValidationError? ValidateViewingCountry(string? code) => MovieRules.ValidateViewingCountry(code);
 
     public ValidationError? ValidateCast(BusinessRuleSettings settings, MovieLimitSnapshot movie,
         bool castIncreased, bool ruleOrGenreChanged) =>

@@ -12,9 +12,13 @@ using Xunit;
 namespace MovieAPI.Tests.Endpoints;
 
 [Trait("Category", "Integration")]
+[Trait("Priority", "Critical")]
+[Trait("TestType", "HTTP")]
 public class MovieAgeRatingTests : DatabaseFixture
 {
     [Fact]
+    [Trait("BusinessRule", "BR-012")]
+    [Trait("TestCase", "BR-012-T01")]
     public async Task InitialAgeIsEighteenAndExplicitZeroSurvivesInsert()
     {
         var existing = await CreateMovieAsync();
@@ -37,6 +41,8 @@ public class MovieAgeRatingTests : DatabaseFixture
     }
 
     [Fact]
+    [Trait("BusinessRule", "BR-012")]
+    [Trait("TestCase", "BR-012-T02")]
     public async Task CountryOverridesRoundTripAndFallBackWithoutUsingProductionCountry()
     {
         var existing = await CreateMovieAsync();

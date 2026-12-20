@@ -2,7 +2,7 @@ using MovieAPI.Contracts.Repositories;
 using MovieAPI.Contracts.Validation;
 using MovieAPI.Core.Errors;
 using MovieAPI.Core.Models;
-using MovieAPI.Core.Rules;
+using MovieAPI.Services.BusinessRules;
 
 namespace MovieAPI.Services.Validation;
 
@@ -23,21 +23,27 @@ internal static class MovieValidation
 
     internal static ValidationError? ValidateAges(IMovieWrite movie)
     {
-        const int max = MovieMetadata.MaxMinimumAge;
-        if (movie.DefaultMinimumAge is < 0 or > max)
-            return new($"Default age must be between 0 and {max}.", nameof(movie.DefaultMinimumAge));
+        if (ValidateDefaultAge(movie.DefaultMinimumAge) is { } defaultError) return defaultError;
         var seen = new HashSet<string>();
         foreach (var rule in movie.AgeOverrides)
         {
-            if (string.IsNullOrEmpty(rule.CountryCode) || !MovieAgeRules.IsCountryCode(rule.CountryCode))
-                return new("Choose a valid two-letter viewing country.", nameof(movie.AgeOverrides));
+            if (MovieRules.ValidateViewingCountry(rule.CountryCode) is { } countryError) return countryError;
             if (!seen.Add(rule.CountryCode))
                 return new($"Only one age is allowed for {rule.CountryCode}.", nameof(movie.AgeOverrides));
-            if (rule.MinimumAge is < 0 or > max)
-                return new($"Minimum age must be between 0 and {max}.", nameof(movie.AgeOverrides));
+            if (ValidateOverrideAge(rule.MinimumAge) is { } ageError) return ageError;
         }
         return null;
     }
+
+    internal static ValidationError? ValidateDefaultAge(int age) =>
+        age is < 0 or > MovieMetadata.MaxMinimumAge
+            ? new($"Default age must be between 0 and {MovieMetadata.MaxMinimumAge}.", nameof(MovieMetadata.DefaultMinimumAge))
+            : null;
+
+    internal static ValidationError? ValidateOverrideAge(int age) =>
+        age is < 0 or > MovieMetadata.MaxMinimumAge
+            ? new($"Minimum age must be between 0 and {MovieMetadata.MaxMinimumAge}.", nameof(MovieMetadata.AgeOverrides))
+            : null;
 
     internal static ValidationError? ValidateTitle(string? title)
     {

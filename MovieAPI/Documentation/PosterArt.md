@@ -2,6 +2,10 @@
 
 The built-in image generator produced one sheet of original posters. The first 18 cells were exported individually to [wwwroot/posters](../wwwroot/posters/). The two unused textures are omitted. No title or ID lookup is needed in the frontend.
 
+The API serves these posters from its build manifest. Rebuild the API after
+adding a poster. The runtime fallback is disabled so that requests to missing
+API routes can return 404. Future poster uploads will need separate storage.
+
 ## Generation prompt
 
 ```text

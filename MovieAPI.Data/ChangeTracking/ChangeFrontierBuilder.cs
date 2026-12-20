@@ -17,6 +17,9 @@ internal sealed class ChangeFrontierBuilder
     private readonly ImmutableArray<TextLength>.Builder lengths = Buffer<TextLength>();
     private readonly ImmutableArray<RequiredText>.Builder requiredTexts = Buffer<RequiredText>();
     private readonly ImmutableArray<int>.Builder durations = Buffer<int>();
+    private readonly ImmutableArray<int>.Builder defaultMinimumAges = Buffer<int>();
+    private readonly ImmutableArray<int>.Builder overrideMinimumAges = Buffer<int>();
+    private readonly ImmutableArray<string?>.Builder viewingCountries = Buffer<string?>();
     private readonly ImmutableArray<Rating>.Builder ratings = Buffer<Rating>();
     private readonly ImmutableArray<TitleEdit>.Builder titles = Buffer<TitleEdit>();
     private readonly ImmutableArray<GenreEdit>.Builder genres = Buffer<GenreEdit>();
@@ -95,8 +98,17 @@ internal sealed class ChangeFrontierBuilder
                 if (Writes(nameof(movie.Title))) titles.Add(new(id, movie.Title));
                 if (Writes(nameof(movie.Year))) years.Add(new(id, movie.Year));
                 if (Writes(nameof(movie.Duration))) durations.Add(movie.Duration);
+                if (Writes(nameof(movie.DefaultMinimumAge))) defaultMinimumAges.Add(movie.DefaultMinimumAge);
                 if (Written<int>(nameof(movie.GenreId)) is int genreId) genres.Add(new(id, genreId));
                 break;
+
+            // BR-012 start
+            case MovieAgeOverride rating:
+                // A detached edit can change one of these columns without loading the other.
+                if (Writes(nameof(rating.CountryCode))) viewingCountries.Add(rating.CountryCode);
+                if (Writes(nameof(rating.MinimumAge))) overrideMinimumAges.Add(rating.MinimumAge);
+                break;
+            // BR-012 finish
 
             case MovieDetails row:
                 if (Writes(nameof(row.Synopsis))) requiredTexts.Add(new(TextField.Synopsis, row.Synopsis));
@@ -157,6 +169,9 @@ internal sealed class ChangeFrontierBuilder
             TextLengths = lengths.DrainToImmutable(),
             RequiredTexts = requiredTexts.DrainToImmutable(),
             Durations = durations.DrainToImmutable(),
+            DefaultMinimumAges = defaultMinimumAges.DrainToImmutable(),
+            OverrideMinimumAges = overrideMinimumAges.DrainToImmutable(),
+            ViewingCountries = viewingCountries.DrainToImmutable(),
             Ratings = ratings.DrainToImmutable(),
             Titles = titles.DrainToImmutable(),
             Genres = genres.DrainToImmutable(),

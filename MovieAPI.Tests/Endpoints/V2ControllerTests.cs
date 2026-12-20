@@ -292,6 +292,7 @@ public class V2ControllerTests
     }
 
     [Theory]
+    [Trait("Priority", "High")]
     [InlineData(false)]
     [InlineData(true)]
     public async Task MovieSummaryOnlySendsTheSevenPublicFields(bool single)

@@ -575,4 +575,23 @@ WHERE Id = 1;</example>
       <test id="BR-011-T05">MovieMetadata.GenreId is a required foreign key to Genre.</test>
     </requiredTests>
   </businessRule>
+  <businessRule id="BR-012" title="Movie age ratings by viewing country" enforcedBy="Services, unit of work, database" source="MovieAgeRules.Resolve, MovieRules.ValidateViewingCountry, MovieValidation.ValidateAges, ChangeFrontierBuilder, BusinessRuleValidator">
+    <input path="ViewingCountries" target="ViewingCountries" />
+    <summary>A movie has one default minimum age and at most one override per supported viewing country.</summary>
+    <original reference="Project extension, MovieAgeRatingTests">Show the minimum age for the selected viewing country and fall back to the movie's default when there is no override.</original>
+    <edgeCase testCase="BR-012-T03">QQ fits in the database column but is absent from the supported region list. A standalone save must reject it even without an HTTP request.</edgeCase>
+    <interpretation>Use the override for the requested viewing country when present. Otherwise use the movie's default, regardless of its production country. New movies default to 18. An explicit zero permits all ages.</interpretation>
+    <implementation>The API trims country codes and converts them to uppercase. Frontier captures only the columns written. ValidationService checks DefaultMinimumAges and OverrideMinimumAges against the inclusive range 0 to 99. BusinessRuleValidator checks ViewingCountries against the same supported regions used by the movie form. MovieAgeRules.Resolve selects the applicable age on reads.</implementation>
+    <enforcementRationale>A two-letter code can be well formed but unsupported. Checking it before a save keeps standalone writes consistent with the API without reading the movie or its other ratings.</enforcementRationale>
+    <enforcementScope>The service and unit of work check supported countries. SQL Server enforces age ranges, uppercase two-letter codes and uniqueness per movie and country. Direct SQL does not check the application's supported region list.</enforcementScope>
+    <strategy>HTTP round trips, rollback and detached partial updates</strategy>
+    <requiredTests type="HTTP">
+      <test id="BR-012-T01">The default is 18, zero survives creation and an unsupported viewing country is rejected.</test>
+      <test id="BR-012-T02">Overrides take precedence, fall back to the default and support replacement or removal. Invalid and duplicate overrides are rejected.</test>
+    </requiredTests>
+    <requiredTests type="Unit of work">
+      <test id="BR-012-T03">An unsupported country rejects the entire save. A corrected override succeeds on the same unit of work.</test>
+      <test id="BR-012-T04">Detached edits check only written country and age fields. Out-of-range default and override ages are rejected.</test>
+    </requiredTests>
+  </businessRule>
 </businessRules>

@@ -169,6 +169,9 @@ namespace MovieAPI.Data.Repositories
         /// <summary>Collect all errors at each stage. Only load the next stage after its prerequisites pass.</summary>
         private async Task<ReviewRefreshPlan> BeforeSaveAsync(ValidationPlan plan)
         {
+            if (!plan.ViewingCountries.IsEmpty)
+                plan.ViewingCountries.Select(_rules.ValidateViewingCountry).ThrowIfAny();
+
             var reader = new PendingChangesReader(Context, plan);
             if (!plan.References.IsEmpty)
             {

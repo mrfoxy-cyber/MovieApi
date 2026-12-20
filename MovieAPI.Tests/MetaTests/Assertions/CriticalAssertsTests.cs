@@ -59,6 +59,13 @@ public class CriticalAssertsTests
     }
 
     [Fact]
+    public async Task CriticalChecksCatchUnsupportedCountriesEvenWhenTheUnitOfWorkWasBypassed()
+    {
+        var failure = await RunAsync(new RulesOnlyFixture(), "viewing country");
+        Assert.Contains("BR-012 unsupported viewing country QQ", Assert.IsAssignableFrom<XunitException>(failure).Message);
+    }
+
+    [Fact]
     public async Task CriticalChecksCatchInvalidDocumentariesWithoutFixtureVerification()
     {
         var failure = await RunAsync(new RulesOnlyFixture(), "documentary limits");
@@ -122,6 +129,9 @@ public class CriticalAssertsTests
                     break;
                 case "movie title":
                     movie.Title += " Changed";
+                    break;
+                case "viewing country":
+                    movie.AgeOverrides.Add(new MovieAgeOverride { CountryCode = "QQ", MinimumAge = 7 });
                     break;
                 case "documentary limits":
                     var documentary = await CreateMovieAsync(movieKey: "m02");

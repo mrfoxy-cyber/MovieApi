@@ -23,6 +23,7 @@ public static class MovieAgeRules
 
     public static bool IsCountryCode(string code) => Countries.ContainsKey(code);
 
+    // BR-012 start
     public static int Resolve(int defaultMinimumAge, IEnumerable<CountryAge> overrides, string? viewingCountry)
     {
         var code = Normalize(viewingCountry);
@@ -30,4 +31,5 @@ public static class MovieAgeRules
             if (rule.CountryCode == code) return rule.MinimumAge;
         return defaultMinimumAge;
     }
+    // BR-012 finish
 }

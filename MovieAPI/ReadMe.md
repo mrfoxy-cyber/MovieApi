@@ -247,6 +247,7 @@ checks one save using the facts supplied by Data. The API registers it through
 | BR-003 | [ReviewRules](../MovieAPI.Services/BusinessRules/ReviewRules.cs) calculates limits, selects movies to refresh and protects transfers and reactivations. |
 | BR-006, BR-007 and BR-008 | [BudgetRules](../MovieAPI.Services/BusinessRules/BudgetRules.cs) checks budget ownership, the configured minimum and the documentary maximum. |
 | BR-010 and BR-011 | [GenreRules](../MovieAPI.Services/BusinessRules/GenreRules.cs) checks resolved genre identity and deletion. BusinessRuleValidator also checks stored references. |
+| BR-012 | [MovieRules](../MovieAPI.Services/BusinessRules/MovieRules.cs) checks the viewing country. [MovieAgeRules](../MovieAPI.Core/Rules/MovieAgeRules.cs) selects its override or falls back to the movie's default age. |
 
 ### The change frontier
 
@@ -270,6 +271,11 @@ and asks SQL whether another owner exists. Both checks use the same edit.
 The frontier also indexes additions and deletions by entity type, so
 `changes.Added.For<MovieMetadata>()` distinguishes a new movie from an existing
 movie with a corrected year.
+
+For age ratings, the frontier records the default age, override age and viewing
+country separately. A change to the minimum age alone needs only a range check.
+When the country changes, the business validator checks the code against the
+same list the API offers to the editor. Neither check needs a database lookup.
 
 [BusinessRuleValidator.PlanValidation](../MovieAPI.Services/BusinessRules/BusinessRuleValidator.cs)
 combines the decisions from the actor, budget, genre and review rules. The
@@ -852,6 +858,7 @@ dotnet test MovieAPI.Tests --filter "Category=Integration&BusinessRule=BR-005"
 | [BR-003](../MovieAPI.Tests/BusinessRules/ReviewLimitIntegrationTests.cs) | Add reviews through the service and directly through SQL, including concurrent writes. |
 | [BR-001, BR-002, BR-004, BR-007, BR-008, BR-009, BR-010](../MovieAPI.Tests/BusinessRules/DatabaseConstraintIntegrationTests.cs) | Run [SQL writes](../MovieAPI.Tests/Fixtures/Sql/Constraints) that violate a key, index or check constraint. Check the exact constraint and verify the original fixture data. |
 | [BR-011 existing genre](../MovieAPI.Tests/BusinessRules/FieldValidationIntegrationTests.cs) | Reject a movie with a missing or unknown genre ID and roll back the entire save. |
+| [BR-012 age ratings](../MovieAPI.Tests/Endpoints/MovieAgeRatingTests.cs) | Check country overrides and fallback through HTTP. [Standalone saves](../MovieAPI.Tests/BusinessRules/FieldValidationIntegrationTests.cs) also cover unsupported countries, rollback and partial edits. |
 
 ### Movie datasets
 
@@ -952,7 +959,9 @@ An unknown person key fails setup.
 
 The [business rule query](../MovieAPI.Tests/Fixtures/Sql/BusinessRuleViolations.sql)
 checks final data for BR-001 through BR-008 and BR-011, plus the SQL Server delete
-protections for BR-009 and BR-010. A final check cannot prove which operations were attempted
+protections for BR-009 and BR-010. [CriticalAsserts](../MovieAPI.Tests/Fixtures/CriticalAsserts.cs)
+also checks stored viewing countries against the supported regions for BR-012.
+A final check cannot prove which operations were attempted
 or rolled back. Keep the dedicated boundary and rejection tests. The `Priority`
 trait controls test filtering independently of both checks.
 
