@@ -1,0 +1,11 @@
+.startup {
+    display: grid;
+    justify-items: center;
+    align-content: center;
+    min-height: 80dvh;
+    gap: var(--space-md);
+    padding: var(--space-lg);
+    text-align: center;
+}
+.startup h1 { font-size: 1.65rem; letter-spacing: -.04em; }
+.startup [role=status] { color: var(--muted); }

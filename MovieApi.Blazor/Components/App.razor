@@ -14,13 +14,17 @@
     <link rel="stylesheet" href="@Assets["MovieApi.Blazor.styles.css"]" />
     <ImportMap />
     <link rel="icon" type="image/svg+xml" href="film.svg" />
-    <HeadOutlet />
+    <HeadOutlet @rendermode="ServerMode" />
 </head>
 
 <body>
-    <Routes />
+    <Routes @rendermode="ServerMode" />
     <ReconnectModal />
     <script src="@Assets["_framework/blazor.web.js"]"></script>
 </body>
 
 </html>
+
+@code {
+    private static readonly InteractiveServerRenderMode ServerMode = new(prerender: false);
+}

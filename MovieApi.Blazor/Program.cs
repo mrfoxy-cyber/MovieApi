@@ -3,6 +3,7 @@ using MovieApi.Blazor.Components;
 using MovieApi.Blazor.Contracts;
 using MovieApi.Blazor.Presentation.Pages;
 using MovieApi.Blazor.Services;
+using Shared.Blazor.Application.Startup;
 
 namespace MovieApi.Blazor
 {
@@ -27,6 +28,10 @@ namespace MovieApi.Blazor
                         "MovieApi BaseUrl is missing."));
             });
 
+            builder.Services.AddSingleton(new StartupOptions(
+                Timeout: TimeSpan.FromSeconds(15), PollInterval: TimeSpan.FromMilliseconds(500)));
+            builder.Services.AddScoped<IStartupProbe, MovieApiStartupProbe>();
+            builder.Services.AddScoped<StartupCoordinator>();
             builder.Services.AddScoped<IMovieService, MovieService>();
             // A circuit may visit the page more than once. Each visit gets fresh state.
             builder.Services.AddTransient<MovieCoordinator>();

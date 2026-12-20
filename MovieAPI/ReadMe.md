@@ -401,6 +401,8 @@ the Services checks. The review worker only reconciles review visibility.
 
 ## Routes
 
+The [Blazor startup gate](../MovieApi.Blazor.Presentation/README.md#what-happens-before-the-first-movie-request) calls the anonymous `GET /health/ready` endpoint. Development seeding finishes before the host accepts requests. The endpoint returns 204 when the movie database accepts a connection and 503 when it is unavailable. It reads no movie data and does not check the schema or signing keys.
+
 The [JWT lab](../JWT-Assignment.md#try-it-locally) uses two unversioned paths.
 In Development, `POST /api/auth/login` returns a token for the demo account.
 Send it as a bearer token to `GET /api/securedata` for a personalized greeting.

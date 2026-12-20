@@ -41,6 +41,16 @@ public class MovieLifecycleTests : DatabaseFixture
         });
 
     [Fact]
+    public async Task ReadinessSucceedsWithoutLoginAfterStartup()
+    {
+        await using var factory = CreateFactory();
+        using var client = factory.CreateClient(new() { BaseAddress = new Uri("https://localhost") });
+        using var response = await client.GetAsync("/health/ready");
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        Assert.Empty(await response.Content.ReadAsByteArrayAsync());
+    }
+
+    [Fact]
     public async Task LoginWithDevelopmentAccountAndUseTheTokenForSecureData()
     {
         await using var factory = CreateFactory();

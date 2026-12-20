@@ -1,0 +1,39 @@
+@using Shared.Blazor.Application.Startup
+@implements IDisposable
+@inject StartupCoordinator Startup
+
+@if (Startup.State == StartupState.Ready)
+{
+    @ChildContent
+}
+else
+{
+    <PageTitle>Filmroom</PageTitle>
+    <main class="startup">
+        <img src="film.svg" alt="" width="42" height="42" />
+        <h1>Filmroom</h1>
+        @if (Startup.State == StartupState.Failed)
+        {
+            <p role="alert">Couldn’t connect to MovieAPI. Check that the API is running.</p>
+            <button type="button" class="primary" @onclick="StartAsync">Try again</button>
+        }
+        else
+        {
+            <p role="status">Connecting to MovieAPI…</p>
+        }
+    </main>
+}
+
+@code {
+    [Parameter, EditorRequired] public RenderFragment ChildContent { get; set; } = default!;
+    private readonly CancellationTokenSource lifetime = new();
+
+    protected override Task OnInitializedAsync() => StartAsync();
+    private Task StartAsync() => Startup.StartAsync(lifetime.Token);
+
+    public void Dispose()
+    {
+        lifetime.Cancel();
+        lifetime.Dispose();
+    }
+}

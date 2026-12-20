@@ -114,6 +114,12 @@ namespace MovieAPI
             app.UseAuthorization();
 
             if (remote) app.MapSigningKeyReadiness();
+            // Development seeding finishes before the host listens. Check SQL without loading the catalog.
+            app.MapGet("/health/ready", async (MovieContext db, CancellationToken token) =>
+                await db.Database.CanConnectAsync(token)
+                    ? Results.NoContent()
+                    : Results.StatusCode(StatusCodes.Status503ServiceUnavailable))
+                .ExcludeFromDescription();
             app.MapControllers();
 
             await app.RunAsync();

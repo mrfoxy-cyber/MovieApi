@@ -1,9 +1,11 @@
 #:property PublishAot=false
 #:project ../MovieApi.Blazor.Presentation/MovieApi.Blazor.Presentation.csproj
 #:project ../MovieApi.Blazor.Services/MovieApi.Blazor.Services.csproj
+#:project ../Shared.Blazor.Application/Shared.Blazor.Application.csproj
 
 // Run with dotnet run --file tools/CheckFrontend.cs
 using System.Collections.Immutable;
+using System.Net;
 using MovieAPI.ApiContracts.Movies.Responses;
 using MovieApi.Blazor.Application;
 using MovieApi.Blazor.Contracts;
@@ -11,6 +13,7 @@ using MovieApi.Blazor.Contracts.Snapshots;
 using MovieApi.Blazor.Controls.Movies;
 using MovieApi.Blazor.Presentation.Pages;
 using MovieApi.Blazor.Services;
+using Shared.Blazor.Application.Startup;
 using Shared.Blazor.Components.Common;
 using Shared.Blazor.Components.Paging;
 
@@ -20,9 +23,53 @@ CheckDependencies(typeof(MovieCard), typeof(IMovieService), typeof(Modal));
 CheckDependencies(typeof(Modal));
 Check(typeof(Modal).Assembly == typeof(Pagination).Assembly && typeof(Icon).Assembly == typeof(Pagination).Assembly,
     "Modal and Icon should live alongside Pagination in Shared.Blazor.Components.");
-CheckDependencies(typeof(MovieService), typeof(IMovieService), typeof(MovieDetailsResponse));
+CheckDependencies(typeof(StartupCoordinator));
+CheckDependencies(typeof(MovieService), typeof(IMovieService), typeof(MovieDetailsResponse), typeof(StartupCoordinator));
 CheckDependencies(typeof(Movies), typeof(MovieCoordinator), typeof(MovieCard), typeof(IMovieService), typeof(Pagination));
 Console.WriteLine("Passed  Frontend assembly dependencies point inward.");
+
+var timing = new StartupOptions(TimeSpan.FromSeconds(3), TimeSpan.FromMilliseconds(1));
+using var api = new StartupApi((attempt, _) => attempt switch
+{
+    1 => throw new HttpRequestException(HttpRequestError.ConnectionError),
+    2 => Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)),
+    _ => Task.FromResult(new HttpResponseMessage(HttpStatusCode.NoContent))
+});
+var startup = new StartupCoordinator(new MovieApiStartupProbe(api), timing);
+await startup.StartAsync(default);
+await startup.StartAsync(default);
+Check(startup.State == StartupState.Ready && api.Calls == 3, "Ready should persist for this circuit.");
+
+using var wrongUrl = new StartupApi((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound)));
+var wrongApi = new StartupCoordinator(new MovieApiStartupProbe(wrongUrl), timing);
+await wrongApi.StartAsync(default);
+Check(wrongApi.State == StartupState.Failed && wrongUrl.Calls == 1, "A missing endpoint should fail immediately.");
+
+using var slowApi = new StartupApi(async (attempt, token) =>
+{
+    if (attempt == 1) await Task.Delay(Timeout.Infinite, token);
+    return new HttpResponseMessage(HttpStatusCode.NoContent);
+});
+var slowStartup = new StartupCoordinator(new MovieApiStartupProbe(slowApi), timing with { Timeout = TimeSpan.FromMilliseconds(150) });
+await slowStartup.StartAsync(default).WaitAsync(TimeSpan.FromSeconds(3));
+Check(slowStartup.State == StartupState.Failed, "The deadline must cancel even an in-flight check.");
+await slowStartup.StartAsync(default);
+Check(slowStartup.State == StartupState.Ready && slowApi.Calls == 2, "Try again should start a fresh check.");
+
+using var lifetime = new CancellationTokenSource();
+using var busyApi = new StartupApi(async (_, token) =>
+{
+    await Task.Delay(Timeout.Infinite, token);
+    return new HttpResponseMessage(HttpStatusCode.NoContent);
+});
+var busy = new StartupCoordinator(new MovieApiStartupProbe(busyApi), timing);
+var first = busy.StartAsync(lifetime.Token);
+var second = busy.StartAsync(lifetime.Token);
+Check(busy.State == StartupState.Waiting && !second.IsCompleted && busyApi.Calls == 1, "Share an active check.");
+lifetime.Cancel();
+await Task.WhenAll(first, second);
+Check(busy.State == StartupState.Starting, "Leaving the page should cancel the check without showing failure.");
+Console.WriteLine("Passed  Startup waits, shares work, times out, recovers and cancels.");
 
 var service = new FakeMovieService();
 var page = new MovieCoordinator(service);
@@ -157,6 +204,21 @@ static void CheckDependencies(Type layer, params Type[] allowed)
 static void Check(bool success, string message)
 {
     if (!success) throw new InvalidOperationException(message);
+}
+
+sealed class StartupApi(Func<int, CancellationToken, Task<HttpResponseMessage>> respond)
+    : HttpMessageHandler, IHttpClientFactory
+{
+    public int Calls { get; private set; }
+    public HttpClient CreateClient(string name) =>
+        new(this, disposeHandler: false) { BaseAddress = new Uri("https://movies.example/") };
+
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+    {
+        if (request.Method != HttpMethod.Get || request.RequestUri?.PathAndQuery != "/health/ready")
+            throw new InvalidOperationException("Startup may only check readiness.");
+        return respond(++Calls, token);
+    }
 }
 
 sealed class FakeMovieService : IMovieService

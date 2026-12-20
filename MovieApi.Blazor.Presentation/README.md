@@ -2,6 +2,28 @@
 
 Run MovieAPI and MovieApi.Blazor together using their HTTPS profiles. Both `/` and `/movies` open [Movies.razor](Pages/Movies.razor).
 
+## What happens before the first movie request?
+
+```mermaid
+flowchart TD
+    Gate[StartupGate shows Connecting to MovieAPI] --> Coordinator[StartupCoordinator]
+    Coordinator --> Probe[MovieApiStartupProbe calls GET /health/ready]
+    Probe -->|Still starting| Wait[Wait 500 ms]
+    Wait --> Coordinator
+    Probe -->|204 Ready| Render[Gate renders ChildContent]
+    Render --> Movies[Movies initializes MovieCoordinator]
+    Movies --> List[Movie list]
+    Movies --> Genres[Genres]
+    Movies --> Ages[Age options]
+    Coordinator -->|15 seconds elapsed or check failed| Error[Show one Try again button]
+    Error -->|Click| Coordinator
+```
+
+1. [Routes.razor](../MovieApi.Blazor/Components/Routes.razor) wraps the library routes in [StartupGate](../MovieApi.Blazor/Components/StartupGate.razor). The markup inside the gate becomes a render fragment called `ChildContent`. Blazor creates the Movies page when the gate renders that fragment. Host error pages remain available throughout startup.
+2. [StartupCoordinator](../Shared.Blazor.Application/Startup/StartupCoordinator.cs) checks immediately. It asks an [IStartupProbe](../Shared.Blazor.Application/Startup/IStartupProbe.cs) for one answer at a time. Another app can supply its own probe and timing in [Program.cs](../MovieApi.Blazor/Program.cs).
+3. [MovieApiStartupProbe](../MovieApi.Blazor.Services/MovieApiStartupProbe.cs) treats connection failures and temporary responses such as 503 as waiting. An unexpected response such as 404 fails immediately. Only the readiness check repeats. Leaving the gate cancels pending work.
+4. On success the scoped coordinator remembers readiness for this Blazor Server circuit. A full browser reload starts a new circuit. Once the page opens, the movie coordinator handles individual request errors and manual retries as usual.
+
 ## Where to start
 
 Open [Movies.razor](Pages/Movies.razor) to see what appears where. Press **F12** on a callback to see which coordinator method runs. Follow the links below when you want to change one thing.
@@ -28,6 +50,8 @@ flowchart TD
     Host --> Themes[Shared.Blazor.Themes]
     Host --> Application
     Host --> Services
+    Host --> Startup[Shared.Blazor.Application]
+    Services --> Startup
     Host --> Contracts
     Presentation --> Application
     Presentation --> Controls
@@ -278,7 +302,7 @@ Search waits 250 milliseconds after typing and cancels superseded requests. The 
 
 ## Check the boundaries
 
-From the repository root, run `dotnet run --file tools/CheckFrontend.cs`. It checks compiled project dependencies, selection, stale requests, retry and saving against an in-memory implementation of `IMovieService`. Run `dotnet run --file tools/CheckMovieStyles.cs` for component rendering and `dotnet run --file tools/CheckDisplay.cs` for formatting.
+From the repository root, run `dotnet run --file tools/CheckFrontend.cs`. It checks project dependencies and startup behavior with a simulated HTTP service. It also checks selection, stale requests, retry and saving against an in-memory implementation of `IMovieService`. Run `dotnet run --file tools/CheckMovieStyles.cs` for component rendering and `dotnet run --file tools/CheckDisplay.cs` for formatting.
 
 ## Posters
 

@@ -2,7 +2,17 @@
         AdditionalAssemblies="Program.PageAssemblies"
         NotFoundPage="typeof(Pages.NotFound)">
     <Found Context="routeData">
-        <RouteView RouteData="routeData" DefaultLayout="typeof(Layout.MainLayout)" />
-        <FocusOnNavigate RouteData="routeData" Selector="h1" />
+        @if (Program.PageAssemblies.Contains(routeData.PageType.Assembly))
+        {
+            <StartupGate>
+                <RouteView RouteData="routeData" DefaultLayout="typeof(Layout.MainLayout)" />
+                <FocusOnNavigate RouteData="routeData" Selector="h1" />
+            </StartupGate>
+        }
+        else
+        {
+            @* Host error pages can open even if MovieAPI is offline. *@
+            <RouteView RouteData="routeData" DefaultLayout="typeof(Layout.MainLayout)" />
+        }
     </Found>
 </Router>

@@ -9,6 +9,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Shared.Blazor.Themes\Shared.Blazor.Themes.csproj" />
+    <ProjectReference Include="..\Shared.Blazor.Application\Shared.Blazor.Application.csproj" />
     <ProjectReference Include="..\MovieApi.Blazor.Application\MovieApi.Blazor.Application.csproj" />
     <ProjectReference Include="..\MovieApi.Blazor.Contracts\MovieApi.Blazor.Contracts.csproj" />
     <ProjectReference Include="..\MovieApi.Blazor.Presentation\MovieApi.Blazor.Presentation.csproj" />
