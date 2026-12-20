@@ -1,0 +1,21 @@
+<Modal Label="Delete movie" Busy="Snapshot.Deleting" OnClose="OnCancel">
+    @Style(Snapshot)
+    @if (Snapshot.Error is string error)
+    {
+        <p role="alert">@error</p>
+    }
+    <div class="actions">
+        <button type="button" autofocus disabled="@Snapshot.Deleting" @onclick="OnCancel">Cancel</button>
+        <button type="button" class="delete" disabled="@Snapshot.Deleting"
+                @onclick="() => OnConfirm.InvokeAsync(Snapshot)">
+            @(Snapshot.Deleting ? "Deleting…" : "Delete permanently")
+        </button>
+    </div>
+</Modal>
+
+@code {
+    [Parameter, EditorRequired] public DeleteMovieSnapshot Snapshot { get; set; } = default!;
+    [Parameter, EditorRequired] public RenderFragment<DeleteMovieSnapshot> Style { get; set; } = default!;
+    [Parameter, EditorRequired] public EventCallback OnCancel { get; set; }
+    [Parameter, EditorRequired] public EventCallback<DeleteMovieSnapshot> OnConfirm { get; set; }
+}

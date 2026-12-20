@@ -43,6 +43,7 @@ button:hover strong { color: var(--accent); }
 .compact-summary { display: block; }
 .summary p { color: var(--muted); margin-top: .25rem; }
 .summary h2 { line-height: 1.1; margin-bottom: .6rem; }
+.delete-warning h2 { margin: 0 2.5rem var(--space-md) 0; line-height: 1.25; }
 .language, article p { color: var(--muted); margin-top: .25rem; }
 .details h3 { margin-bottom: .35rem; }
 article { padding-block: .7rem; border-top: 1px solid var(--border); }

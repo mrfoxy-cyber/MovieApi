@@ -22,10 +22,16 @@ public sealed class MovieCoordinator(IMovieService service)
         return Task.WhenAll(LoadGenresAsync(), LoadMoviesAsync(1));
     }
 
-    public void SelectMovie(MovieSnapshot movie, MovieDetailsStyle style) =>
+    public void SelectMovie(MovieSnapshot movie, MovieDetailsStyle style)
+    {
+        if (State.DeleteConfirmation is not null) return;
         Update(state => state with { SelectedMovie = new SelectedMovieSnapshot(movie, style), Form = null });
+    }
 
-    public void CloseMovie() => Update(state => state with { SelectedMovie = null });
+    public void CloseMovie()
+    {
+        if (State.DeleteConfirmation is null) Update(state => state with { SelectedMovie = null });
+    }
 
     public void SetListView(bool showList) => Update(state => state with { ListView = showList });
 
@@ -47,15 +53,16 @@ public sealed class MovieCoordinator(IMovieService service)
         return LoadMoviesAsync(1);
     }
 
-    public void OpenAddMovie() => Update(state => state with
+    public void OpenAddMovie()
     {
-        Form = new MovieFormSnapshot(state.Genres),
-        SelectedMovie = null
-    });
+        if (State.DeleteConfirmation is not null) return;
+        Update(state => state with { Form = new MovieFormSnapshot(state.Genres), SelectedMovie = null });
+    }
 
     public void EditSelectedMovie()
     {
-        if (State.SelectedMovie is not { } selected || State.Form is not null || State.Genres.IsEmpty) return;
+        if (State.SelectedMovie is not { } selected || State.Form is not null ||
+            State.DeleteConfirmation is not null || State.Genres.IsEmpty) return;
         // Keep the selection so cancelling returns to the original details.
         Update(state => state with { Form = new MovieFormSnapshot(state.Genres, selected.Movie) });
     }
@@ -97,11 +104,50 @@ public sealed class MovieCoordinator(IMovieService service)
             return;
         }
 
-        var page = State.Movies?.CurrentPage ?? 1;
-        Update(state => state with { Form = null, SelectedMovie = null, Movies = null });
         var notice = $"Saved changes to {movie.Title}.";
         if (result.Message is not null) notice += $" {result.Message}";
-        await LoadMoviesAsync(page, saveNotice: notice);
+        await RefreshLibraryAsync(notice);
+    }
+
+    public void RequestDelete()
+    {
+        if (State.SelectedMovie is not { } selected || State.Form is not null || State.DeleteConfirmation is not null) return;
+        var movie = selected.Movie;
+        Update(state => state with { DeleteConfirmation = new(movie.Id, movie.Title, movie.Year) });
+    }
+
+    public void CancelDelete()
+    {
+        if (State.DeleteConfirmation is { Deleting: false })
+            Update(state => state with { DeleteConfirmation = null });
+    }
+
+    public async Task ConfirmDeleteAsync(DeleteMovieSnapshot confirmation)
+    {
+        // A late click from an older dialog must never delete the next selection.
+        if (!ReferenceEquals(State.DeleteConfirmation, confirmation) || confirmation.Deleting) return;
+        var pending = confirmation with { Deleting = true, Error = null };
+        Update(state => state with { DeleteConfirmation = pending });
+        var result = await service.DeleteAsync(pending.Id, pageLifetime);
+        if (pageLifetime.IsCancellationRequested || !ReferenceEquals(State.DeleteConfirmation, pending)) return;
+
+        if (result == DeleteMovieResult.Failed)
+        {
+            var error = "Couldn't confirm deletion. Try again or cancel and refresh the library.";
+            Update(state => state with { DeleteConfirmation = confirmation with { Error = error } });
+            return;
+        }
+
+        await RefreshLibraryAsync(result == DeleteMovieResult.Deleted
+            ? $"Deleted {pending.Title}."
+            : $"{pending.Title} was already missing from the library.");
+    }
+
+    private Task RefreshLibraryAsync(string notice)
+    {
+        var page = State.Movies?.CurrentPage ?? 1;
+        Update(state => state with { Form = null, DeleteConfirmation = null, SelectedMovie = null, Movies = null });
+        return LoadMoviesAsync(page, notice: notice);
     }
 
     public async Task LoadGenresAsync()
@@ -124,17 +170,17 @@ public sealed class MovieCoordinator(IMovieService service)
 
     public Task GoToPageAsync(int page) => LoadMoviesAsync(page);
 
-    private async Task LoadMoviesAsync(int page, int delayMilliseconds = 0, string? saveNotice = null)
+    private async Task LoadMoviesAsync(int page, int delayMilliseconds = 0, string? notice = null)
     {
         activeRequest?.Cancel();
         using var request = CancellationTokenSource.CreateLinkedTokenSource(pageLifetime);
         activeRequest = request;
-        Update(state => state with { Loading = true, FailedPage = null, SaveNotice = saveNotice });
+        Update(state => state with { Loading = true, FailedPage = null, LibraryNotice = notice });
         try
         {
             if (delayMilliseconds > 0) await Task.Delay(delayMilliseconds, request.Token);
             var movies = await service.GetMoviesAsync(page, State.Search, State.Genre, request.Token);
-            // Editing a title or genre can remove the last match on a filtered page.
+            // Editing or deleting can remove the last match on a filtered page.
             if (!request.IsCancellationRequested && movies.TotalPages > 0 && page > movies.TotalPages)
             {
                 page = movies.TotalPages;

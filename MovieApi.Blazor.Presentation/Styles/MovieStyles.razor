@@ -49,6 +49,12 @@
             </div>
         </div>;
 
+    public static RenderFragment DeleteWarning(DeleteMovieSnapshot movie) =>
+        @<div class="delete-warning">
+            <h2>Delete @movie.Title (@movie.Year)?</h2>
+            <p>This permanently removes the movie, its details, budget and reviews. The actors stay in your library.</p>
+        </div>;
+
     public static RenderFragment Details(MovieDetailsSnapshot details) =>
         @<div class="details">
             <p>@details.Synopsis</p>

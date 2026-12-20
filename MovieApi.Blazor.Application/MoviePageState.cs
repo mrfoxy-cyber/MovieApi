@@ -12,7 +12,8 @@ public sealed record MoviePageState
     public MovieListSnapshot? Movies { get; init; }
     public SelectedMovieSnapshot? SelectedMovie { get; init; }
     public MovieFormSnapshot? Form { get; init; }
-    public string? SaveNotice { get; init; }
+    public DeleteMovieSnapshot? DeleteConfirmation { get; init; }
+    public string? LibraryNotice { get; init; }
     public bool Loading { get; init; }
     public bool GenresFailed { get; init; }
     public int? FailedPage { get; init; }

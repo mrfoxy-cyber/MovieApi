@@ -64,6 +64,17 @@ await renderer.Dispatcher.InvokeAsync(async () =>
         }));
     var body = dialog.ToHtmlString();
     if (!body.Contains("Edit movie")) throw new InvalidOperationException("The details should offer editing.");
+    if (!body.Contains("Delete movie")) throw new InvalidOperationException("The details should offer deletion.");
+    var deletion = await renderer.RenderComponentAsync<DeleteMovie>(ParameterView.FromDictionary(
+        new Dictionary<string, object?>
+        {
+            ["Snapshot"] = new DeleteMovieSnapshot(movie.Id, movie.Title, movie.Year),
+            ["Style"] = (RenderFragment<DeleteMovieSnapshot>)MovieStyles.DeleteWarning
+        }));
+    var warning = deletion.ToHtmlString();
+    foreach (var value in new[] { "Delete Lost in Time (2026)?", "reviews", "Cancel", "Delete permanently", "autofocus" })
+        if (!warning.Contains(value)) throw new InvalidOperationException($"Missing {value} in {warning}");
+    Console.WriteLine("Passed  Delete confirmation identifies the movie, consequences and cancel action.");
     var editor = await renderer.RenderComponentAsync<MovieForm>(ParameterView.FromDictionary(
         new Dictionary<string, object?>
         {

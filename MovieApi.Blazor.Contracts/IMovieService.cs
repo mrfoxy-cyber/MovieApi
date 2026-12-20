@@ -9,4 +9,7 @@ public interface IMovieService
     Task<ImmutableArray<GenreSnapshot>> GetGenresAsync(CancellationToken cancellationToken);
     Task<SaveMovieResult> CreateAsync(MovieDraft movie, CancellationToken cancellationToken);
     Task<SaveMovieResult> UpdateAsync(int id, MovieDraft movie, CancellationToken cancellationToken);
+    Task<DeleteMovieResult> DeleteAsync(int id, CancellationToken cancellationToken);
 }
+
+public enum DeleteMovieResult { Failed, Deleted, NotFound }

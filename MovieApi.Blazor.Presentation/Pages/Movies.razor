@@ -25,7 +25,7 @@
 }
 
 <section aria-label="Movies" aria-busy="@(state.Loading ? "true" : "false")">
-    @if (state.SaveNotice is { } message)
+    @if (state.LibraryNotice is { } message)
     {
         <LibraryNotice Snapshot="new NoticeSnapshot(message)" Style="LibraryStyles.Status" />
     }
@@ -78,9 +78,15 @@
     <MovieForm @key="form.Original?.Id" Snapshot="form" Style="LibraryStyles.MovieFields"
                OnClose="OnFormCancelled" OnSave="OnSaveRequested" />
 }
+else if (state.DeleteConfirmation is { } confirmation)
+{
+    <DeleteMovie @key="confirmation.Id" Snapshot="confirmation" Style="MovieStyles.DeleteWarning"
+                 OnCancel="OnDeleteCancelled" OnConfirm="OnDeleteConfirmed" />
+}
 else if (selected is not null)
 {
     <MovieDetails Snapshot="selected.Movie"
                   SummaryStyle="@MovieStyles.SummaryFor(selected.Style)" Style="MovieStyles.Details"
-                  CanEdit="library.HasGenres" OnEdit="OnEditRequested" OnClose="OnDetailsClosed" />
+                  CanEdit="library.HasGenres" OnEdit="OnEditRequested"
+                  OnDelete="OnDeleteRequested" OnClose="OnDetailsClosed" />
 }

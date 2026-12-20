@@ -69,6 +69,26 @@ public sealed class MovieService(IHttpClientFactory factory) : IMovieService
         return SaveAsync(client => client.PutAsJsonAsync($"api/v2/movies/{id}", request, cancellationToken));
     }
 
+    public async Task<DeleteMovieResult> DeleteAsync(int id, CancellationToken cancellationToken)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(id, 1);
+        using var client = factory.CreateClient("MovieApi");
+        try
+        {
+            using var response = await client.DeleteAsync($"api/v2/movies/{id}", cancellationToken);
+            return response.StatusCode switch
+            {
+                HttpStatusCode.NoContent => DeleteMovieResult.Deleted,
+                HttpStatusCode.NotFound => DeleteMovieResult.NotFound,
+                _ => DeleteMovieResult.Failed
+            };
+        }
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException)
+        {
+            return DeleteMovieResult.Failed;
+        }
+    }
+
     private async Task<SaveMovieResult> SaveAsync(Func<HttpClient, Task<HttpResponseMessage>> send)
     {
         using var client = factory.CreateClient("MovieApi");

@@ -96,6 +96,13 @@ The same pattern covers genre, view, paging, retry, selection and the shared mov
 
 The editor updates title, year, duration, genre and country. The API can adjust active reviews when the year changes. It has no version check for simultaneous edits, so a later save can overwrite earlier changes.
 
+### Delete one movie
+
+1. **Delete movie** in the details dialog calls [OnDeleteRequested](Pages/Connections/Movies.MovieDetails.cs). The coordinator keeps the selection and creates a [DeleteMovieSnapshot](../MovieApi.Blazor.Contracts/Snapshots/DeleteMovieSnapshot.cs) with the ID, title and year.
+2. [DeleteMovie](../MovieApi.Blazor.Controls/Movies/DeleteMovie.razor) shows the warning from [MovieStyles](Styles/MovieStyles.razor). **Cancel**, Escape and the close button discard the confirmation and restore the details without contacting MovieAPI.
+3. **Delete permanently** sends that snapshot through [OnDeleteConfirmed](Pages/Connections/Movies.DeleteMovie.cs). The coordinator accepts only the current confirmation, marks it busy and calls `DELETE /api/v2/movies/{id}` once. The API removes the movie, details, budget and reviews. Actor records remain.
+4. On success or a missing movie, the coordinator refreshes the filtered list and goes back a page if needed. Other failures leave the confirmation open for retry or cancellation.
+
 ## Start with one card
 
 [Movies.razor](Pages/Movies.razor) is where a movie, a component, its appearance and its click handler meet.
@@ -171,7 +178,8 @@ The C# compiler combines every `partial class Movies` below into one class. The 
 | MovieCard | [Movies.MovieCard.cs](Pages/Connections/Movies.MovieCard.cs) | Select the movie from the grid |
 | MovieRow | [Movies.MovieRow.cs](Pages/Connections/Movies.MovieRow.cs) | Select the movie from the table |
 | Pagination | [Movies.Pagination.cs](Pages/Connections/Movies.Pagination.cs) | Request the chosen page |
-| MovieDetails | [Movies.MovieDetails.cs](Pages/Connections/Movies.MovieDetails.cs) | Open the editor or clear the selection |
+| MovieDetails | [Movies.MovieDetails.cs](Pages/Connections/Movies.MovieDetails.cs) | Edit, request deletion or close details |
+| DeleteMovie | [Movies.DeleteMovie.cs](Pages/Connections/Movies.DeleteMovie.cs) | Cancel or confirm deletion |
 | MovieForm | [Movies.MovieForm.cs](Pages/Connections/Movies.MovieForm.cs) | Cancel or save the draft |
 
 ## Select and close a movie
@@ -230,6 +238,8 @@ flowchart TD
     Details --> Body[MovieStyles.Details]
     Summary --> Poster
     Page --> Form[MovieForm]
+    Page --> Delete[DeleteMovie]
+    Delete --> Modal
     Details --> Modal
     Form --> Modal
     Modal --> Icon

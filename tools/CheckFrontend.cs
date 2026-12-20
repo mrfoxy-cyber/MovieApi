@@ -85,8 +85,52 @@ await page.SaveMovieAsync(changes);
 Check(service.LastUpdate == (movie.Id, changes) && service.Creates == 2, "Edit must update the original ID, never create.");
 Check(page.State.Form is null && page.State.SelectedMovie is null && page.State.Movies?.CurrentPage == 3 &&
     page.State.Library is { Search: "Test", Genre: "Drama", ListView: true } &&
-    page.State.SaveNotice?.Contains("Review limit changed.") == true, "Edit should preserve context and show the notice.");
+    page.State.LibraryNotice?.Contains("Review limit changed.") == true, "Edit should preserve context and show the notice.");
 Console.WriteLine("Passed  Edit, cancel, conflict, retry and refresh preserve the target and filters.");
+
+page.SelectMovie(movie, MovieDetailsStyle.Compact);
+var beforeDelete = page.State;
+page.RequestDelete();
+var cancelled = page.State.DeleteConfirmation!;
+Check(cancelled is { Id: 7, Title: "Test", Year: 2024 }, "Confirm the selected movie by ID, title and year.");
+page.CancelDelete();
+Check(page.State == beforeDelete && service.Deletes.Count == 0, "Cancel must restore the original details.");
+page.RequestDelete();
+await page.ConfirmDeleteAsync(cancelled);
+Check(service.Deletes.Count == 0, "An old confirmation must not authorize a new request.");
+
+var confirmation = page.State.DeleteConfirmation!;
+var deleting = page.ConfirmDeleteAsync(confirmation);
+await page.ConfirmDeleteAsync(confirmation);
+page.CancelDelete();
+Check(page.State.DeleteConfirmation is { Deleting: true } && service.Deletes.SequenceEqual([movie.Id]),
+    "A pending delete must ignore double clicks and cancellation.");
+service.DeleteReply.SetResult(DeleteMovieResult.Failed);
+await deleting;
+Check(page.State.DeleteConfirmation is { Deleting: false, Error: not null } &&
+    page.State.Movies == beforeDelete.Movies, "A failed delete must keep the selection and allow retry.");
+
+service.DeleteReply = new();
+service.DeleteReply.SetResult(DeleteMovieResult.Deleted);
+var remaining = movie with { Id = 8, Title = "Test 2" };
+service.RefreshedPage = new([remaining], 11, 2, 2);
+var reads = service.Reads;
+await page.ConfirmDeleteAsync(page.State.DeleteConfirmation!);
+Check(service.Deletes.SequenceEqual([7, 7]) && page.State.SelectedMovie is null && page.State.DeleteConfirmation is null &&
+    page.State.Library is { Search: "Test", Genre: "Drama", ListView: true } &&
+    page.State.Movies?.CurrentPage == 2 && service.Reads == reads + 2 && page.State.Movies.Items.Single() == remaining,
+    "Deleting the last item on page three should reload page two with the same filters and view.");
+
+page.SelectMovie(remaining, MovieDetailsStyle.Full);
+page.RequestDelete();
+service.DeleteReply = new();
+service.DeleteReply.SetResult(DeleteMovieResult.NotFound);
+service.RefreshedPage = new([], 0, 1, 0);
+await page.ConfirmDeleteAsync(page.State.DeleteConfirmation!);
+Check(service.Deletes.Last() == remaining.Id && page.State.Movies?.TotalItems == 0 &&
+    page.State.DeleteConfirmation is null && page.State.LibraryNotice?.Contains("already missing") == true,
+    "A missing movie should refresh stale results without claiming a successful delete.");
+Console.WriteLine("Passed  Delete confirmation, cancellation, stale clicks, retry, paging and missing movies.");
 
 static void CheckDependencies(Type layer, params Type[] allowed)
 {
@@ -115,10 +159,21 @@ sealed class FakeMovieService : IMovieService
     public int Creates { get; private set; }
     public (int Id, MovieDraft Draft)? LastUpdate { get; private set; }
     public SaveMovieResult Result { get; set; } = SaveMovieResult.Saved;
+    public List<int> Deletes { get; } = [];
+    public TaskCompletionSource<DeleteMovieResult> DeleteReply { get; set; } = new();
+    public MovieListSnapshot? RefreshedPage { get; set; }
+
+    public Task<DeleteMovieResult> DeleteAsync(int id, CancellationToken cancellationToken)
+    {
+        Deletes.Add(id);
+        return DeleteReply.Task;
+    }
 
     public Task<MovieListSnapshot> GetMoviesAsync(int page, string search, string genre, CancellationToken cancellationToken)
     {
         Reads++;
+        if (RefreshedPage is { } refreshed)
+            return Task.FromResult(refreshed with { CurrentPage = page, Items = page > refreshed.TotalPages ? [] : refreshed.Items });
         if (FailNext)
         {
             FailNext = false;
